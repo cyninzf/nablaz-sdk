@@ -47,7 +47,7 @@ describe("applied", () => {
     for (const n of notes) expect(bannedHits(n), n).toEqual([]);
   });
   it("to the README and the reader's written findings", () => {
-    for (const f of ["../../../../README.md", "../../../../docs/reader/retroactive-binding-2026-10.md"]) {
+    for (const f of ["../../../../README.md", "../../../../docs/reader/retroactive-binding-2026-10.md", "../../../../docs/reader/gateway-admission.md"]) {
       expect(bannedHits(readFileSync(new URL(f, import.meta.url), "utf8")), f).toEqual([]);
     }
   });
