@@ -101,13 +101,21 @@ describe("ruled description bytes (S227)", () => {
     expect(lines[h + 1]).toBe("");
     return lines[h + 2];
   })();
+  /** Gateway admission shelf (P-SBX-1): the line after its H1 and blank line. */
+  const admissionLine = (() => {
+    const lines = read("docs/reader/gateway-admission.md").split("\n");
+    expect(lines[0]).toBe("# Gateway admission: the hosted reader per stack");
+    expect(lines[1]).toBe("");
+    return lines[2];
+  })();
   const homes: [string, unknown][] = [
     ["server.json", SERVER_JSON.description],
     [".claude-plugin/marketplace.json", marketplace.plugins.find((p) => p.name === "nablaz")?.description],
     ["README.md", readmeLine],
+    ["docs/reader/gateway-admission.md", admissionLine],
   ];
 
-  it("the MCP description is byte-identical across its three homes and is the ruled string", () => {
+  it("the MCP description is byte-identical across its homes and is the ruled string", () => {
     for (const [home, s] of homes) expect(s, home).toBe(MCP_DESCRIPTION);
     expect(new Set(homes.map(([, s]) => s)).size).toBe(1);
   });
