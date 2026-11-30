@@ -1,19 +1,20 @@
 # nablaz-sdk
 
-An open-source reader for agent payment permissions. It rebuilds, from public chain data, what an address
-was allowed to spend, what it spent, and under which terms, and keeps every fact next to the command that
-reproduces it. It reads the NablaZ record and grantee vaults, Coinbase spend permissions, MetaMask
-delegations and Agent Credit Lines.
+An open-source reader for agent actions under permission — the record of the whole AI agent economy, on and off chain.
+Today it rebuilds the onchain half from public chain data: what an address was allowed to spend, what it spent, and under which terms, with every fact next to the command that reproduces it.
+It reads the NablaZ record and grantee vaults, Coinbase spend permissions, MetaMask delegations and Agent Credit Lines.
 
 It holds no keys, needs no account or API key, and runs anywhere you have an RPC endpoint.
 
 ## What it reads
 
-Arbitrum One, Base and Polygon PoS are enabled. The NablaZ contracts are live on Arbitrum One only, so on
-Base the reader indexes the third-party sources alone, and on Polygon the MetaMask `DelegationManager` alone
-(R-S221-8; a `/read` on Polygon names every other source as not on that chain).
+Five chains are enabled in `packages/reader/src/chains.ts` (main at dcef4de, 2026-11-30): Arbitrum One (42161),
+Base (8453), Polygon PoS (137), OP Mainnet (10) and Linea (59144). The NablaZ contracts are on Arbitrum One only
+(R-S189-1). Arbitrum One and Base carry every third-party source below; OP Mainnet the `SpendPermissionManager` and
+the `DelegationManager`; Polygon and Linea the `DelegationManager` alone (R-S221-8, S230). A `/read` names every
+source that is not on its chain.
 
-Third-party sources, on Arbitrum One and Base (Polygon: the `DelegationManager` only):
+Third-party sources:
 
 - Coinbase `SpendPermissionManager`: `SpendPermissionApproved`, `SpendPermissionUsed`,
   `SpendPermissionRevoked`.
@@ -21,7 +22,7 @@ Third-party sources, on Arbitrum One and Base (Polygon: the `DelegationManager` 
   decoded. For each redemption the reader reads the transaction receipt and keeps the ERC-20 `Transfer`s
   sent by the delegator. A redemption alone is not a payment; only such a `Transfer` is.
 - Agent Credit Lines (`Borrowed`, `Repaid`, `Defaulted`) at a configured lender. No lender is known on
-  either chain today, so no lender is registered. The decoder ships with tests, and a read with nothing
+  any enabled chain today, so no lender is registered. The decoder ships with tests, and a read with nothing
   indexed says "nothing indexed" with its block range.
 - ERC-8004: `NewFeedback` from the "Reputation Registry" (who rated which agentId, and where; never the
   feedback's value, decimals, tags, endpoint or URIs), and the agentWallet and owner histories from the
@@ -89,7 +90,7 @@ public endpoint cannot be relied on for this field. Everything else rebuilds fro
 `GET /read/:chainId/:address` returns every indexed fact about an address. No key is needed: the endpoint
 is a read over public logs.
 
-`GET /feed` returns the most recent indexed facts across both chains, newest first: payments (the authorization and the settlement, both cited), grants and account openings, each with its source, block, log index and time, and no amounts or totals; `?limit` defaults to 100 (at most 500) and `?before` takes the previous page's `nextBefore`. Not live yet. History (S233): `?at=<epoch seconds>` or `?at=<chainId>:<block>` serves the window at that position (every item at or before it, newest first, continued by its `nextBefore`); a page whose bound (`before` or `at`) is an hour or more in the past is settled history and carries `cache-control: public, max-age=86400, immutable`; `?include=settledValue` adds, on payment items only, the token's raw settled amount and the one log that carries it. Without these parameters a response is what it was.
+`GET /feed` returns the most recent indexed facts across every enabled chain, newest first: payments (the authorization and the settlement, both cited), grants and account openings, each with its source, block, log index and time, and no amounts or totals; `?limit` defaults to 100 (at most 500) and `?before` takes the previous page's `nextBefore`. It is off unless `NABLAZ_FEED=on`; off, it answers 503 `{"ready":false}`. History (S233): `?at=<epoch seconds>` or `?at=<chainId>:<block>` serves the window at that position (every item at or before it, newest first, continued by its `nextBefore`); a page whose bound (`before` or `at`) is an hour or more in the past is settled history and carries `cache-control: public, max-age=86400, immutable`; `?include=settledValue` adds, on payment items only, the token's raw settled amount and the one log that carries it. Without these parameters a response is what it was.
 
 ```json
 { "subject": "0x…", "chainId": 8453, "asOfBlock": "53160200",
@@ -133,7 +134,8 @@ The MetaMask enforcer table is generated from the vendor's `Deployments.md` at a
 lists an enforcer the table lacks.
 
 **One-liners are the ground truth.** The reader is a convenience over the logs. Each `reproduce` field is
-a `cast` command you can run yourself with an RPC URL in `$ARB_ONE_RPC_URL` or `$BASE_RPC_URL`.
+a `cast` command you can run yourself with an RPC URL in the chain's variable: `$ARB_ONE_RPC_URL`,
+`$BASE_RPC_URL`, `$POLYGON_RPC_URL`, `$OPTIMISM_RPC_URL` or `$LINEA_RPC_URL` (`packages/reader/src/oneliners.ts`).
 
 ### Feedback grounding
 
@@ -164,9 +166,10 @@ remaining disagreements.
 
 ## Hosted read
 
-`https://read.nablaz.io` runs the reader and the MCP server below as one instance, on both home chains
-(chain IDs 42161 and 8453), with every source indexed from its deployment block. It is keyless and reads
-only. It has two doors:
+`https://read.nablaz.io` runs the reader and the MCP server below as one instance, on the five enabled chains,
+with every source indexed from its deployment block. It is keyless and reads only. At the 2026-11-26 snapshot
+(21:53:50Z), its index held 16,505,801 facts, 8,057,797 of them feed items, and had grown by 49,736 facts a day over
+the 30 days before (`docs/measurements/s233-record-size.md`). It has two doors:
 
 - `GET https://read.nablaz.io/read/:chainId/:address`: the JSON a local `GET /read` returns.
 - `POST https://read.nablaz.io/mcp`: the MCP server's Streamable HTTP transport, with its one tool,
@@ -174,12 +177,16 @@ only. It has two doors:
 
 Both doors are rate-limited per client IP; a request over the limit gets 429 with a plain-text body. Beside
 them, `GET /live` (the process is up) answers with a status code and a short text, and `GET /ready` (the index
-has caught up) answers HTTP 200 with an empty body when ready, and 503 with `{"ready":false}` when not; nothing
-else is served: no status, metrics or counts endpoint. Reads are taken at the indexed
+has caught up) answers HTTP 200 with an empty body when ready, and 503 with `{"ready":false}` when not. Read on
+2026-11-30, it also serves `GET /feed` (above), `GET /read/:chainId/tx/:txHash`, the ERC-8004 registration file at
+`/.well-known/agent-registration.json` and `/favicon.ico`. There is no status, metrics or counts endpoint. Reads are taken at the indexed
 block and cite the contracts' own logs and state, so each fact can be checked with its one-liner against an
 RPC of your own. The deployment is `fly.toml`, the `Dockerfile` and `scripts/reader-start.sh`;
 `docs/runbooks/hosted-read.md` lists the variables it reads, the two health paths and the database backup
 schedule.
+
+Admission entries for gateways and sandboxes (Bifrost, Kong AI Gateway, LiteLLM, NemoClaw/OpenShell):
+[docs/reader/gateway-admission.md](docs/reader/gateway-admission.md).
 
 ### Using the hosted reader from Claude
 
@@ -226,6 +233,10 @@ export READER_BASE_RPC_URL=...                 # Base RPC
 export READER_BASE_GROUNDING_RPC_URL=...       # Base RPC for backfill eth_getLogs and grounding reads
 export READER_POLYGON_RPC_URL=...              # Polygon PoS RPC
 export READER_POLYGON_GROUNDING_RPC_URL=...    # Polygon PoS RPC for backfill eth_getLogs and grounding reads
+export READER_OPTIMISM_RPC_URL=...             # OP Mainnet RPC
+export READER_OPTIMISM_GROUNDING_RPC_URL=...   # OP Mainnet RPC for backfill eth_getLogs and grounding reads
+export READER_LINEA_RPC_URL=...                # Linea RPC
+export READER_LINEA_GROUNDING_RPC_URL=...      # Linea RPC for backfill eth_getLogs and grounding reads
 export PONDER_TELEMETRY_DISABLED=true
 export READER_EXTERNAL_FROM=42161:518780000,8453:53160000   # optional; see below
 pnpm reader                          # = cd packages/reader && pnpm start --schema reader
@@ -246,7 +257,7 @@ curl localhost:42069/read/42161/0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c
 
 Tables land in a local PGlite database under `packages/reader/.ponder/`. RPC URLs are read from the
 environment only and are never written to the repository. With the `READER_EXTERNAL_FROM` line above, a
-first run took about ten minutes to catch up on both chains (Oct 27 2026).
+first run took about ten minutes to catch up on Arbitrum One and Base, the two chains enabled then (Oct 27 2026).
 
 The third-party sources start at their deployment blocks, which is years of history.
 `READER_EXTERNAL_FROM` starts them later, per chain. Facts before that block are then not indexed, and
@@ -287,18 +298,20 @@ or `PORT` (default 3042). Requests are limited per client IP in process, `MCP_RA
 (default 60), and a request over the limit gets 429 with a plain-text body. The client IP is the socket peer,
 unless `MCP_CLIENT_IP_HEADER` names a header that a proxy in front overwrites with it (for example
 `X-Real-IP`). Name only a header the proxy always sets: a header the client can send is a header the client
-can spoof. `GET /read/:chainId/:address` and `GET /ready` are relayed to the reader under the same limit, so one
-port serves both doors: below 500 unchanged; `/ready` at 503 as `{"ready":false}`; any other 5xx as
+can spoof. `GET /read/:chainId/:address`, `GET /read/:chainId/tx/:txHash` (when `NABLAZ_TX=on`), `GET /feed` (when
+`NABLAZ_FEED=on`; off, each answers 503 `{"ready":false}`) and `GET /ready` are relayed to the reader under the same
+limit, so one port serves both doors: below 500 unchanged; `/ready` at 503 as `{"ready":false}`; any other 5xx as
 `{"error":"internal error"}`, the reader's own body going only to the front's log. `GET /live` answers 200 while the front is up and the reader process
 answers, 503 otherwise, whatever the index progress. There are no CORS headers and no counts or metrics
-endpoint; every other path returns 404.
+endpoint. Besides these, it serves the registration file at `/.well-known/agent-registration.json` and
+`/favicon.ico`; every other path returns 404.
 
 ```sh
 pnpm --silent mcp -- --transport http --port 3042
 ```
 
 To run the reader and the HTTP MCP server together as one instance over full history, use this
-environment. All three chains are read, and every source starts at its deployment block:
+environment. All five chains are read, and every source starts at its deployment block:
 
 ```sh
 READER_ARBITRUM_RPC_URL=...             # Arbitrum One RPC, archive: head tracking and state reads
@@ -307,6 +320,10 @@ READER_BASE_RPC_URL=...                 # Base RPC, archive
 READER_BASE_GROUNDING_RPC_URL=...       # Base RPC, archive, unlimited eth_getLogs range
 READER_POLYGON_RPC_URL=...              # Polygon PoS RPC: head tracking, blocks and receipts
 READER_POLYGON_GROUNDING_RPC_URL=...    # Polygon PoS RPC, unlimited eth_getLogs range
+READER_OPTIMISM_RPC_URL=...             # OP Mainnet RPC: head tracking, blocks and receipts
+READER_OPTIMISM_GROUNDING_RPC_URL=...   # OP Mainnet RPC, unlimited eth_getLogs range
+READER_LINEA_RPC_URL=...                # Linea RPC: head tracking, blocks and receipts
+READER_LINEA_GROUNDING_RPC_URL=...      # Linea RPC, unlimited eth_getLogs range
 PONDER_TELEMETRY_DISABLED=true
 NABLAZ_READER_URL=http://localhost:42069
 PORT=3042
@@ -357,7 +374,7 @@ The reader's fork tests read `READER_ARBITRUM_RPC_URL` (archive), `READER_BASE_R
 The fork tests run an anvil fork of Arbitrum One, drive the live contracts from TypeScript using the
 ABIs in `abis/`, index the result from scratch, and assert the derived rows. They index twice and require
 identical tables. A separate test indexes Arbitrum One up to the block before the first account and
-requires every table to come back empty. On both chains, a third test indexes the third-party sources over
+requires every table to come back empty. On Arbitrum One and Base, a third test indexes the third-party sources over
 a fixed window. It runs one rendered one-liner per source through `cast`, requires the same count as the
 reader's rows, and prints the share of sampled redemptions labelled "not determinable". The account-grantee
 test creates a NablaAccount on the live factory, makes it the grantee of a grant on the TEST account, and
