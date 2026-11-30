@@ -1,9 +1,8 @@
 # nablaz-sdk
 
-An open-source reader for agent payment permissions. It rebuilds, from public chain data, what an address
-was allowed to spend, what it spent, and under which terms, and keeps every fact next to the command that
-reproduces it. It reads the NablaZ record and grantee vaults, Coinbase spend permissions, MetaMask
-delegations and Agent Credit Lines.
+An open-source reader for agent actions under permission — the record of the whole AI agent economy, on and off chain.
+Today it rebuilds the onchain half from public chain data: what an address was allowed to spend, what it spent, and under which terms, with every fact next to the command that reproduces it.
+It reads the NablaZ record and grantee vaults, Coinbase spend permissions, MetaMask delegations and Agent Credit Lines.
 
 It holds no keys, needs no account or API key, and runs anywhere you have an RPC endpoint.
 
@@ -185,6 +184,9 @@ block and cite the contracts' own logs and state, so each fact can be checked wi
 RPC of your own. The deployment is `fly.toml`, the `Dockerfile` and `scripts/reader-start.sh`;
 `docs/runbooks/hosted-read.md` lists the variables it reads, the two health paths and the database backup
 schedule.
+
+Admission entries for gateways and sandboxes (Bifrost, Kong AI Gateway, LiteLLM, NemoClaw/OpenShell):
+[docs/reader/gateway-admission.md](docs/reader/gateway-admission.md).
 
 ### Using the hosted reader from Claude
 
