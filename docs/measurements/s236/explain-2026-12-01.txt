@@ -1,0 +1,223 @@
+explain: throwaway console on nablaz-reader (shared-cpu-1x, 1024 MB) at 2026-12-01T18:04:31.899Z
+Connecting to [fly-6pn-address redacted]...
+at 2026-12-01T18:04:58.078Z live schema deployment-01m89nandm6z68gdjf7nfbbb9k
+
+== record_entries  ~4 rows  NOTE (one-page Seq Scan = planner cost, R-S217-1)
+   Limit  (cost=1.12..1.12 rows=1 width=830)
+     ->  Sort  (cost=1.12..1.12 rows=1 width=830)
+           Sort Key: block_timestamp DESC, chain_id DESC, block_number DESC, log_index DESC
+           ->  Seq Scan on record_entries  (cost=0.00..1.11 rows=1 width=830)
+                 Filter: ((block_number <= '999999999999'::numeric(78,0)) AND (kind_name = ANY ('{ACCOUNT_OPENED,GRANT_SET}'::text[])) AND ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144)))
+
+== external_permissions  ~2975542 rows  PASS
+   Limit  (cost=0.43..86.74 rows=103 width=1596)
+     ->  Index Scan Backward using external_permissions_feed on external_permissions  (cost=0.43..1761609.21 rows=2102215 width=1596)
+           Index Cond: (block_number <= '999999999999'::numeric(78,0))
+           Filter: ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144))
+
+== vault_payments  ~1 rows  NOTE (one-page Seq Scan = planner cost, R-S217-1)
+   Limit  (cost=1.03..1.04 rows=1 width=1121)
+     ->  Sort  (cost=1.03..1.04 rows=1 width=1121)
+           Sort Key: block_timestamp DESC, chain_id DESC, block_number DESC, log_index DESC
+           ->  Seq Scan on vault_payments  (cost=0.00..1.02 rows=1 width=1121)
+                 Filter: ((block_number <= '999999999999'::numeric(78,0)) AND ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144)))
+
+== external_payments  ~5082848 rows  PASS
+   Limit  (cost=0.56..82.03 rows=103 width=1213)
+     ->  Index Scan Backward using external_payments_feed on external_payments  (cost=0.56..2880803.81 rows=3642112 width=1213)
+           Index Cond: (block_number <= '999999999999'::numeric(78,0))
+           Filter: ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144))
+
+== at 1782863999 record_entries  ~4 rows  NOTE (one-page Seq Scan = planner cost, R-S217-1)
+   Limit  (cost=1.16..1.16 rows=1 width=830)
+     ->  Sort  (cost=1.16..1.16 rows=1 width=830)
+           Sort Key: block_timestamp DESC, chain_id DESC, block_number DESC, log_index DESC
+           ->  Seq Scan on record_entries  (cost=0.00..1.15 rows=1 width=830)
+                 Filter: ((block_number <= '999999999999'::numeric(78,0)) AND (kind_name = ANY ('{ACCOUNT_OPENED,GRANT_SET}'::text[])) AND (ROW(block_timestamp, chain_id, block_number, log_index) <= ROW('1782864000'::numeric(78,0), 0, '0'::numeric(78,0), 0)) AND ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144)))
+
+== at 1782863999 external_permissions  ~2975542 rows  PASS
+   Limit  (cost=0.43..87.25 rows=103 width=1596)
+     ->  Index Scan Backward using external_permissions_feed on external_permissions  (cost=0.43..1020098.85 rows=1210262 width=1596)
+           Index Cond: ((ROW(block_timestamp, chain_id, block_number, log_index) <= ROW('1782864000'::numeric(78,0), 0, '0'::numeric(78,0), 0)) AND (block_number <= '999999999999'::numeric(78,0)))
+           Filter: ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144))
+
+== at 1782863999 vault_payments  ~1 rows  NOTE (one-page Seq Scan = planner cost, R-S217-1)
+   Limit  (cost=1.04..1.05 rows=1 width=1121)
+     ->  Sort  (cost=1.04..1.05 rows=1 width=1121)
+           Sort Key: block_timestamp DESC, chain_id DESC, block_number DESC, log_index DESC
+           ->  Seq Scan on vault_payments  (cost=0.00..1.03 rows=1 width=1121)
+                 Filter: ((block_number <= '999999999999'::numeric(78,0)) AND (ROW(block_timestamp, chain_id, block_number, log_index) <= ROW('1782864000'::numeric(78,0), 0, '0'::numeric(78,0), 0)) AND ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144)))
+
+== at 1782863999 external_payments  ~5082848 rows  PASS
+   Limit  (cost=0.56..82.45 rows=103 width=1213)
+     ->  Index Scan Backward using external_payments_feed on external_payments  (cost=0.56..1601595.87 rows=2014332 width=1213)
+           Index Cond: ((ROW(block_timestamp, chain_id, block_number, log_index) <= ROW('1782864000'::numeric(78,0), 0, '0'::numeric(78,0), 0)) AND (block_number <= '999999999999'::numeric(78,0)))
+           Filter: ((chain_id = 42161) OR (chain_id = 8453) OR (chain_id = 137) OR (chain_id = 10) OR (chain_id = 59144))
+
+== count count record_entries  ~4 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   HashAggregate  (cost=1.08..1.09 rows=1 width=44)
+     Group Key: chain_id, kind_name
+     ->  Seq Scan on record_entries  (cost=0.00..1.07 rows=1 width=36)
+           Filter: ((block_timestamp >= '1782777599'::numeric(78,0)) AND (block_timestamp < '1782863999'::numeric(78,0)) AND (kind_name = ANY ('{ACCOUNT_OPENED,GRANT_SET}'::text[])))
+
+== count first record_entries  ~4 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Aggregate  (cost=1.05..1.07 rows=1 width=32)
+     ->  Seq Scan on record_entries  (cost=0.00..1.05 rows=2 width=41)
+           Filter: (kind_name = ANY ('{ACCOUNT_OPENED,GRANT_SET}'::text[]))
+
+== count count external_permissions  ~2975542 rows  PASS
+   HashAggregate  (cost=1384.67..1384.72 rows=5 width=12)
+     Group Key: chain_id
+     ->  Index Only Scan using external_permissions_feed on external_permissions  (cost=0.43..1345.82 rows=7771 width=4)
+           Index Cond: ((block_timestamp >= '1782777599'::numeric(78,0)) AND (block_timestamp < '1782863999'::numeric(78,0)))
+
+== count first external_permissions  ~2975542 rows  PASS
+   Result  (cost=0.58..0.60 rows=1 width=32)
+     InitPlan 1
+       ->  Limit  (cost=0.43..0.58 rows=1 width=8)
+             ->  Index Only Scan using external_permissions_feed on external_permissions  (cost=0.43..452975.61 rows=2988406 width=8)
+
+== count count vault_payments  ~1 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   HashAggregate  (cost=1.02..1.03 rows=1 width=12)
+     Group Key: chain_id
+     ->  Seq Scan on vault_payments  (cost=0.00..1.01 rows=1 width=4)
+           Filter: ((block_timestamp >= '1782777599'::numeric(78,0)) AND (block_timestamp < '1782863999'::numeric(78,0)))
+
+== count first vault_payments  ~1 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Aggregate  (cost=1.01..1.03 rows=1 width=32)
+     ->  Seq Scan on vault_payments  (cost=0.00..1.01 rows=1 width=41)
+
+== count count external_payments  ~5082848 rows  PASS
+   HashAggregate  (cost=2106.40..2106.45 rows=5 width=12)
+     Group Key: chain_id
+     ->  Index Only Scan using external_payments_feed on external_payments  (cost=0.56..2033.14 rows=14653 width=4)
+           Index Cond: ((block_timestamp >= '1782777599'::numeric(78,0)) AND (block_timestamp < '1782863999'::numeric(78,0)))
+
+== count first external_payments  ~5082848 rows  PASS
+   Result  (cost=0.68..0.70 rows=1 width=32)
+     InitPlan 1
+       ->  Limit  (cost=0.56..0.68 rows=1 width=9)
+             ->  Index Only Scan using external_payments_feed on external_payments  (cost=0.56..639623.36 rows=5153548 width=9)
+
+== tx chain 42161 record_entries  ~4 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on record_entries  (cost=0.00..1.06 rows=1 width=830)
+     Filter: ((chain_id = 42161) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 42161 vault_payments  ~1 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on vault_payments  (cost=0.00..1.01 rows=1 width=1121)
+     Filter: ((chain_id = 42161) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 42161 external_permissions  ~2975542 rows  PASS
+   Index Scan using external_permissions_tx on external_permissions  (cost=0.56..2.77 rows=1 width=1596)
+     Index Cond: ((chain_id = 42161) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 42161 external_payments  ~5082848 rows  PASS
+   Index Scan using external_payments_tx on external_payments  (cost=0.56..10.27 rows=8 width=1213)
+     Index Cond: ((chain_id = 42161) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 42161 external_redemptions  ~3037171 rows  PASS
+   Index Scan using external_redemptions_tx on external_redemptions  (cost=0.56..2.77 rows=1 width=1637)
+     Index Cond: ((chain_id = 42161) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 42161 credit_line_events  ~-1 rows  PASS
+   Index Scan using credit_line_events_tx on credit_line_events  (cost=0.14..2.36 rows=1 width=551)
+     Index Cond: ((chain_id = 42161) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 8453 record_entries  ~4 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on record_entries  (cost=0.00..1.06 rows=1 width=830)
+     Filter: ((chain_id = 8453) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 8453 vault_payments  ~1 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on vault_payments  (cost=0.00..1.01 rows=1 width=1121)
+     Filter: ((chain_id = 8453) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 8453 external_permissions  ~2975542 rows  PASS
+   Index Scan using external_permissions_tx on external_permissions  (cost=0.56..2.77 rows=1 width=1596)
+     Index Cond: ((chain_id = 8453) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 8453 external_payments  ~5082848 rows  PASS
+   Index Scan using external_payments_tx on external_payments  (cost=0.56..14.57 rows=12 width=1213)
+     Index Cond: ((chain_id = 8453) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 8453 external_redemptions  ~3037171 rows  PASS
+   Index Scan using external_redemptions_tx on external_redemptions  (cost=0.56..2.77 rows=1 width=1637)
+     Index Cond: ((chain_id = 8453) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 8453 credit_line_events  ~-1 rows  PASS
+   Index Scan using credit_line_events_tx on credit_line_events  (cost=0.14..2.36 rows=1 width=551)
+     Index Cond: ((chain_id = 8453) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 137 record_entries  ~4 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on record_entries  (cost=0.00..1.06 rows=1 width=830)
+     Filter: ((chain_id = 137) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 137 vault_payments  ~1 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on vault_payments  (cost=0.00..1.01 rows=1 width=1121)
+     Filter: ((chain_id = 137) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 137 external_permissions  ~2975542 rows  PASS
+   Index Scan using external_permissions_tx on external_permissions  (cost=0.56..2.77 rows=1 width=1596)
+     Index Cond: ((chain_id = 137) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 137 external_payments  ~5082848 rows  PASS
+   Index Scan using external_payments_tx on external_payments  (cost=0.56..15.64 rows=13 width=1213)
+     Index Cond: ((chain_id = 137) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 137 external_redemptions  ~3037171 rows  PASS
+   Index Scan using external_redemptions_tx on external_redemptions  (cost=0.56..2.77 rows=1 width=1637)
+     Index Cond: ((chain_id = 137) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 137 credit_line_events  ~-1 rows  PASS
+   Index Scan using credit_line_events_tx on credit_line_events  (cost=0.14..2.36 rows=1 width=551)
+     Index Cond: ((chain_id = 137) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 10 record_entries  ~4 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on record_entries  (cost=0.00..1.06 rows=1 width=830)
+     Filter: ((chain_id = 10) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 10 vault_payments  ~1 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on vault_payments  (cost=0.00..1.01 rows=1 width=1121)
+     Filter: ((chain_id = 10) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 10 external_permissions  ~2975542 rows  PASS
+   Index Scan using external_permissions_tx on external_permissions  (cost=0.56..2.77 rows=1 width=1596)
+     Index Cond: ((chain_id = 10) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 10 external_payments  ~5082848 rows  PASS
+   Index Scan using external_payments_tx on external_payments  (cost=0.56..2.78 rows=1 width=1213)
+     Index Cond: ((chain_id = 10) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 10 external_redemptions  ~3037171 rows  PASS
+   Index Scan using external_redemptions_tx on external_redemptions  (cost=0.56..2.77 rows=1 width=1637)
+     Index Cond: ((chain_id = 10) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 10 credit_line_events  ~-1 rows  PASS
+   Index Scan using credit_line_events_tx on credit_line_events  (cost=0.14..2.36 rows=1 width=551)
+     Index Cond: ((chain_id = 10) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 59144 record_entries  ~4 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on record_entries  (cost=0.00..1.06 rows=1 width=830)
+     Filter: ((chain_id = 59144) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 59144 vault_payments  ~1 rows  NOTE (small-table Seq Scan = planner cost, R-S217-1)
+   Seq Scan on vault_payments  (cost=0.00..1.01 rows=1 width=1121)
+     Filter: ((chain_id = 59144) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 59144 external_permissions  ~2975542 rows  PASS
+   Index Scan using external_permissions_tx on external_permissions  (cost=0.56..2.77 rows=1 width=1596)
+     Index Cond: ((chain_id = 59144) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 59144 external_payments  ~5082848 rows  PASS
+   Index Scan using external_payments_tx on external_payments  (cost=0.56..2.78 rows=1 width=1213)
+     Index Cond: ((chain_id = 59144) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 59144 external_redemptions  ~3037171 rows  PASS
+   Index Scan using external_redemptions_tx on external_redemptions  (cost=0.56..2.77 rows=1 width=1637)
+     Index Cond: ((chain_id = 59144) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+== tx chain 59144 credit_line_events  ~-1 rows  PASS
+   Index Scan using credit_line_events_tx on credit_line_events  (cost=0.14..2.36 rows=1 width=551)
+     Index Cond: ((chain_id = 59144) AND (tx_hash = '0xabababababababababababababababababababababababababababababababab'::text))
+
+verdict PASS
+machines after console: 1 (850dd3a4113e78 started)

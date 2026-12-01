@@ -59,7 +59,19 @@ no other flags. It ran 14:00:34Z to 14:02:21Z, exit 0, no prompt, and produced
 `registry.fly.io/nablaz-reader:deployment-01M6P05TWT15F0PB31GR64T2P3`; still one machine (`850dd3a4113e78`),
 `/live` 200 and `/ready` 503 at 14:02:26Z.
 
+Since S236 that command also carries every machine env value as an explicit `--env`: a deploy can drop machine
+env, and the 2026-12-01 deploy did (schema event step 6a).
+
 Timings on record (`/ready` 503 until the index is ready):
+- Resume deploy, 2026-12-01 (S236, release 24, GET /count, `READER_SCHEMA` = the live schema, build id fe32cfae51, 32
+  indexes): **two restarts**. The deploy (18:16:28Z–18:18:18Z) dropped `NABLAZ_FEED`/`NABLAZ_TX` (step 6a), and the
+  carry-all `machine update` at 18:25:27Z restarted crash recovery. Public `/ready` was non-200 18:18:19Z to first 200
+  at 19:13:47Z (30 s poll), **55m28s**. Second recovery: `Detected crash recovery` 18:25:51Z, `Created database
+  indexes count=32 (35m 46s)` 19:03:15Z, views and Ponder `/ready` 19:03:16Z, then 10m31s to public 200 (head gate).
+  About 7 min of that window is the discarded first rebuild. One restart would have been about 48 min (inferred:
+  second machine start 18:25:30Z to public 200). GET /count's baseline warm-up ran inside the head-gate window (at most 10m32s,
+  19:03:16Z–19:13:48Z; its completion is not logged). Record and captures:
+  `docs/measurements/s236-count-deploy.md`, `docs/measurements/s236/`.
 - Resume deploy, 2026-11-26 (S232, release 21, `READER_SCHEMA` = the live schema, build id fe32cfae51, 32 indexes):
   40m45s of public `/ready` 503, 17:16:42Z to first 200 at 17:57:27Z (30 s poll). Deploy 17:15:41Z to 17:17:25Z;
   `Detected crash recovery` 17:17:24Z, `Created database indexes count=32 (30m 55s)` 17:48:20Z, views 17:48:20Z, then
@@ -95,6 +107,7 @@ Measured points by KIND (each kind is its own series; a point never stands in fo
 | Resume / same-schema rebuild | S221 2026-11-15 | 29m16s | `machine update` flip; rebuild 22m25s |
 | Resume / same-schema rebuild | S222 2026-11-17 | 33m20s | the pinned deploy (sdk #32), earlier the same day as the reindex deploy |
 | Resume / same-schema rebuild | S228 2026-11-24 | 42m42s | `machine update` flip (`NABLAZ_TX=on`), 32 indexes; 17:47:47Z → first public `/ready` 200 18:30:29Z, 15 s polling; rebuild split not captured. Supersedes S221's 29m16s as the figure to plan against |
+| Resume / same-schema rebuild | S236 2026-12-01 | 55m28s (two restarts) | resume deploy 18:16:28Z, env drop (step 6a) restored by `machine update` 18:25:27Z, which restarted recovery; indexes count=32 in 35m46s (19:03:15Z), Ponder `/ready` 19:03:16Z, first public `/ready` 200 19:13:47Z (30 s polling). A two-restart point. The single-restart share, inferred and not measured alone: second machine start 18:25:30Z → 19:13:47Z, 48m17s. S228's 42m42s stays the measured single-restart figure |
 | FULL REINDEX (new schema) | 2026-11-17 → 2026-11-19 | 41h33m39s (−60s) | deploy 20:25:49Z Nov 17 → first public `/ready` 200 13:59:28Z Nov 19; three chains (42161, 137, 8453); Polygon 0% RPC cache; external_payments ~4.93M rows, external_permissions ~2.89M |
 
 Method note (full reindex): the deploy's own logs rotated out long before the end, and two Codespace losses cut the
@@ -120,6 +133,10 @@ variables are unchanged. The id Ponder recorded is in the schema's `_ponder_meta
 ```
 ~/.fly/bin/flyctl deploy -a nablaz-reader --ha=false --env READER_SCHEMA=<schema> < /dev/null
 ```
+
+The form above shows the override only. Every other machine env value is passed too, as its own `--env`, read
+from the live machine at deploy time (S236, step 6a): the 2026-12-01 resume deploy, run as written here, dropped
+`NABLAZ_FEED` and `NABLAZ_TX`.
 
 `scripts/reader-start.sh` then starts Ponder on `<schema>` instead of the image tag. A resume deploy still drops and
 rebuilds ALL user indexes of the schema: S217 ~22 min, S221 29m16s to public 200 (rebuild 22m25s), growing with row count
@@ -197,9 +214,16 @@ It deploys only on the CTO's timing word (R-S215-6: at the start of a fresh sess
    step 2. Off again (not yet run): flyctl 0.5.7's `machine update` has no flag to unset an env var, so
    `--env NABLAZ_FEED=off` in the same form; any value other than `on` is off, and it costs the same restart.
    (Observed on flyctl 0.5.7; re-check `machine update --help` on the installed version before relying on it.)
-6a. Full-reindex deploy with the feed already on (R-S222-7): `NABLAZ_FEED` is machine env and CARRIES through a
-   `fly deploy` (read S224: after the Nov 17 full-reindex deploy the machine's env still holds `NABLAZ_FEED=on`), so the new schema serves
-   /feed the moment it is ready, with no flip step. Therefore:
+6a. Full-reindex deploy with the feed already on (R-S222-7). **Corrected S236: machine env does NOT reliably carry
+   through `fly deploy`.** On flyctl v0.5.13 the 2026-12-01 resume deploy (`--env READER_SCHEMA=…` only) replaced
+   the machine env with `READER_SCHEMA` alone and dropped `NABLAZ_FEED=on` and `NABLAZ_TX=on`
+   (`docs/measurements/s236-count-deploy.md`). S224 had read the opposite after the Nov 17 deploy, and releases
+   21–23 (Nov 26) also left both in place, by an invocation not recorded. Carry-over is never assumed. EVERY
+   `fly deploy` passes ALL machine env values explicitly, one `--env` each, read from the live machine's
+   `config.env` (`flyctl machines list -a nablaz-reader --json`) at deploy time, never from a carried list. Skip
+   the keys Fly sets itself (`FLY_PROCESS_GROUP`, `PRIMARY_REGION`) and `fly.toml`'s own `[env]` (`PORT`). The
+   R-S222-9 verify after the deploy compares the full set (below), not `NABLAZ_FEED` alone. With the feed's value
+   passed, the new schema serves /feed the moment it is ready, with no flip step. Therefore:
    1. EXPLAIN (step 5) is the FIRST post-ready check, before any other read of the new schema is reported.
    2. Its fallback is stated BEFORE the deploy: if EXPLAIN fails, turn the feed off with the step-6 off form
       (`machine update … --env NABLAZ_FEED=off`, a same-schema restart, Timings on record), then report.
@@ -232,7 +256,10 @@ After every deploy, verify the guest block:
 
 1. `~/.fly/bin/flyctl machines list -a nablaz-reader --json`: exactly one machine.
 2. Its `config.guest`: `cpu_kind` `performance`, `cpus` 1, `memory_mb` 4096.
-3. Its `config.env`: `NABLAZ_FEED` as ordered, `READER_SCHEMA` present or absent as ordered (R-S222-7).
+3. Its `config.env`: the FULL set equals the one read before the deploy, with only the ordered changes
+   (S236: `NABLAZ_FEED`, `NABLAZ_TX` and `READER_SCHEMA`, each present or absent as ordered, R-S222-7). A missing
+   flag switches a public door off silently: the front's start line (`GET /feed and /count on|off, GET
+   /read/:chainId/tx on|off`) shows it.
 4. Any mismatch: stop and report before the next step; do not correct it in the same pass.
 
 Version note: the precedence was observed on flyctl 0.5.7; this Codespace has 0.5.13 (S224). The precedence is
@@ -373,6 +400,9 @@ Resume-deploy form, to redeploy without a full reindex:
 ```
 ~/.fly/bin/flyctl deploy -a nablaz-reader --ha=false --env READER_SCHEMA=<live schema> < /dev/null
 ```
+
+Plus every other machine env value as its own `--env`, read from the live machine at deploy time (S236, schema
+event step 6a).
 
 This form is legitimate only when `bid.mjs` at the commit being deployed equals the live schema's build id
 (`_ponder_meta`, `key = 'app'`, `build_id`). Recompute both at deploy time, never from a carried figure. A plain
