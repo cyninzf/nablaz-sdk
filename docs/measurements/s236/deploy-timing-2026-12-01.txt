@@ -1,0 +1,31 @@
+# S236 /count resume deploy, 2026-12-01: timing extract
+# Source: scripts/fly-log-poll.mjs capture (URLs masked at capture), lines selected by pattern, machine tag dropped;
+# then scripts/ready-watch.mjs public /ready status changes (30 s poll, x-nablaz-caller: watcher).
+# Pattern: crash recovery | init / child exit / machine start | front start line | backfill | indexes | views | Ponder /ready, /health
+
+## reader log
+2026-12-01T18:18:04Z [info] INFO Main child exited with signal (with signal 'SIGINT', core dumped? false)
+2026-12-01T18:18:05Z [info]Machine created and started in 11.701s
+2026-12-01T18:18:08Z [info]nablaz-read MCP server on http port 3042 path /mcp, reader [url] 60 requests/min per IP from Fly-Client-IP, GET /feed and /count off, GET /read/:chainId/tx off
+2026-12-01T18:18:26Z [info]18:18:26.268 INFO  Detected crash recovery build_id=fe32cfae51 last_active=25s schema=deployment-01m89nandm6z68gdjf7nfbbb9k
+2026-12-01T18:18:26Z [info]18:18:26.782 INFO  Started returning 200 responses endpoint=/health
+2026-12-01T18:18:28Z [info]18:18:28.079 INFO  Completed backfill indexing across all chains (1s)
+2026-12-01T18:25:29Z [info] INFO Main child exited with signal (with signal 'SIGINT', core dumped? false)
+2026-12-01T18:25:30Z [info]Machine created and started in 2.677s
+2026-12-01T18:25:33Z [info]nablaz-read MCP server on http port 3042 path /mcp, reader [url] 60 requests/min per IP from Fly-Client-IP, GET /feed and /count on, GET /read/:chainId/tx on
+2026-12-01T18:25:51Z [info]18:25:51.841 INFO  Detected crash recovery build_id=fe32cfae51 last_active=25s schema=deployment-01m89nandm6z68gdjf7nfbbb9k
+2026-12-01T18:27:21Z [info]18:27:21.107 INFO  Started returning 200 responses endpoint=/health
+2026-12-01T18:27:29Z [info]18:27:29.089 INFO  Completed backfill indexing across all chains (7s)
+2026-12-01T19:03:15Z [info]19:03:15.677 INFO  Created database indexes count=32 (35m 46s)
+2026-12-01T19:03:16Z [info]19:03:16.128 INFO  Created database views schema=reader count=18 (166ms)
+2026-12-01T19:03:16Z [info]19:03:16.133 INFO  Started returning 200 responses endpoint=/ready
+
+## public /ready (status changes)
+2026-12-01T18:16:19.205Z 200
+2026-12-01T18:18:19.683Z 502
+2026-12-01T18:18:49.728Z 503
+2026-12-01T18:25:50.433Z 502
+2026-12-01T18:27:50.609Z 503
+2026-12-01T19:14:03.217Z 200
+# Note: a second poll in this session (curl loop, 30 s, x-nablaz-caller: watcher) read the first public 200 at
+# 2026-12-01T19:13:47Z, 16 s before ready-watch's sample; the edge lies at or before 19:13:47Z (30 s resolution).
