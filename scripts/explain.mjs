@@ -20,6 +20,10 @@
 // src/api/index.ts issues for GET /feed?at=<time> (the cursor query with the bound timeBound(T) of src/api/feed.ts:
 // (block_timestamp, chain_id, block_number, log_index) <= (T + 1, 0, 0, 0)), at T = 2026-06-30T23:59:59Z (the site's
 // "jump to June"), under the same verdict rule: a table of 1M rows or more must be read through its `*_feed` index.
+// S236 (GET /count, packages/reader/src/api/count.ts): then the live counter's two statement shapes on each feed table,
+// as countSql and firstSql write them: one chunk's range count (block_timestamp >= A and < A + 86400, grouped by
+// chain; record_entries also by kind_name), over the day ending at AT_PROBE, and the oldest-item probe
+// (min(block_timestamp)). Same verdict rule: a table of 1M rows or more must be read through its `*_feed` index.
 // Exit 0 on PASS, 1 on any FAIL. Nothing is written to the database.
 
 import { execFileSync } from "node:child_process";
@@ -105,6 +109,25 @@ async function inside() {
       if (verdict === "FAIL") fail++;
       console.log(`\n== at ${AT_PROBE} ${table}  ~${rows} rows  ${verdict}`);
       for (const l of plan) console.log(`   ${l}`);
+    }
+    for (const { table, extra } of TABLES) {
+      const rows = Number((await c.query(`select reltuples::bigint as n from pg_class where oid = $1::regclass`, [`"${schema}".${table}`])).rows[0].n);
+      const range = `block_timestamp >= ${AT_PROBE - 86400}::numeric(78) and block_timestamp < ${AT_PROBE}::numeric(78)`;
+      const shapes = {
+        count: table === "record_entries"
+          ? `select chain_id, kind_name as k, count(*)::bigint as n from "${schema}".${table} where ${range} ${extra} group by chain_id, kind_name`
+          : `select chain_id, count(*)::bigint as n from "${schema}".${table} where ${range} group by chain_id`,
+        first: `select min(block_timestamp)::text as t from "${schema}".${table}${extra ? ` where ${extra.replace(/^and /, "")}` : ""}`,
+      };
+      for (const [shape, sql] of Object.entries(shapes)) {
+        const plan = (await c.query(`explain ${sql}`)).rows.map((r) => r["QUERY PLAN"]);
+        const feed = plan.some((l) => l.includes(`${table}_feed`));
+        const seq = plan.some((l) => /Seq Scan/.test(l));
+        const verdict = feed ? "PASS" : rows >= BIG_TABLE ? "FAIL" : seq ? "NOTE (small-table Seq Scan = planner cost, R-S217-1)" : "NOTE";
+        if (verdict === "FAIL") fail++;
+        console.log(`\n== count ${shape} ${table}  ~${rows} rows  ${verdict}`);
+        for (const l of plan) console.log(`   ${l}`);
+      }
     }
     for (const chain of CHAINS) for (const table of TX_TABLES) {
       const rows = Number((await c.query(`select reltuples::bigint as n from pg_class where oid = $1::regclass`, [`"${schema}".${table}`])).rows[0].n);
