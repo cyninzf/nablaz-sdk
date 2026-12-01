@@ -3,7 +3,7 @@
 // default the local reader. On stdio, stdout carries the protocol; nothing else is written to it. On http (POST
 // /mcp, GET /live, and GET /read and /ready relayed to the reader), the port comes from --port or PORT (default 3042), the per-IP limit from MCP_RATE_LIMIT_PER_MIN (default 60),
 // MCP_CLIENT_IP_HEADER names the header that carries the client IP (unset: the socket peer), and NABLAZ_READER_PID
-// the reader process GET /live watches (unset: /live asks the reader's /health). NABLAZ_FEED=on serves GET /feed;
+// the reader process GET /live watches (unset: /live asks the reader's /health). NABLAZ_FEED=on serves GET /feed (and GET /count, S236);
 // anything else, unset included, answers it 503 {"ready":false} (S213-SE7). NABLAZ_TX=on serves GET
 // /read/:chainId/tx/:txHash the same way (R-S226-4).
 
@@ -35,7 +35,7 @@ if (transport === "stdio") {
   const server = readHttpServer({ readerUrl, rateLimitPerMin, clientIpHeader, readerPid, feedEnabled, txEnabled });
   server.listen(port, () => {
     const { port: bound } = server.address() as { port: number };
-    console.error(`nablaz-read MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}`);
+    console.error(`nablaz-read MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed and /count ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}`);
   });
 } else {
   throw new Error(`--transport must be stdio or http, not ${transport}`);

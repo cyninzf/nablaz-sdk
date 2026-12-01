@@ -52,6 +52,7 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
+import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
 import {
@@ -88,6 +89,29 @@ if (process.env.DATABASE_URL) {
   const check = dbWatchdog(() => db.execute(sql.raw(heartbeatSql(schema))).then((r) => Number((r.rows[0] as { h?: unknown } | undefined)?.h)));
   setInterval(check, PROBE_MS).unref();
 }
+
+// S236: GET /count's live population, counted in the background (src/api/count.ts); a request reads memory only. Inside
+// GET /feed's flag (its statements read the *_feed indexes the feed's EXPLAIN gate covers): off, no count statement.
+const countSchema = (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD?.schema;
+const rowsOf = async (s: string) => (await db.execute(sql.raw(s))).rows as Record<string, unknown>[];
+const liveCount =
+  feedEnabled() && countSchema !== undefined
+    ? liveCounter({
+        chainIds: enabledChains().map((ch) => ch.chainId),
+        ready: async () => readyOf((await rowsOf(readySql(countSchema)))[0]),
+        cutoff: async () =>
+          settledCutoff(
+            (await rowsOf(checkpointSql(countSchema))).map((r) => ({ chainId: Number(r.chain_id), latestCheckpoint: String(r.latest_checkpoint) })),
+            enabledChains().map((ch) => ch.chainId),
+          ),
+        first: async (t) => {
+          const v = (await rowsOf(firstSql(countSchema, t)))[0]?.t;
+          return v === null || v === undefined ? null : BigInt(String(v).split(".")[0]!);
+        },
+        count: async (t, from, to) => (await rowsOf(countSql(countSchema, t, from, to))) as CountRow[],
+      })
+    : null;
+if (liveCount) runCounter(liveCount.step);
 
 const groundingClients = new Map<number, PublicClient>();
 const groundingOf = (chain: EnabledChain) => {
@@ -171,7 +195,7 @@ async function nablaLabelOf(
 }
 
 // Row E: the RPC legs' counters (src/rpc.ts), Prometheus text, beside Ponder's own /metrics. The reader listens on
-// 127.0.0.1 only and the front relays /read, /feed and /ready (as /ready/head) alone, so this is never public.
+// 127.0.0.1 only and the front relays /read, /feed, /count and /ready (as /ready/head) alone, so this is never public.
 // P-GTM-4 (R-S217-7, R-S221-5): followed by nablaz_door_requests_total, read attempts and reads served at the four
 // public doors by caller class (src/api/callers.ts); MCP discovery calls and 429s are not in it (the front's log lines
 // only).
@@ -305,6 +329,15 @@ async function withActorIdentity(items: { chainId: number; kind: string; subject
     }
   }
 }
+
+// S236: GET /count, two populations (src/api/count.ts): `live`, the feed items counted through a settled cutoff (or
+// `ready: false` with partial progress and no number while the baseline warms), and `dated`, the committed S233
+// measurement verbatim. 200 either way (the dated figure is always served); off with the feed: 503 {"ready":false}.
+app.get("/count", (c) => {
+  if (!liveCount) return c.json({ ready: false }, 503);
+  const { body, cacheControl } = countBody(liveCount.snapshot());
+  return c.body(json(body), 200, { "content-type": "application/json", "cache-control": cacheControl });
+});
 
 // P-GTM-4 (R-S221-5 pattern): the any-hash door's reads served, counted as /read's and /feed's (src/api/callers.ts).
 app.use("/read/:chainId/tx/:txHash", async (c, next) => {
