@@ -4,7 +4,8 @@
 // sent. The findings are recorded in docs/runbooks/hosted-read.md, "agentId 1650: identity record and at-block test
 // (S237, 2026-12-02)". The output from that run is 8004-verify-out.txt beside this file, with RPC hosts masked.
 //
-//   READER_ARBITRUM_RPC_URL=<archive-capable Arbitrum One RPC> node docs/measurements/s237/8004-verify.mjs
+//   node docs/measurements/s237/8004-verify.mjs   with the env var named by CHAINS[42161].rpcEnv
+//                                                 (packages/reader/src/chains.ts) set to an archive-capable RPC.
 //
 // V1: every registry log naming agentId 1650, from its mint block to the head, each with its block time, tx sender
 //     and decoded call.
@@ -12,13 +13,19 @@
 //     as the reader serves it (GET /read/42161/0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c, cite.block).
 // V4: ownerOf, getAgentWallet, tokenURI, registry owner() and getVersion() at the head.
 // (V3, the served file's bytes against the committed file, was a curl, sha256sum and cmp; its result is in the runbook.)
-// The only change from the script that produced the output: viem is imported relative to the repository, not from an
-// absolute path.
+// Changes from the script that produced the output, neither touching a read:
+// - viem is imported relative to the repository, not from an absolute path;
+// - the RPC env name is resolved from packages/reader/src/chains.ts (CHAINS[42161].rpcEnv), not written out
+//   (scripts/check-env-names.sh; the s234-attribution-feasibility.mjs form).
 const V = new URL("../../../packages/reader/node_modules/viem/_esm/index.js", import.meta.url).href;
 const { createPublicClient, http, parseAbi, parseAbiItem, decodeEventLog, decodeFunctionData, pad, toHex } = await import(V);
 const REG = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
 const ID = 1650n;
-const arb = createPublicClient({ transport: http(process.env.READER_ARBITRUM_RPC_URL) });
+const { execFileSync } = await import("node:child_process");
+const rpcEnv = execFileSync(process.execPath, ["--experimental-strip-types", "--disable-warning=ExperimentalWarning", "--input-type=module", "-e",
+  `const { CHAINS } = await import(${JSON.stringify(new URL("../../../packages/reader/src/chains.ts", import.meta.url).pathname)}); process.stdout.write(CHAINS[42161].rpcEnv);`]).toString();
+if (!process.env[rpcEnv]) throw new Error(`${rpcEnv} is not set`);
+const arb = createPublicClient({ transport: http(process.env[rpcEnv]) });
 const abi = parseAbi([
   "function getVersion() pure returns (string)", "function owner() view returns (address)",
   "function ownerOf(uint256) view returns (address)", "function tokenURI(uint256) view returns (string)", "function getAgentWallet(uint256) view returns (address)",
