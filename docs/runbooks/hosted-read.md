@@ -916,3 +916,31 @@ eip155:42161, whose agentWallet is this account since block 519,134,578) is also
 - A Base (eip155:8453) registration is deferred until the acting agent has Base facts.
 - **Sequencing rule:** an identity binding exists before the first fact it will name. Any binding made after a fact
   is retroactive to that fact and never applies to it.
+
+### agentId 1650: registration file rewrite STAGED (S238, 2026-12-02)
+
+The rewrite ruled under R-S237-8 is committed but NOT deployed. The served file stays the S204–S237 bytes until the
+deploy, which belongs to the founder's reopen chain block and fires on her word. The S238 run-sheet order is:
+repoint (`setAgentWallet`) → merge line → read the machine env at deploy time → resume-class deploy (Deploys,
+"Resuming a schema", every machine env passed explicitly per step 6a) → the new era's first act after public
+`/ready` 200.
+
+- **Bytes.** `name` is "NablaZ Agent". `description` is the ruled opening plus the S227 reader sentence, kept
+  verbatim. `services` is removed: the agent operates neither endpoint, and `registrations` plus `tokenURI` already
+  locate the record. `registrations` is unchanged (1650, the 42161 registry). `image`, `supportedTrust` and
+  `x402Support` stay absent.
+- The plugin manifest (`plugins/nablaz/.claude-plugin/plugin.json`) carries the description's opening sentences
+  verbatim.
+- **The file-false window** runs from the repoint block to the start of the new front process. Its floor is the
+  deploy command, 1m44s–1m50s on record (Timings above); the cutover instant within the deploy is not measured. The
+  front serves the file without the readiness gate (`packages/mcp/src/http.ts`), so the file turns true before
+  `/ready` does.
+- From the deploy on, the `services` entries in the field list under "Registration surfaces" and the `web` endpoint
+  in "Note: endpoint-domain verification" describe the S204–S237 file.
+- The S237 record above, the four false claims included, stays as history.
+
+**Recorded reading (CTO market check, 2026-12-02): `supportedTrust` is deliberately absent.**
+- The ecosystem reads an empty `supportedTrust` as "discovery only, not trust". That states NablaZ's own position
+  in the standard's idiom: ERC-8004 Identity is admitted, and 8004 Reputation signals never are (R-S234-2,
+  `docs/research/s234-attribution-feasibility.md`).
+- It is not a gap and is never to be "fixed" by adding the field.

@@ -1,17 +1,7 @@
 {
   "type": "https://eips.ethereum.org/EIPS/eip-8004#registration-v1",
-  "name": "NablaZ",
-  "description": "NablaZ is the open record for the AI agent economy. Your agent acts under the permission you gave it; the record it leaves is credit you own. This identity's record is served by the NablaZ open reader: the actions an account took under permission with citations, readable by anyone over HTTP and MCP. Evidence, not a verdict.",
-  "services": [
-    {
-      "name": "web",
-      "endpoint": "https://nablaz.io/"
-    },
-    {
-      "name": "MCP",
-      "endpoint": "https://read.nablaz.io/mcp"
-    }
-  ],
+  "name": "NablaZ Agent",
+  "description": "NablaZ's own agent. It acts under the permissions its holder grants, within limits set before any action runs, and every action it takes is written to the open record. This identity's record is served by the NablaZ open reader: the actions an account took under permission with citations, readable by anyone over HTTP and MCP. Evidence, not a verdict.",
   "registrations": [
     {
       "agentId": 1650,
