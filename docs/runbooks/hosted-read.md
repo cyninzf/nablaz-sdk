@@ -843,3 +843,76 @@ one server name only. If keys are rotated, remove the old TXT record from the ap
 EIP-8004's optional endpoint-domain verification uses `https://{endpoint-domain}/.well-known/agent-registration.json`,
 the path the front serves. For `read.nablaz.io` it is the same file the agentURI names. It would also apply to
 `nablaz.io` (the `web` service endpoint), which this repository does not serve.
+
+### agentId 1650: identity record and at-block test (S237, 2026-12-02)
+
+These are read-only verification reads, made 2026-12-02 on Arbitrum One through the reader's indexer transport
+(`READER_ARBITRUM_RPC_URL`). The script and its output are `docs/measurements/s237/8004-verify.mjs` and
+`docs/measurements/s237/8004-verify-out.txt`, with RPC hosts masked. Nothing was written to a chain, a file or a test
+in that pass.
+
+**Every event naming agentId 1650.** The scan covered the registry `0x8004A169FB4a3325136EB29fA0ceB6D2e539a432` on
+eip155:42161, blocks 519,134,410 (the mint) to 529,497,617, matching topic1 = 1650 (Registered, MetadataSet,
+URIUpdated) and topic3 = 1650 (Transfer, Approval). It found five events in three transactions, all sent by
+`0x8A6cec15736F3072Db75514815F7470f64dF0100`:
+
+| Block | UTC | Tx | Call → events |
+|---|---|---|---|
+| 519,134,410 | 2026-10-28 19:11:54 | `0x8b557287171326abe268a6482590bfdffa6ed6be20d051aa226368905367d6c4` | `register()` (no URI) → Transfer 0 → `0x8A6c…0100`; `Registered` (agentURI `""`); `MetadataSet agentWallet = 0x8a6c…0100` |
+| 519,134,578 | 2026-10-28 19:12:36 | `0x74cc965764f8249c8505544d85e40e8274663cd3ee6ddfc26cc26d202d3e751a` | `setAgentWallet(1650, 0x8E65…b11c, …)` → `MetadataSet agentWallet = 0x8e65…b11c` |
+| 521,814,975 | 2026-11-06 14:26:15 | `0x37803fb7146ffe683dc2e8ccac52c3ff19f78684132e4e46e1848e45cb1a64d7` | `setAgentURI(1650, "https://read.nablaz.io/.well-known/agent-registration.json")` → `URIUpdated` |
+
+**The map at block 529,497,617:**
+- `ownerOf(1650)` = `0x8A6cec15736F3072Db75514815F7470f64dF0100`
+- `getAgentWallet(1650)` = `0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c` (the TEST account)
+- `tokenURI(1650)` = `https://read.nablaz.io/.well-known/agent-registration.json`
+- registry `owner()` = `0x547289319C3e6aedB179C0b8e8aF0B5ACd062603`
+- `getVersion()` = `2.0.0`
+
+**At-block binding test: the featured test payment.**
+- The payment is the record's single vault_payment row, as the reader serves it at
+  `GET /read/42161/0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c`: block **518,234,369**
+  (2026-10-25 20:00:58 UTC), tx `0x0ce09b201fd76ec8b439a23ef71b2204996c6ec57381d64495d77d7afb643ee0`, log 0.
+- At exactly that block, expected `getAgentWallet(1650)` = `0x8E65…b11c`. Read: `getAgentWallet(1650)` =
+  `0x0000000000000000000000000000000000000000`, and `ownerOf(1650)` reverts, so the token did not exist.
+- 1650 was minted 900,041 blocks later.
+- **The featured payment predates the identity and can never be bound to it.** Under the at-block rule (R-S191-16,
+  `packages/reader/src/api/actor-identity.ts`) it carries no agentId. It stays rung (b) permanently, by ruling.
+
+**The served file against the current agentWallet.**
+- `GET https://read.nablaz.io/.well-known/agent-registration.json` (2026-12-02T15:50:35Z: 200, `application/json`,
+  sha256 `5c8140d0a330d0e443efd3cec7e07c0f75e0742a87f6f06a245ebd6c0eca76eb`) is byte-equal to
+  `packages/mcp/static/agent-registration.json`.
+- Its `description` and `type` equal the strings pinned in `packages/mcp/test/unit/registration.test.ts`.
+- Against EIP-8004 (`ethereum/ERCs@503591a6e80e6e1affdd6403341e25269141f046`), it carries `type`, `name`,
+  `description`, `services` and `registrations` (one entry, both of its mandatory fields set). Absent:
+  - `image`: the text says it SHOULD be there for ERC-721 compatibility. It is left out by design, and the test
+    pins its absence.
+  - `x402Support` and `active`: they appear in the EIP's example structure.
+  - `supportedTrust`: OPTIONAL.
+  An absent field makes no claim.
+
+Four of its claims are **false of the current agentWallet** (`0x8E65…b11c`, the account that wrote every fact of
+the record). They are recorded here, not fixed: the rewrite is a named member of the reopen-era identity vehicle,
+below.
+1. `name: "NablaZ"`. The account is a TEST NablaAccountV3_1 controlled by `0x8A6c…0100`, not NablaZ.
+2. "NablaZ is the open record for the AI agent economy." This describes the protocol and its reader, not the account.
+3. "Your agent acts under the permission you gave it; …" This is addressed to a reader, and it frames the identity as
+   an agent. In the record the account is the principal: it wrote `GRANT_SET`, and the key that acted under that
+   permission was the grantee hot key `0xCc885831ef9B284E7D5F199A6f4f72D290CC0243`, which has no ERC-8004 identity
+   (`docs/runbooks/s186-b2-phase0-mainnet.md`).
+4. `services` (`https://nablaz.io/`, `https://read.nablaz.io/mcp`). These are NablaZ's site and the reader's MCP
+   endpoint. The account does not operate or answer on either.
+
+The rest is true of it: "This identity's record is served by the NablaZ open reader: the actions an account took
+under permission with citations, readable by anyone over HTTP and MCP." The `registrations` entry (1650 on
+eip155:42161, whose agentWallet is this account since block 519,134,578) is also true.
+
+**Ruling of record (CTO, S237): identity precedes action.**
+- agentId 1650 becomes the **acting agent's** identity at the account-reopen vehicle. Its agentWallet is repointed
+  to the acting key **before** the new era's first act.
+- The registration file is rewritten in the same vehicle, with its bytes ruled at that point.
+- Until then, no change to the file, its test or any chain.
+- A Base (eip155:8453) registration is deferred until the acting agent has Base facts.
+- **Sequencing rule:** an identity binding exists before the first fact it will name. Any binding made after a fact
+  is retroactive to that fact and never applies to it.

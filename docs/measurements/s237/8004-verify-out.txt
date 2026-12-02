@@ -1,0 +1,19 @@
+V1 scan: registry 0x8004A169FB4a3325136EB29fA0ceB6D2e539a432 on 42161, topics naming agentId 1650, blocks 519134410..529497617 (final chunk size 2000000)
+  block 519134410 2026-10-28T19:11:54.000Z tx 0x8b557287171326abe268a6482590bfdffa6ed6be20d051aa226368905367d6c4 log 3: Transfer {"from":"0x0000000000000000000000000000000000000000","to":"0x8A6cec15736F3072Db75514815F7470f64dF0100","tokenId":"1650"} | from 0x8a6cec15736f3072db75514815f7470f64df0100 call selector 0x1aa3a008 (to 0x8004a169fb4a3325136eb29fa0ceb6d2e539a432)
+  block 519134410 2026-10-28T19:11:54.000Z tx 0x8b557287171326abe268a6482590bfdffa6ed6be20d051aa226368905367d6c4 log 4: Registered {"agentId":"1650","owner":"0x8A6cec15736F3072Db75514815F7470f64dF0100","agentURI":""} | from 0x8a6cec15736f3072db75514815f7470f64df0100 call selector 0x1aa3a008 (to 0x8004a169fb4a3325136eb29fa0ceb6d2e539a432)
+  block 519134410 2026-10-28T19:11:54.000Z tx 0x8b557287171326abe268a6482590bfdffa6ed6be20d051aa226368905367d6c4 log 5: MetadataSet {"agentId":"1650","indexedMetadataKey":"0x2ac6109326e720d1435c0db66f7e35eda7839f52b6f1f5520a60788e132b4e39","metadataKey":"agentWallet","metadataValue":"0x8a6cec15736f3072db75514815f7470f64df0100"} | from 0x8a6cec15736f3072db75514815f7470f64df0100 call selector 0x1aa3a008 (to 0x8004a169fb4a3325136eb29fa0ceb6d2e539a432)
+  block 519134578 2026-10-28T19:12:36.000Z tx 0x74cc965764f8249c8505544d85e40e8274663cd3ee6ddfc26cc26d202d3e751a log 7: MetadataSet {"agentId":"1650","indexedMetadataKey":"0x2ac6109326e720d1435c0db66f7e35eda7839f52b6f1f5520a60788e132b4e39","metadataKey":"agentWallet","metadataValue":"0x8e65fa412e14c1859a9a278fdefde89a3c15b11c"} | from 0x8a6cec15736f3072db75514815f7470f64df0100 call setAgentWallet("1650","0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c","1793214980","0x0f8f1e2700950edde048b48917da919bf84d18fdd0ecb8427619ea1f504562f666af553c59252e6640fb2a06af7b)
+  block 521814975 2026-11-06T14:26:15.000Z tx 0x37803fb7146ffe683dc2e8ccac52c3ff19f78684132e4e46e1848e45cb1a64d7 log 2: URIUpdated {"agentId":"1650","updatedBy":"0x8A6cec15736F3072Db75514815F7470f64dF0100","newURI":"https://read.nablaz.io/.well-known/agent-registration.json"} | from 0x8a6cec15736f3072db75514815f7470f64df0100 call setAgentURI("1650","https://read.nablaz.io/.well-known/agent-registration.json")
+  events: 5
+
+V2: vault_payment tx block (receipt) 518234369, status success, ts 2026-10-25T20:00:58.000Z
+  at block 518234369: getAgentWallet(1650) = 0x0000000000000000000000000000000000000000
+  at block 518234369: ownerOf(1650) = REVERT: The contract function "ownerOf" reverted with the following signature:
+  register block 519134410 minus payment block 518234369 = 900041 blocks
+
+V4 at block 529497617:
+  ownerOf(1650) = 0x8A6cec15736F3072Db75514815F7470f64dF0100
+  getAgentWallet(1650) = 0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c
+  tokenURI(1650) = https://read.nablaz.io/.well-known/agent-registration.json
+  owner() = 0x547289319C3e6aedB179C0b8e8aF0B5ACd062603
+  getVersion() = 2.0.0
