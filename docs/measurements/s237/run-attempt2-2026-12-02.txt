@@ -1,0 +1,118 @@
+full-count (run): /ready from the Codespace before: {"at":"2026-12-02T14:45:58.764Z","status":200,"ms":125}
+full-count (run): throwaway console on nablaz-reader (shared-cpu-1x, 1024 MB) at 2026-12-02T14:45:58.766Z
+Connecting to [6pn]...
+session settings as connected (no override yet): {"statement_timeout":"0","lock_timeout":"0","idle_in_transaction_session_timeout":"0","max_parallel_workers_per_gather":"2","work_mem":"64MB","default_transaction_read_only":"off","server_version":"17.11 (Debian 17.11-1.pgdg13+2)"}
+override (SET LOCAL, this transaction only): statement_timeout 5min, max_parallel_workers_per_gather 0, transaction_read_only on
+at 2026-12-02T14:46:13.000Z live schema deployment-01m89nandm6z68gdjf7nfbbb9k (snapshot: this transaction)
+indexed heads: 10@2026-12-02T14:46:05.000Z 137@2026-12-02T14:46:05.000Z 8453@2026-12-02T14:46:05.000Z 42161@2026-12-02T14:46:05.000Z 59144@2026-12-02T14:46:05.000Z
+settled cutoff (S236 rule, earliest head − 3600 s): 1796219165 = 2026-12-02T13:46:05.000Z
+
+== plans (EXPLAIN, no ANALYZE; ~rows = pg_class.reltuples)
+   facts     record_entries         ~       4  cost         1  ok    Aggregate(Plain) <- Seq Scan on record_entries
+   facts     obligation_pairs       ~      -1  cost        12  ok    Aggregate(Plain) <- Seq Scan on obligation_pairs
+   facts     consent_events         ~      -1  cost        12  ok    Aggregate(Plain) <- Seq Scan on consent_events
+   facts     accounts               ~      -1  cost        13  ok    Aggregate(Plain) <- Seq Scan on accounts
+   facts     grants                 ~      -1  cost        12  ok    Aggregate(Plain) <- Seq Scan on grants
+   facts     vaults                 ~      -1  cost        13  ok    Aggregate(Plain) <- Seq Scan on vaults
+   facts     vault_fundings         ~      -1  cost        12  ok    Aggregate(Plain) <- Seq Scan on vault_fundings
+   facts     vault_payments         ~       1  cost         1  ok    Aggregate(Plain) <- Seq Scan on vault_payments
+   facts     implementation_history ~       2  cost         1  ok    Aggregate(Plain) <- Seq Scan on implementation_history
+   facts     counterparties         ~       1  cost         1  ok    Aggregate(Plain) <- Seq Scan on counterparties
+   facts     factory_accounts       ~      -1  cost        13  ok    Aggregate(Plain) <- Seq Scan on factory_accounts
+   facts     external_permissions   ~ 3015507  cost    508662  ok    Aggregate(Plain) <- Index Only Scan on external_permissions using external_permissions_feed
+   facts     external_payments      ~ 5153539  cost    659257  ok    Aggregate(Plain) <- Index Only Scan on external_payments using external_payments_feed
+   facts     external_redemptions   ~ 3077474  cost    381108  ok    Aggregate(Plain) <- Index Only Scan on external_redemptions using external_redemptions_chain_id_delegate_index
+   facts     credit_line_events     ~      -1  cost        12  ok    Aggregate(Plain) <- Seq Scan on credit_line_events
+   facts     feedbacks              ~  687793  cost     23797  ok    Aggregate(Plain) <- Index Only Scan on feedbacks using feedbacks_chain_id_client_index
+   facts     agent_wallets          ~ 2370941  cost    225725  ok    Aggregate(Plain) <- Index Only Scan on agent_wallets using agent_wallets_chain_id_agent_id_index
+   facts     agent_owners           ~ 2359613  cost    214419  ok    Aggregate(Plain) <- Index Only Scan on agent_owners using agent_owners_chain_id_agent_id_index
+   feed      record_entries         ~       4  cost         1  ok    Aggregate(Hashed) <- Seq Scan on record_entries
+   feed      external_permissions   ~ 3015507  cost    516203  ok    Aggregate(Hashed) <- Index Only Scan on external_permissions using external_permissions_feed
+   feed      vault_payments         ~       1  cost         1  ok    Aggregate(Hashed) <- Seq Scan on vault_payments
+   feed      external_payments      ~ 5153539  cost    672170  ok    Aggregate(Hashed) <- Index Only Scan on external_payments using external_payments_feed
+   unsettled record_entries         ~       4  cost         1  ok    Aggregate(Hashed) <- Seq Scan on record_entries
+   unsettled external_permissions   ~ 3015507  cost        19  ok    Aggregate(Hashed) <- Index Only Scan on external_permissions using external_permissions_feed
+   unsettled vault_payments         ~       1  cost         1  ok    Aggregate(Hashed) <- Seq Scan on vault_payments
+   unsettled external_payments      ~ 5153539  cost        16  ok    Aggregate(Hashed) <- Index Only Scan on external_payments using external_payments_feed
+
+   SQL shapes (schema-qualified): 
+     [facts] select count(*)::bigint as n from "deployment-01m89nandm6z68gdjf7nfbbb9k".record_entries
+     [facts] select count(*)::bigint as n from "deployment-01m89nandm6z68gdjf7nfbbb9k".external_payments
+     [feed] select chain_id, kind_name as k, count(*)::bigint as n from "deployment-01m89nandm6z68gdjf7nfbbb9k".record_entries where kind_name in ('ACCOUNT_OPENED','GRANT_SET') group by chain_id, kind_name
+     [feed] select chain_id, count(*)::bigint as n from "deployment-01m89nandm6z68gdjf7nfbbb9k".external_payments group by chain_id
+     [unsettled] select chain_id, kind_name as k, count(*)::bigint as n from "deployment-01m89nandm6z68gdjf7nfbbb9k".record_entries where kind_name in ('ACCOUNT_OPENED','GRANT_SET') and block_timestamp >= 1796219165::numeric(78) group by chain_id, kind_name
+     [unsettled] select chain_id, count(*)::bigint as n from "deployment-01m89nandm6z68gdjf7nfbbb9k".external_payments where block_timestamp >= 1796219165::numeric(78) group by chain_id
+
+PLAN GATE: pass (every node a scan of its own table, an aggregate or a sort)
+
+== timed run (one statement at a time; /ready bracket)
+   /ready before the run: 14:46:14Z 200/378ms
+   facts     record_entries                 4     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/28ms during [] after 14:46:14Z 200/18ms
+   facts     obligation_pairs               0     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/20ms during [] after 14:46:14Z 200/18ms
+   facts     consent_events                 0     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/23ms during [] after 14:46:14Z 200/17ms
+   facts     accounts                       1     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/18ms during [] after 14:46:14Z 200/26ms
+   facts     grants                         1     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/27ms during [] after 14:46:14Z 200/36ms
+   facts     vaults                         1     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/18ms during [] after 14:46:14Z 200/18ms
+   facts     vault_fundings                 1     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/24ms during [] after 14:46:14Z 200/22ms
+   facts     vault_payments                 1     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/28ms during [] after 14:46:14Z 200/17ms
+   facts     implementation_history         2     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/21ms during [] after 14:46:14Z 200/18ms
+   facts     counterparties                 1     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/16ms during [] after 14:46:14Z 200/22ms
+   facts     factory_accounts               1     0.00 s  start 14:46:14Z  ready before 14:46:14Z 200/21ms during [] after 14:46:14Z 200/19ms
+   facts     external_permissions     3023644    50.82 s  start 14:46:14Z  ready before 14:46:14Z 200/18ms during [14:46:19Z 200/19ms 14:46:39Z 200/37ms 14:46:59Z 200/21ms] after 14:47:05Z 200/22ms
+   facts     external_payments        5165158    34.06 s  start 14:47:05Z  ready before 14:47:05Z 200/14ms during [14:47:10Z 200/31ms 14:47:30Z 200/20ms] after 14:47:39Z 200/35ms
+   facts     external_redemptions     3085693    46.56 s  start 14:47:39Z  ready before 14:47:39Z 200/11ms during [14:47:44Z 200/23ms 14:48:04Z 200/37ms 14:48:24Z 200/25ms] after 14:48:26Z 200/19ms
+   facts     credit_line_events             0     0.00 s  start 14:48:26Z  ready before 14:48:26Z 200/15ms during [] after 14:48:26Z 200/13ms
+   facts     feedbacks                 687803     1.73 s  start 14:48:26Z  ready before 14:48:26Z 200/24ms during [] after 14:48:27Z 200/14ms
+   facts     agent_wallets            2371536    10.99 s  start 14:48:27Z  ready before 14:48:27Z 200/15ms during [14:48:32Z 200/23ms] after 14:48:38Z 200/22ms
+   facts     agent_owners             2360200    10.26 s  start 14:48:39Z  ready before 14:48:38Z 200/14ms during [14:48:44Z 200/23ms] after 14:48:49Z 200/19ms
+   feed      record_entries                 2     0.01 s  start 14:48:49Z  ready before 14:48:49Z 200/18ms during [] after 14:48:49Z 200/17ms
+   feed      external_permissions     3023644    51.20 s  start 14:48:49Z  ready before 14:48:49Z 200/12ms during [14:48:54Z 200/38ms 14:49:14Z 200/21ms 14:49:34Z 200/20ms] after 14:49:40Z 200/28ms
+   feed      vault_payments                 1     0.00 s  start 14:49:40Z  ready before 14:49:40Z 200/12ms during [] after 14:49:40Z 200/12ms
+   feed      external_payments        5165158    33.34 s  start 14:49:40Z  ready before 14:49:40Z 200/16ms during [14:49:45Z 200/22ms 14:50:05Z 200/28ms] after 14:50:14Z 200/54ms
+   unsettled record_entries                 0     0.01 s  start 14:50:14Z  ready before 14:50:14Z 200/15ms during [] after 14:50:14Z 200/17ms
+   unsettled external_permissions         459     0.02 s  start 14:50:14Z  ready before 14:50:14Z 200/15ms during [] after 14:50:14Z 200/16ms
+   unsettled vault_payments                 0     0.00 s  start 14:50:14Z  ready before 14:50:14Z 200/19ms during [] after 14:50:14Z 200/14ms
+   unsettled external_payments            638     0.00 s  start 14:50:14Z  ready before 14:50:14Z 200/15ms during [] after 14:50:14Z 200/19ms
+
+/ready events in this run: 0 (all readings 200); cancelled-statement re-runs: 0
+
+== facts (count(*) per table, all chains)
+   record_entries                   4  0.00 s
+   obligation_pairs                 0  0.00 s
+   consent_events                   0  0.00 s
+   accounts                         1  0.00 s
+   grants                           1  0.00 s
+   vaults                           1  0.00 s
+   vault_fundings                   1  0.00 s
+   vault_payments                   1  0.00 s
+   implementation_history           2  0.00 s
+   counterparties                   1  0.00 s
+   factory_accounts                 1  0.00 s
+   external_permissions       3023644  50.82 s
+   external_payments          5165158  34.06 s
+   external_redemptions       3085693  46.56 s
+   credit_line_events               0  0.00 s
+   feedbacks                   687803  1.73 s
+   agent_wallets              2371536  10.99 s
+   agent_owners               2360200  10.26 s
+   TOTAL facts 16694047  wall 154.4 s
+
+== feed items, full history (no cutoff)
+   record_entries                   2  0.01 s
+   external_permissions       3023644  51.20 s
+   vault_payments                   1  0.00 s
+   external_payments          5165158  33.34 s
+   TOTAL 8188805  byKind {"account":1,"grant":3023645,"payment":5165159}  wall 84.6 s
+   byChain {"10":{"total":15225,"account":0,"grant":8749,"payment":6476},"137":{"total":3007368,"account":0,"grant":1082658,"payment":1924710},"8453":{"total":2976901,"account":0,"grant":1045861,"payment":1931040},"42161":{"total":2160798,"account":1,"grant":870939,"payment":1289858},"59144":{"total":28513,"account":0,"grant":15438,"payment":13075}}
+
+== unsettled feed items (block_timestamp >= cutoff 2026-12-02T13:46:05.000Z)
+   record_entries                   0  0.01 s
+   external_permissions           459  0.02 s
+   vault_payments                   0  0.00 s
+   external_payments              638  0.00 s
+   TOTAL 1097  byKind {"account":0,"grant":459,"payment":638}  wall 0.0 s
+   byChain {"137":{"total":365,"account":0,"grant":151,"payment":214},"8453":{"total":359,"account":0,"grant":154,"payment":205},"42161":{"total":369,"account":0,"grant":152,"payment":217},"59144":{"total":4,"account":0,"grant":2,"payment":2}}
+
+run ended 2026-12-02T14:50:14.196Z; total statement wall 239.0 s
+full-count (run): console exit 0; /ready from the Codespace after: {"at":"2026-12-02T14:50:15.680Z","status":200,"ms":39}
+machines after console: 1 (850dd3a4113e78 started)
