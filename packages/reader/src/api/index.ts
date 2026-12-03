@@ -25,7 +25,8 @@ import {
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
 import { erc20Abi, getAddress, isAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
-import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, sourcesOn, type EnabledChain } from "../chains";
+import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, sourcesOn, type EnabledChain } from "../chains";
+import { recordCoverageNotes, recordSources } from "./record-coverage";
 import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "../labels";
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
@@ -656,7 +657,23 @@ app.get("/read/:chainId/:address", async (c) => {
   ].sort((x, y) => (BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1));
 
   const range = (from: number | null) => ({ from, to: asOfBlock });
+  // S240: the record sources are noted one per source (./record-coverage), so the merged "record" note below is
+  // suppressed and the per-source notes take its place, first among the NablaZ notes.
+  const nablaIndexed = hasNabla(chain) && sourcesOn().has("nabla");
+  const recordNotes = nablaIndexed
+    ? recordCoverageNotes(
+        records,
+        recordSources({
+          NablaRecord: chain.nabla.NablaRecord!,
+          NablaRecordV2: chain.nabla.NablaRecordV2,
+          v1From: nablaStart(chain),
+          v2From: recordV2Start(chain),
+          to: asOfBlock,
+        }),
+      )
+    : [];
   notes.push(
+    ...recordNotes,
     ...emptySourceNotes({
       chainId,
       hasNabla: hasNabla(chain),
@@ -675,7 +692,7 @@ app.get("/read/:chainId/:address", async (c) => {
           .map(([key]) => key),
       ),
       counts: {
-        record: records.length,
+        record: nablaIndexed ? 1 : records.length, // per source in recordNotes
         vault_payment: vpay.length,
         spm: perms.filter((p) => p.source === "spm").length + pays.filter((p) => p.source === "spm").length,
         dm: reds.length,
