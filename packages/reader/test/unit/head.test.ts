@@ -5,7 +5,7 @@
 // to a head read within HEAD_STALE_MS).
 
 import { describe, expect, it } from "vitest";
-import { HEAD_ADVANCE_GRACE_SECONDS, HEAD_REFRESH_MS, HEAD_STALE_MS, HEAD_STALL_SECONDS, HEAD_TOLERANCE_SECONDS, boundedLag, endBlockOf, frontierLags, headCache, omnichainFrontier, type ChainHead, type HeadBlock } from "../../src/api/head";
+import { HEAD_ADVANCE_GRACE_SECONDS, HEAD_REFRESH_MS, HEAD_STALE_MS, HEAD_STALL_SECONDS, HEAD_TOLERANCE_SECONDS, boundedLag, endBlockOf, frontierLags, headCache, headGateCauseLine, omnichainFrontier, type ChainHead, type HeadBlock } from "../../src/api/head";
 
 const head = (number: number, timestamp: number, sinceReadMs = 0) => ({ block: { number: BigInt(number), timestamp: BigInt(timestamp) }, sinceReadMs });
 
@@ -208,5 +208,13 @@ describe("headCache", () => {
     s.setFail(false);
     s.tick(HEAD_REFRESH_MS);
     expect((await s.cache.head("base"))!.block.number).toBe(2n);
+  });
+});
+
+describe("the /ready/head 503 cause line (S243 ruling 4, report-only)", () => {
+  it("names which of the three causes fired, one line, URLs masked", () => {
+    expect(headGateCauseLine("ponder-not-ready", "ponder /ready 503")).toBe("ready/head 503 cause=ponder-not-ready ponder /ready 503");
+    expect(headGateCauseLine("indexed-head-unreadable", "ponder /status unreadable or missing a chain")).toBe("ready/head 503 cause=indexed-head-unreadable ponder /status unreadable or missing a chain");
+    expect(headGateCauseLine("frontier-lag", "linea: 17 s behind the frontier via https://x.example/key")).toBe("ready/head 503 cause=frontier-lag linea: 17 s behind the frontier via [url]");
   });
 });

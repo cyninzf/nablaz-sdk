@@ -150,3 +150,15 @@ export function headCache(read: (chain: string) => Promise<HeadBlock>, now: () =
     },
   };
 }
+
+/** The /ready/head gate's three 503 causes (S243 ruling 4). */
+export type HeadGateCause = "ponder-not-ready" | "indexed-head-unreadable" | "frontier-lag";
+
+/**
+ * S243 ruling 4 (report-only): the one log line a /ready/head 503 writes, naming WHICH cause fired. The front maps
+ * every 503 to {"ready":false} and the body names no cause, so a flap is attributable only from this line. The
+ * answer itself is unchanged; tolerance tuning is a separate ruling made with this data.
+ */
+export function headGateCauseLine(cause: HeadGateCause, detail: string): string {
+  return `ready/head 503 cause=${cause} ${detail.replace(/https?:\/\/\S+/g, "[url]")}`;
+}

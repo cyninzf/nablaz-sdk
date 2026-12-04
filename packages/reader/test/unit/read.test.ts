@@ -104,7 +104,17 @@ describe("notes (R-S189-6, R-S190-5, R-S190-6)", () => {
       "DelegationManager redemptions naming this address: nothing indexed (blocks 4..10)",
       "no Agent Credit Lines lender registered on this chain",
       "ERC-8004 agentIds whose agentWallet or owner this address has been: nothing indexed (blocks ?..0)",
+      "EIP-3009 authorized transfers by this address (USDC AuthorizationUsed): nothing indexed (blocks ?..0)",
     ]);
+  });
+  it("the EIP-3009 rail note names the source and its range like every other source; absent off Base (S243, R-S242-2)", () => {
+    const base = emptySourceNotes({ chainId: 8453, hasNabla: false, indexed: new Set(["external"]), lenders: 0, counts: {}, ranges: { rail: { from: 66158097, to: 66200000n } } });
+    expect(base).toContain("EIP-3009 authorized transfers by this address (USDC AuthorizationUsed): nothing indexed (blocks 66158097..66200000)");
+    const withRow = emptySourceNotes({ chainId: 8453, hasNabla: false, indexed: new Set(["external"]), lenders: 0, counts: { rail: 1 }, ranges: {} });
+    expect(withRow.some((x) => x.startsWith("EIP-3009"))).toBe(false);
+    const arb = emptySourceNotes({ chainId: 42161, hasNabla: true, indexed: new Set(["nabla", "external"]), lenders: 0, counts: {}, ranges, absent: new Set(["rail"]) });
+    expect(arb).toContain("EIP-3009 authorized transfers by this address (USDC AuthorizationUsed): not a source on chain 42161, so nothing is reported");
+    expect([...base, ...arb].join("\n")).not.toMatch(/x402|not served/i);
   });
   it("a source the chain does not carry is said so, never \"nothing indexed\" (Polygon, R-S221-8)", () => {
     const n = emptySourceNotes({

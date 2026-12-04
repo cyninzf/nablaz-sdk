@@ -422,9 +422,10 @@ ponder.on("Usdc:AuthorizationUsed", async ({ event, context }) => {
   const known = new Set<string>();
   for (const x of authorizers) if (await context.db.find(vaults, { id: `${chainId}-${x}` })) known.add(x);
   const inTx = vaultSettlementsInReceipt(logs, token, (x) => known.has(lc(x)));
+  // Both records (R-S221-4): a V3_2 account writes its entries to NablaRecordV2.
   const recordEntriesForAccount = logs.filter(
     (l) =>
-      lc(l.address) === lc(chain.NablaRecord) &&
+      (lc(l.address) === lc(chain.NablaRecord) || lc(l.address) === lc(chain.NablaRecordV2)) &&
       l.topics[1] !== undefined &&
       lc(bytes32ToAddress(l.topics[1])) === lc(vault.account),
   ).length;

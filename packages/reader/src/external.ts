@@ -2,11 +2,11 @@
 // DelegationManager, Agent Credit Lines. Labels from src/labels.ts; the reproduce column from src/oneliners.ts.
 
 import { ponder, type Context } from "ponder:registry";
-import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissions, externalRedemptions, feedbacks } from "ponder:schema";
+import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
 import { delegationHash, erc20TransfersFrom, hopOf, type Delegation, type ReceiptLogLike } from "./delegation";
-import { ethGetLogs, rowId } from "./derive";
+import { ethGetLogs, railSettlement, rowId, type ReceiptLog } from "./derive";
 import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
 
@@ -252,4 +252,31 @@ ponder.on("IdentityRegistry:Transfer", async ({ event, context }) => {
   const from = sourceStart(chainId, "IdentityRegistry");
   const ev = evidence(chainId, event.block, event.transaction.hash, event.log, render("11-identity-transfers", { chainId, agentId: tokenId.toString(), from }));
   await context.db.insert(agentOwners).values({ id: rowId(chainId, ev.txHash, ev.logIndex), ...ev, agentId: tokenId, owner: to === "0x0000000000000000000000000000000000000000" ? null : to });
+});
+
+// ── EIP-3009 rail (S243 rulings 1–3) ────────────────────────────────
+
+// Every AuthorizationUsed, every authorizer: the receipt gives the paired Transfer (intake), the whole-amount
+// forwards (final in-tx receiver) and, under ERC-4337, the UserOp sender (the executing identity).
+ponder.on("Eip3009Rail:AuthorizationUsed", async ({ event, context }) => {
+  const chainId = context.chain.id;
+  const token = event.log.address as Address;
+  const receipt = await context.client.getTransactionReceipt({ hash: event.transaction.hash });
+  const logs: ReceiptLog[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
+  const s = railSettlement(logs, token, event.args.authorizer, event.log.logIndex, event.transaction.from);
+  await context.db
+    .insert(railSettlements)
+    .values({
+      id: rowId(chainId, event.transaction.hash, event.log.logIndex),
+      chainId,
+      blockNumber: event.block.number,
+      blockTimestamp: event.block.timestamp,
+      txHash: event.transaction.hash,
+      logIndex: event.log.logIndex,
+      token,
+      authorizer: event.args.authorizer,
+      nonce: event.args.nonce,
+      ...s,
+    })
+    .onConflictDoNothing();
 });

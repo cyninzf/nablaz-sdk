@@ -56,8 +56,13 @@ export type ChainSources = {
     ReputationRegistry: Address | null;
     /** ERC-8004 Identity Registry: agentWallet history (MetadataSet) and getAgentWallet at a block. */
     IdentityRegistry: Address | null;
-    /** Agent Credit Lines lenders. None is known on either chain (s3 §6.4b (6)). */
+    /** Agent Credit Lines lenders. None is known on any of the five enabled chains (s3 §6.4b (6); five since S230). */
     creditLineLenders: Address[];
+    /**
+     * The EIP-3009 rail (S243 rulings 2–3): the chain's USDC, every AuthorizationUsed (EIP-3009 authorized transfers,
+     * x402's exact scheme among them; "x402" is never asserted per row). Base only.
+     */
+    Eip3009Rail: Address | null;
     /** Per source: its deployment block; null exactly when the source is not on this chain. */
     startBlocks: {
       SpendPermissionManager: number | null;
@@ -65,6 +70,7 @@ export type ChainSources = {
       creditLineLenders: number | null;
       ReputationRegistry: number | null;
       IdentityRegistry: number | null;
+      Eip3009Rail: number | null;
     };
   };
 };
@@ -97,6 +103,15 @@ const DEPLOYED = {
   10: { SpendPermissionManager: 129095661, DelegationManager: 133803172 },
   59144: { DelegationManager: 17474505 },
 } as const;
+
+/**
+ * Where the Base EIP-3009 rail starts (S243 ruling 3): 66,158,097, the block of the hot key's first USDC (MINT tx
+ * 0x3f3c14689449f66bbf3126927250ba1e4966afc2ca99eba7f4c690aa801b0ddc, 11,810,000 units from the zero address to
+ * 0xCc885831ef9B284E7D5F199A6f4f72D290CC0243). The anchor of record is met: start ≤ 66,159,019, the block of PAY_TX
+ * 0x762c71ff2c9befa18a5b9f298469fbc59bc013e1c79ed3e863c3ffb6ec139635 (its AuthorizationUsed is log 147). Read on Base,
+ * 2026-12-04. The per-source note states this range; a deeper backfill is a later vehicle.
+ */
+const RAIL_FROM_BASE = 66_158_097;
 
 /** ERC-8004 registries per chain, from src/generated/erc8004.json (scripts/gen-erc8004.ts). */
 const ERC8004 = erc8004.chains as Record<string, { IdentityRegistry: string; ReputationRegistry: string }>;
@@ -141,12 +156,14 @@ export const CHAINS: Record<number, ChainSources> = {
       ReputationRegistry: ERC8004["42161"]!.ReputationRegistry as Address,
       IdentityRegistry: ERC8004["42161"]!.IdentityRegistry as Address,
       creditLineLenders: [],
+      Eip3009Rail: null,
       startBlocks: {
         SpendPermissionManager: DEPLOYED[42161].SpendPermissionManager,
         DelegationManager: DEPLOYED[42161].DelegationManager,
         creditLineLenders: DEPLOYED[42161].SpendPermissionManager,
         ReputationRegistry: DEPLOYED[42161].ReputationRegistry,
         IdentityRegistry: DEPLOYED[42161].IdentityRegistry,
+        Eip3009Rail: null,
       },
     },
   },
@@ -175,12 +192,14 @@ export const CHAINS: Record<number, ChainSources> = {
       ReputationRegistry: ERC8004["8453"]!.ReputationRegistry as Address,
       IdentityRegistry: ERC8004["8453"]!.IdentityRegistry as Address,
       creditLineLenders: [],
+      Eip3009Rail: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
       startBlocks: {
         SpendPermissionManager: DEPLOYED[8453].SpendPermissionManager,
         DelegationManager: DEPLOYED[8453].DelegationManager,
         creditLineLenders: DEPLOYED[8453].SpendPermissionManager,
         ReputationRegistry: DEPLOYED[8453].ReputationRegistry,
         IdentityRegistry: DEPLOYED[8453].IdentityRegistry,
+        Eip3009Rail: RAIL_FROM_BASE,
       },
     },
   },
@@ -211,12 +230,14 @@ export const CHAINS: Record<number, ChainSources> = {
       ReputationRegistry: null,
       IdentityRegistry: null,
       creditLineLenders: [],
+      Eip3009Rail: null,
       startBlocks: {
         SpendPermissionManager: null,
         DelegationManager: DEPLOYED[137].DelegationManager,
         creditLineLenders: null,
         ReputationRegistry: null,
         IdentityRegistry: null,
+        Eip3009Rail: null,
       },
     },
   },
@@ -247,12 +268,14 @@ export const CHAINS: Record<number, ChainSources> = {
       ReputationRegistry: null,
       IdentityRegistry: null,
       creditLineLenders: [],
+      Eip3009Rail: null,
       startBlocks: {
         SpendPermissionManager: DEPLOYED[10].SpendPermissionManager,
         DelegationManager: DEPLOYED[10].DelegationManager,
         creditLineLenders: null,
         ReputationRegistry: null,
         IdentityRegistry: null,
+        Eip3009Rail: null,
       },
     },
   },
@@ -283,12 +306,14 @@ export const CHAINS: Record<number, ChainSources> = {
       ReputationRegistry: null,
       IdentityRegistry: null,
       creditLineLenders: [],
+      Eip3009Rail: null,
       startBlocks: {
         SpendPermissionManager: null,
         DelegationManager: DEPLOYED[59144].DelegationManager,
         creditLineLenders: null,
         ReputationRegistry: null,
         IdentityRegistry: null,
+        Eip3009Rail: null,
       },
     },
   },
@@ -364,7 +389,7 @@ export function enabledChains(chains: Record<number, ChainSources> = CHAINS, onl
   return Object.values(chains)
     .filter((c) => c.enabled && (want === null || want.has(c.chainId)))
     .map((c) => {
-      for (const name of ["SpendPermissionManager", "DelegationManager", "ReputationRegistry", "IdentityRegistry"] as const) {
+      for (const name of ["SpendPermissionManager", "DelegationManager", "ReputationRegistry", "IdentityRegistry", "Eip3009Rail"] as const) {
         if ((c.external[name] === null) !== (c.external.startBlocks[name] === null))
           throw new Error(`chain ${c.chainId} is enabled but external ${name} has an address without a start block, or a start block without an address`);
       }

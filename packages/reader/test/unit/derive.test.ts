@@ -138,10 +138,10 @@ describe("chains", () => {
     }
   });
   it("S230 join: OP Mainnet carries SPM and DM, Linea DM only, from their measured deployment blocks", () => {
-    expect(CHAINS[10]!.external.startBlocks).toEqual({ SpendPermissionManager: 129095661, DelegationManager: 133803172, creditLineLenders: null, ReputationRegistry: null, IdentityRegistry: null });
+    expect(CHAINS[10]!.external.startBlocks).toEqual({ SpendPermissionManager: 129095661, DelegationManager: 133803172, creditLineLenders: null, ReputationRegistry: null, IdentityRegistry: null, Eip3009Rail: null });
     expect(startBlockOf(CHAINS[10]!)).toBe(129095661);
     expect(CHAINS[59144]!.external.SpendPermissionManager).toBeNull();
-    expect(CHAINS[59144]!.external.startBlocks).toEqual({ SpendPermissionManager: null, DelegationManager: 17474505, creditLineLenders: null, ReputationRegistry: null, IdentityRegistry: null });
+    expect(CHAINS[59144]!.external.startBlocks).toEqual({ SpendPermissionManager: null, DelegationManager: 17474505, creditLineLenders: null, ReputationRegistry: null, IdentityRegistry: null, Eip3009Rail: null });
   });
   it("Base starts at the earliest external deployment block", () => {
     expect(startBlockOf(CHAINS[8453]!)).toBe(23499060);
@@ -185,10 +185,21 @@ describe("chains", () => {
   it("READER_CHAINS narrows the set", () => {
     expect(enabledChains(CHAINS, "42161").map((c) => c.chainId)).toEqual([42161]);
   });
-  it("external addresses are the same on both chains", () => {
-    const { startBlocks: _a, ...arb } = CHAINS[42161]!.external;
-    const { startBlocks: _b, ...base } = CHAINS[8453]!.external;
+  it("external addresses are the same on both chains, except the EIP-3009 rail (Base only, S243)", () => {
+    const { startBlocks: _a, Eip3009Rail: arbRail, ...arb } = CHAINS[42161]!.external;
+    const { startBlocks: _b, Eip3009Rail: baseRail, ...base } = CHAINS[8453]!.external;
     expect(base).toEqual(arb);
+    expect(arbRail).toBeNull();
+    expect(baseRail).toBe(CHAINS[8453]!.usdc);
+  });
+  it("the EIP-3009 rail is Base's USDC from 66,158,097, at or before PAY_TX's block 66,159,019 (S243 rulings 2–3)", () => {
+    const base = CHAINS[8453]!;
+    expect(base.external.startBlocks.Eip3009Rail).toBe(66_158_097);
+    expect(base.external.startBlocks.Eip3009Rail!).toBeLessThanOrEqual(66_159_019);
+    expect(hasExternal(base, "Eip3009Rail")).toBe(true);
+    for (const id of [42161, 137, 10, 59144]) expect(hasExternal(CHAINS[id]!, "Eip3009Rail")).toBe(false);
+    // Base's earliest source is still the SpendPermissionManager.
+    expect(startBlockOf(base)).toBe(23499060);
   });
   it("addresses and ABIs come from the same protocol commit", () => {
     expect(PROTO_SHA).toBe(ABI_PROTO_SHA);
