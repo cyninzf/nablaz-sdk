@@ -85,11 +85,13 @@ describe("copy discipline in both files (DoR §10)", () => {
 // home is an instrument fact, never a definition). Supersession, kept here only so the change is legible:
 //   MCP description, was:          "Read NablaZ's open record: agent actions under permission, cited onchain. Evidence, not a verdict."
 //   registration description, was: "...the actions an account took under permission with onchain citations, readable by anyone..."
+// S238 rewrite (R-S237-8, staged for the reopen vehicle): name "NablaZ" -> "NablaZ Agent", services removed, and
+//   registration description, was: "NablaZ is the open record for the AI agent economy. Your agent acts under the permission you gave it; the record it leaves is credit you own. ..." (its reader sentence is kept verbatim)
 // Ruled strings: byte-exact, no case or punctuation latitude.
 describe("ruled description bytes (S227)", () => {
   const MCP_DESCRIPTION = "Read NablaZ's open record: agent actions under permission, cited. Evidence, not a verdict.";
   const REGISTRATION_DESCRIPTION =
-    "NablaZ is the open record for the AI agent economy. Your agent acts under the permission you gave it; the record it leaves is credit you own. This identity's record is served by the NablaZ open reader: the actions an account took under permission with citations, readable by anyone over HTTP and MCP. Evidence, not a verdict.";
+    "NablaZ's own agent. It acts under the permissions its holder grants, within limits set before any action runs, and every action it takes is written to the open record. This identity's record is served by the NablaZ open reader: the actions an account took under permission with citations, readable by anyone over HTTP and MCP. Evidence, not a verdict.";
 
   const read = (rel: string) => readFileSync(new URL(`../../../../${rel}`, import.meta.url), "utf8");
   const marketplace = JSON.parse(read(".claude-plugin/marketplace.json")) as { plugins: { name: string; description?: string }[] };
