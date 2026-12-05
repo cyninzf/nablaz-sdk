@@ -23,8 +23,8 @@ set in `fly.toml`.
 | `MCP_CLIENT_IP_HEADER` | `Fly-Client-IP`, the client-IP header Fly's edge sets |
 | `DATABASE_URL` | set by `fly mpg attach nablaz-reader-db -a nablaz-reader`, not in `fly.toml` |
 | `MCP_RATE_LIMIT_PER_MIN` | optional, default 60 |
-| `NABLAZ_FEED` | `on` since 2026-11-15 (S221), set as machine env by `flyctl machine update --env` (below). Unset, GET /feed is off; never a default in code or `fly.toml` |
-| `NABLAZ_TX` | `on` since 2026-11-24 (S228), set as machine env by `flyctl machine update --env` in the carry-all form (every existing machine env passed explicitly, verified after). Both flip gates held first (R-S226-4): (1) the EXPLAIN on its `*_tx` indexes passed on 42161, 8453 and 137 (`scripts/explain.mjs`, step 5); (2) the per-IP bound on the door's RPC path, which spends one `eth_getTransactionByHash` per miss, is the front's shared window, 60 per IP per minute (`DEFAULT_RATE_LIMIT_PER_MIN`, keyed by `Fly-Client-IP`; ruled no change at S228 until tx-door 429s or outside-read traffic say otherwise). Unset or anything but `on`, the door answers 503 `{"ready":false}`; never a default in code or `fly.toml` |
+| `NABLAZ_FEED` | `on` since 2026-11-15 (S221). **Since S243, a Fly SECRET, never `--env`:** on `nablaz-reader-next` and every app after it, `NABLAZ_FEED` and `NABLAZ_TX` ride as secrets (`flyctl secrets set`), so no deploy or `machine update` can drop them (the S236 step 6a class, retired at the root). The machine-env forms below (`machine update --env`, the carry-all deploy) apply to the old `nablaz-reader` only and retire with it. Unset, GET /feed is off; never a default in code or `fly.toml` |
+| `NABLAZ_TX` | `on` since 2026-11-24 (S228); since S243 a Fly secret on `nablaz-reader-next` (see `NABLAZ_FEED`). On the old `nablaz-reader`: set as machine env by `flyctl machine update --env` in the carry-all form (every existing machine env passed explicitly, verified after). Both flip gates held first (R-S226-4): (1) the EXPLAIN on its `*_tx` indexes passed on 42161, 8453 and 137 (`scripts/explain.mjs`, step 5); (2) the per-IP bound on the door's RPC path, which spends one `eth_getTransactionByHash` per miss, is the front's shared window, 60 per IP per minute (`DEFAULT_RATE_LIMIT_PER_MIN`, keyed by `Fly-Client-IP`; ruled no change at S228 until tx-door 429s or outside-read traffic say otherwise). Unset or anything but `on`, the door answers 503 `{"ready":false}`; never a default in code or `fly.toml` |
 
 The first eleven are Fly secrets. `PORT` is pinned to 3042 in `fly.toml`, equal to `internal_port`.
 `FLY_IMAGE_REF` is set by Fly. Leave `READER_EXTERNAL_FROM`, `READER_CHAINS`, `READER_SOURCES`,
@@ -208,7 +208,8 @@ It deploys only on the CTO's timing word (R-S215-6: at the start of a fresh sess
    `external_permissions` ~2,891,871 rows, each `Index Scan Backward using <table>_feed`; verdict PASS.
 6. Deploy-day flag flip, only after step 5 passes and on the word: `NABLAZ_FEED=on`, exactly `on` (the reader and
    the front both test `=== "on"`; `true` or `1` leaves /feed off), as machine env, never `fly deploy` (no new
-   schema) and not a Fly secret. The form that ran on 2026-11-15 (S221):
+   schema) and not a Fly secret. **Superseded from S243 for `nablaz-reader-next` and later apps: both flags are Fly
+   secrets, never `--env` (Variables); this step and 6a describe the old `nablaz-reader` only.** The form that ran on 2026-11-15 (S221):
    `~/.fly/bin/flyctl machine update 850dd3a4113e78 -a nablaz-reader --env NABLAZ_FEED=on --yes < /dev/null`.
    Read `flyctl machine status -d` before and after: the only change is `NABLAZ_FEED`, and `READER_SCHEMA`, the
    image and the VM size are unchanged. The update restarts the machine on the same image and schema: crash
@@ -335,6 +336,77 @@ cd /workspaces/nablaz-sdk && scripts/arm.sh /workspaces/captures/<session>
 - The `/ready` body (S204): `/ready` answers HTTP 200 with an EMPTY body when ready (the front's `relay()` passes
   Ponder's answer through below 500); `{"ready":false}` exists only on the 503 branch; nothing in the code serves
   `{"ready":true}`. Readiness is the status code.
+
+## Incident playbook (S244)
+
+S244 (2026-12-05) is the incident of record: public `/ready` 503 for hours, attributed to `frontier-lag`. The live
+index advanced at 0.32–0.50x realtime because its per-block cost exceeded the chains' block interval. Record:
+`docs/measurements/s244-incident.md`.
+
+### 1. Detection
+
+- The Sentry uptime monitor 10912822 checks `https://read.nablaz.io/ready` every 60 s and fires after 3 failures.
+  Its issue is "Downtime detected for https://read.nablaz.io/ready" (NABLAZ-WEB-37 at S244). A deploy or resume
+  window raises it by design (Health, above).
+- The founder alert rule does not exist yet (S244). When it is created, record its id and routing here. Until then,
+  the monitor's issue is the alert.
+- From outside, with no token, `/count` gives the index's age: lag ≈ `countedAt` − `asOf.cutoff` − `settledSeconds`.
+  S244: cutoff 12:33:43Z, settledSeconds 3600 at 14:57:52Z, so about 84 min of lag.
+
+### 2. Attribution: first read
+
+1. **Images from #57 onward (`nablaz-reader-next` and later).** Read the cause line first: every `/ready/head` 503
+   writes `ready/head 503 cause=<ponder-not-ready | indexed-head-unreadable | frontier-lag> <detail>`. Grep the
+   `scripts/fly-log-poll.mjs` capture for `ready/head 503 cause=`.
+2. **Images before #57 (the old `nablaz-reader`).** The loopback `/ready/head` body names the same reason. The front
+   rewrites it to `{"ready":false}`, so read it on the machine. Use the Step S form with the script base64-encoded
+   (no backslash rides `-C`, S195-L3):
+   `~/.fly/bin/flyctl ssh console -a nablaz-reader -C "node -e \"eval(Buffer.from('<b64>','base64').toString())\""`,
+   where `<b64>` encodes a `fetch('http://127.0.0.1:42069/ready/head')` that prints the status and body.
+3. **Then, by cause:**
+   - `ponder-not-ready`: Ponder's own `/ready` answers 503. This is backfill, crash recovery or a resume, and is
+     expected inside a deploy window. Read the log for `Detected crash recovery` and `Created database indexes`
+     (Timings on record).
+   - `indexed-head-unreadable`: Ponder's `/status` is unreadable or missing a chain. Read the `db watchdog` lines and
+     the database's reachability.
+   - `frontier-lag`: run the method of record,
+     `node docs/measurements/s244-per-block-window.mjs <app> <log.txt>`. It is read-only: one 120 s window inside the
+     machine plus the app's log capture. Read the result this way:
+     - Busy mean above ~97 ms at a duty cycle of 90% or more: the S244 class. The loop cannot keep pace, and the lag
+       grows.
+     - A `chain head … s old` reason: that leg's transport is stalled. Read the RPC counters (below).
+     - One chain behind while the others are current: that chain's indexing.
+4. **Pressure reads, all read-only.**
+   - `/metrics/reader` RPC counters ("Start-up RPC check, leg tags and RPC counters").
+   - Postgres, with the S244 set: `pg_locks` (any ungranted), `pg_blocking_pids`, and rates over a 60 s window from
+     `pg_stat_database`, `pg_stat_user_tables` by schema and `pg_stat_wal`.
+   - Session state and wait events are hidden from `schema_admin` (S197-L5): do not plan on them.
+
+### 3. Recovery options, with costs as measured at S244
+
+- **Ride it out to a fix or a cutover** (S244 ruling α).
+  - Cost: the doors stay closed until then.
+  - An index that is falling behind never heals by itself. At S244 the lag grew 0.5–0.68 s per second.
+- **Batch catch-up restart (same image, same schema).**
+  - What it does: a restart runs Ponder's crash recovery. Ponder reverts to the safe checkpoint, re-indexes the gap
+    in range (batch) mode rather than block by block, rebuilds every index, then returns to realtime.
+  - Cost: 503 through the index rebuild plus the catch-up.
+    - Plan against **42m42s** (S228, 32 indexes, the figure of record). Also on record: 41m13s at S242, and 55m28s
+      at S236 across two restarts.
+    - The ~13 min of 2026-11-04 was measured with 20 indexes and is superseded (S244 correction).
+    - The catch-up share for a backlog of hours is NOT measured.
+  - It does not change the per-block cost. If the steady-state cost stays above the budget, the index falls behind
+    again. The S244 12:42–12:56Z recovery followed by relapse is that shape. Rejected at S244 (γ3).
+- **Pausing a competing writer** (for example, a second app's backfill on the same database).
+  - Form: `flyctl machine stop <machine> -a <app>` with that app's token. Undo: `flyctl machine start`.
+  - Unproven, twice over:
+    - Resuming a Ponder backfill after a mid-backfill stop is not on record. Same build, own schema: crash recovery
+      is expected but has not been observed here.
+    - The benefit is unproven. At S244 the database had headroom (25 commits/s, no lock waits, no queued pool
+      queries).
+  - Cost: the paused app's clock slips one for one with the pause.
+- **NEVER a recovery: a tolerance edit.** `HEAD_TOLERANCE_SECONDS`, the head-advance grace and the stall limit are
+  never changed to reopen the doors. Tolerance tuning is a separate ruling, made with the #57 cause-log data.
 
 ## /read
 
@@ -971,3 +1043,158 @@ Built on the S243 rulings; merge and deploy each come on their own word. It is a
   a day it runs two indexers against one database and one RPC cache, and doubles live polling, against "one indexer
   writes the database" above.
 
+## Cutover tail: nablaz-reader → nablaz-reader-next (S244)
+
+The S243 founder ruling (ii) is under way. `nablaz-reader-next` (machine `8745417c045238`, schema
+`deployment-01m91v2y9nhm99hn7etq9nxae5`, build d34ee21008, 33 indexes) is indexing its own schema while
+`nablaz-reader` serves. This is the tail from its Ponder-ready flip to the old app's retirement.
+
+Who acts:
+
+- The SE runs the reads and the Fly acts this section names.
+- The founder's acts are the GoDaddy edits, sent ONE STEP PER PASTE, each with its expected print named (S243-L3).
+  The SE verifies each print before sending the next paste.
+- Every assert that misses STOPS the pass and is reported. No gate is relaxed in the same pass (CLAUDE.md standing
+  rule).
+
+State read at S244 (2026-12-05, read-only):
+
+- DNS: `read.nablaz.io` is a CNAME to `nablaz-reader.fly.dev` (A 66.241.125.144, AAAA 2a09:8280:1::1d4:1d42:0). No
+  `_acme-challenge.read.nablaz.io` record exists.
+- Certificates: `read.nablaz.io` is `Issued` on `nablaz-reader`. `nablaz-reader-next` has no certificate.
+- -next's addresses: shared v4 66.241.124.224, dedicated v6 2a09:8280:1::23c:f126:0. `nablaz-reader-next.fly.dev`
+  answers `/live` 200, `/ready` 503 (backfill) and `/count` 200 before ready (partial).
+- The `reader` views: 20, every one referencing the live schema `deployment-01m89nandm6z68gdjf7nfbbb9k`.
+- The live app's own reads are unaffected by the views. Its API and its DB watchdog read its own schema
+  (`PONDER_NAMESPACE_BUILD.schema`, Ponder's readonly pool `search_path`), so the views flip in T1 does not change
+  what `read.nablaz.io` serves. It moves only the `reader`-views consumers (`scripts/explain.mjs`,
+  `scripts/c-share.ts`).
+
+### T1. Views watch #1, at -next's Ponder-ready flip
+
+1. In the -next log capture, wait for `Created database views` (schema `reader`), then `Started returning 200
+   responses` (endpoint `/ready`). Both come from Ponder 0.18.6 `runtime/omnichain.js`, in that order.
+2. Run a read-only query over `flyctl ssh console` on -next's machine, in the S244 base64 form, with
+   `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT`:
+   ```
+   select count(*) n,
+     count(*) filter (where definition like '%deployment-01m91v2y9nhm99hn7etq9nxae5%') next_refs
+   from pg_views where schemaname = 'reader'
+   ```
+   and the user-table count of -next's schema (tables not named `_reorg__%` or `_ponder%`).
+3. Assert: `n` = `next_refs` = -next's user-table count, and no definition names any other schema (the R-S208-1 G1
+   form: every definition read, not a sample).
+
+### T2. EXPLAIN gate on the new schema
+
+- Run `node scripts/explain.mjs` from the repo root with the old app's token. It plans the schema the `reader` views
+  point at, so after T1 it plans -next's.
+- Expected print, first line: `live schema deployment-01m91v2y9nhm99hn7etq9nxae5`.
+- Assert: verdict PASS under R-S217-1, and exactly ONE machine on `nablaz-reader` afterwards (the script checks).
+- A FAIL stops the tail before any DNS act and is reported.
+- `rail_settlements` is not a /feed table and is not in the planned set.
+
+### T3. The cutover gate, before ANY DNS act (S244, thresholds set by the CTO)
+
+Both members are measured WHILE `nablaz-reader` still runs, so the database carries both indexers' realtime load.
+
+- **G1, soak.** `node docs/measurements/s244-soak.mjs https://nablaz-reader-next.fly.dev/ready <dir>` (60 s polling,
+  every sample recorded).
+  - PASS: the script prints `PASS 60 min of 200s` (61 samples, every one 200).
+  - Any 503 or failed fetch prints `FAIL`, and the gate is missed.
+- **G2, per-block.**
+  `node docs/measurements/s244-per-block-window.mjs nablaz-reader-next <-next log.txt>`, taken inside G1's window.
+  The -next log capture must cover the 120 s window.
+  - PASS: reading (2), Ponder's busy ms per block (the mean of its `Indexed block (N ms)` durations), is under
+    **97 ms**. Record reading (1) and the duty cycle beside it.
+  - Reading (1) (window ÷ checkpoints, the S244 incident reading) never passes the gate alone. On a caught-up
+    indexer it returns the chains' production interval, ~97 ms, by construction. It measures cost only under a
+    backlog, where (1) ≈ (2) (S244: 197 ms vs 194 ms at 94% duty).
+- **A gate miss is a report, never a tolerance edit.** The head-gate tolerance ruling stays separate, made with the
+  #57 cause-log data.
+- **What S244 predicts.** The live app's identical loop read 194–261 ms per block. The cost is intrinsic: one serial
+  transaction per block, with a temp-table DDL and a durable commit, multiplied by a database round-trip tail
+  (`docs/measurements/s244-incident.md`). G2 is expected to miss unless that tail shrinks once -next's own backfill
+  stops. The gate decides, not the prediction.
+
+### T4. DNS: founder acts, one step per paste
+
+- **T4.0 (SE, a Fly act on -next; no traffic moves).**
+  `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs add read.nablaz.io -a nablaz-reader-next`
+  - Expected print: the certificate is created, with DNS-01 instructions naming a CNAME for
+    `_acme-challenge.read.nablaz.io` and its target. Record the target verbatim.
+  - If flyctl refuses (for example, because the hostname is attached to `nablaz-reader`): STOP and report. Removing
+    the hostname from the old app first opens a window with no certificate, and that is its own ruling.
+- **T4.1 (founder paste 1).** In GoDaddy, with the address bar showing nablaz.io: DNS, Add record, Type `CNAME`,
+  Name `_acme-challenge.read`, Value = the T4.0 target, TTL default. Save.
+  - Expected print: GoDaddy lists the record.
+  - SE verify (expected prints):
+    - `node -e "require('dns').promises.resolveCname('_acme-challenge.read.nablaz.io').then(console.log)"` prints
+      `[ '<the T4.0 target>' ]`.
+    - `flyctl certs show read.nablaz.io -a nablaz-reader-next` shows status `Issued`.
+  - Both must hold before T4.2.
+- **T4.2 (SE read).** Record the resolver's current TTL with
+  `node -e "require('dns').promises.resolve4('read.nablaz.io',{ttl:true}).then(console.log)"`. For about that long
+  after the cut, some clients still reach the old app. That is expected, because both apps serve.
+- **T4.3 (founder paste 2, THE CUT).** In GoDaddy: edit the CNAME record Name `read`, changing Value from
+  `nablaz-reader.fly.dev` to `nablaz-reader-next.fly.dev`. Save.
+  - Expected print: the record shows the new value.
+  - SE verify (expected prints):
+    - `resolveCname('read.nablaz.io')` prints `[ 'nablaz-reader-next.fly.dev' ]`.
+    - A and AAAA resolve to -next's addresses from `flyctl ips list -a nablaz-reader-next`, read at the time
+      (S244: 66.241.124.224 and 2a09:8280:1::23c:f126:0).
+    - `https://read.nablaz.io/ready` 200, `/count` 200, and one `/read` 200 sent with `x-nablaz-caller: fixture`,
+      whose caller line appears in -next's capture (proof that -next answered).
+  - Revert: the same paste with the old value, while T5 has not run.
+- **T4.4 (SE, post-cut confirmation).**
+  - `node docs/measurements/s244-soak.mjs https://read.nablaz.io/ready <dir>` must print PASS.
+  - Sentry monitor 10912822 stays green.
+  - Any 503 is a report.
+
+### T5. Old app STOP, after T4.4 passes and on the word
+
+- Command: `~/.fly/bin/flyctl machine stop 850dd3a4113e78 -a nablaz-reader`.
+- Assert: `flyctl machines list -a nablaz-reader` shows `stopped`, and still `stopped` on a re-read 10 minutes later.
+- `fly.toml` has `auto_start_machines = true`, so Fly Proxy starts a stopped machine on any request routed to the old
+  app (`nablaz-reader.fly.dev`, its IPs, stale resolvers). A restart seen in the re-read is a report, not a loop of
+  re-stops.
+- Undo: `flyctl machine start`. That is crash recovery on its own schema, about 42m42s to ready (Timings on record),
+  and only while that schema exists. T6 can end it.
+
+### T6. Replaced-schema DROP, under R-S208-1's two gates and on the word
+
+Sizes read at S244 (2026-12-05 ~15:35Z, `pg_total_relation_size` summed by schema, GB = 10^9 bytes; database 173 GB):
+
+| Schema | GB | Role at S244 |
+| --- | --- | --- |
+| `ponder_rpc_cache_1` | 39.0 | RPC cache: **never dropped** |
+| `deployment-01m89nandm6z68gdjf7nfbbb9k` | 31.7 | live; the newest replaced schema after the cut |
+| `deployment-01m7zg0gta6rhqr286vaznmq2x` | 30.7 | replaced |
+| `deployment-01m7njzvx0jw0bxzvwh0zqmpp3` | 29.5 | replaced |
+| `deployment-01m78sdee6jc4p03n3b1fverg3` | 21.1 | replaced |
+| `deployment-01m6ty7wbtxdqb9ccm51kbc5gm` | 20.5 | replaced |
+| `deployment-01m91v2y9nhm99hn7etq9nxae5` | 12.9 | -next (still growing) |
+
+- **The order names the drop set by schema name, never by a size.** The "~81 GB" of the S244 order matches no single
+  schema. The three newest older replaced schemas (`01m7zg0g…`, `01m7njzv…`, `01m78sde…`) total 81.3 GB. All five
+  replaced after the cut total 133.5 GB.
+- **"Old schemas" keeps the newest replaced schema as a fallback** until the next deployment is live. After the cut,
+  that is `deployment-01m89nandm6z68gdjf7nfbbb9k`, and it is the old app's only rollback path (T5's undo). Dropping it
+  ends that path, so the order says so explicitly, or keeps it.
+- **Gates, re-read immediately before each drop:**
+  - G1: every `reader` view references only -next's schema (T1's query).
+  - G2: no object outside the targets references them.
+- **Form:** from an ephemeral console (R-S194-7, the one write in this tail), `DROP SCHEMA "<name>" CASCADE;`, one
+  statement per schema.
+- **After:** the schema is absent from `information_schema.schemata`, `pg_database_size` falls by about its measured
+  size, public `/ready` stays 200 throughout, and the console has self-destroyed (`flyctl machines list` on the console's app shows only its own machine).
+
+### T7. Stale Fly token prune, on the word
+
+- List the tokens of each app (names, ids, creation dates; never values) with `flyctl tokens list` scoped to
+  `nablaz-reader` and to `nablaz-reader-next`. Check `--help` on the installed flyctl first, since the form changes
+  between versions.
+- Revoke only the token ids the order names: `flyctl tokens revoke <id>`.
+- Assert: every token the Codespace still uses authenticates (`flyctl status -a <app>` with it), and each revoked
+  one fails.
+- A revoked token's Codespace secret is deleted from the repository's Codespaces secrets. That is a founder act.
