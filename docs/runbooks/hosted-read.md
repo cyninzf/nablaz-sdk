@@ -1152,17 +1152,42 @@ Two members, measured in two modes.
   - **Attach accepted while `nablaz-reader` holds the hostname:** DNS-01 pre-issue. The print names a CNAME for
     `_acme-challenge.read.nablaz.io` and its target; record the target verbatim. Then T4.1 → T4.2 → T4.3. There is
     no window without a certificate.
-  - **Attach refused:** STOP and report. The fallback below fires ONLY on the founder's pre-ruling (given S244), in
-    one sitting, each act read back before the next. The window without a certificate lasts minutes, from R1 until
-    R4's `Issued`, and is measured and recorded.
+  - **Attach refused:** STOP and report. The fallback below fires ONLY under the founder's pre-ruling: the S244
+    standing word, given by the CTO on the founder's delegation and recorded at
+    https://github.com/cyninzf/nablaz-sdk/pull/58#issuecomment-7441513187. It runs in one sitting under the
+    pre-ruling's three guards, quoted:
+    - "G1 — It fires only inside a branch where the cutover gate has already PASSED and DNS is moving anyway. The
+      pre-ruling authorizes sequencing, never the cut itself."
+    - "G2 — Each act read back before the next, as the form already says. Lesson #24 stands undiminished: any
+      expectation mismatch in front of the next act STOPS the sequence and reports — the pre-ruling relaxes no gate."
+    - "G3 — The one forbidden state: DNS must never flip onto a host without an Issued certificate. If the add on
+      -next fails, or certs check does not reach Issued within 15 minutes of the add, STOP — re-add the certificate
+      on the old app, verify Issued there, and report. No flip."
+
+    The order puts `Issued` BEFORE the flip (S244 fix: the earlier text pasted the flip before the `Issued` read,
+    which G3 forbids). A UTC timestamp is recorded at every step. Start a TLS probe from the Codespace BEFORE R1,
+    `curl -sS -o /dev/null -w '%{http_code}' https://read.nablaz.io/live` every 10 s with each result timestamped,
+    and stop it after R6. Its failing run is the TLS-dark interval, a measured fact, not an estimate.
     - R1 (SE): `~/.fly/bin/flyctl certs remove read.nablaz.io -a nablaz-reader --yes`. Read-back:
-      `flyctl certs list -a nablaz-reader` no longer lists it. The window opens here.
-    - R2 (SE): the T4.0 `certs add` on -next. Read-back: the print with its DNS instructions; record them.
-    - R3 (founder, one paste each): T4.1's `_acme-challenge` record if R2 named one, read back; then T4.3's CNAME
-      edit, read back.
-    - R4 (SE): `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs check read.nablaz.io -a nablaz-reader-next`
-      shows `Issued`, and `https://read.nablaz.io/ready` answers over TLS. The window closes here.
-    - Revert inside the sitting: `certs add read.nablaz.io -a nablaz-reader` and the CNAME edit back.
+      `flyctl certs list -a nablaz-reader` no longer lists it. Record `T_remove`.
+    - R2 (SE): `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs add read.nablaz.io -a nablaz-reader-next`.
+      Record `T_add`. Read-back: the print must name a DNS-01 CNAME for `_acme-challenge.read.nablaz.io`; record its
+      target verbatim.
+      - If the add fails, or names no DNS-01 record (then `Issued` cannot precede the flip): STOP per G3. Re-add on
+        the old app (revert, below), verify `Issued` there, and report.
+    - R3 (founder, one paste): T4.1's `_acme-challenge` record. Read back with T4.1's `resolveCname` check.
+    - R4 (SE, THE GATE): repeat
+      `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs check read.nablaz.io -a nablaz-reader-next` until it
+      shows `Issued`, for at most 15 minutes from `T_add`. Record `T_issued`.
+      - Not `Issued` by `T_add` + 15 min: STOP per G3. Revert (below), verify `Issued` on the old app, and report. No
+        flip.
+    - R5 (founder, one paste, THE CUT): T4.3's CNAME edit. Read back with T4.3's verifies. Record `T_flip`.
+    - R6 (SE): `https://read.nablaz.io/ready` answers over TLS. Record `T_tls` and stop the TLS probe.
+    - Report: `T_remove`, `T_add`, `T_issued`, `T_flip`, `T_tls`, and the probe's TLS-dark interval.
+    - Revert before R5: `~/.fly/bin/flyctl certs add read.nablaz.io -a nablaz-reader`, then
+      `~/.fly/bin/flyctl certs check read.nablaz.io -a nablaz-reader` until `Issued`, read back. DNS has not moved.
+      After R5: the CNAME edit back, and only once the old app's certificate reads `Issued` (G3 applies to a
+      flip-back too).
 - **T4.1 (founder paste 1).** In GoDaddy, with the address bar showing nablaz.io: DNS, Add record, Type `CNAME`,
   Name `_acme-challenge.read`, Value = the T4.0 target, TTL default. Save.
   - Expected print: GoDaddy lists the record.
