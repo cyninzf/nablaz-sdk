@@ -6,6 +6,7 @@
     "name": "NablaZ Labs"
   },
   "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://nablaz.io/privacy",
   "mcpServers": {
     "nablaz-read": {
       "type": "http",

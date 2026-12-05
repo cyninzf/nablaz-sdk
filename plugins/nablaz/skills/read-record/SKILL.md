@@ -28,8 +28,9 @@ id returns HTTP 404 with `{"error":"chain <id> is not read here"}`.
 
 ## How to call it
 
-Start the reader and the MCP server locally (README, "Running it"). The MCP server reads
-`NABLAZ_READER_URL` or `--reader-url`, and uses `http://localhost:42069` when neither is set.
+This plugin declares the MCP server `nablaz-read` at `https://read.nablaz.io/mcp`
+(`.claude-plugin/plugin.json`). That URL is the hosted reader's MCP door (README, "Hosted read"). It is keyless,
+so the plugin's connection needs no key and no setup.
 
 MCP tool `read_subject`, arguments `{ "chainId": 42161, "address": "0x…" }`. The result has two text
 parts:
@@ -37,17 +38,27 @@ parts:
 1. `chain <chainId>, as of block <asOfBlock>`;
 2. the `GET /read` body, byte for byte.
 
-If the API answers with a non-2xx status, the result is an error with two parts:
-`GET /read/<chainId>/<address>: HTTP <status>`, then the API's body unchanged for a 4xx, or
-`reader error (status <status>)` for a 5xx. If the reader does not
-answer at all, the result is an error starting `the reader at <url> did not answer`. That is a failed
-read. It says nothing about the address.
+The error results (`packages/mcp/src/server.ts`):
+
+- While the reader's index has not caught up, the result is an error with two parts:
+  `GET /read/<chainId>/<address>: HTTP 503 {"ready":false}`, then `{"ready":false}`. Not ready is a failed read,
+  never an empty record.
+- If the API answers with any other non-2xx status, the result is an error with two parts:
+  `GET /read/<chainId>/<address>: HTTP <status>`, then the API's body unchanged for a 4xx, or
+  `reader error (status <status>)` for a 5xx.
+- If the reader does not answer at all, the result is the error `the reader did not answer`.
+
+A failed read says nothing about the address. Both doors are rate-limited per client IP. A request over the
+limit gets HTTP 429 (README, "Hosted read").
 
 Over HTTP, without MCP:
 
 ```sh
-curl localhost:42069/read/42161/0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c
+curl https://read.nablaz.io/read/42161/0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c
 ```
+
+Development note: the same server also runs from a checkout of this repository against a local reader
+(README, "Running it"). That is not the server this plugin connects to.
 
 The response (`packages/reader/src/api/index.ts`):
 

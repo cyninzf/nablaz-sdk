@@ -158,3 +158,42 @@ describe("plugin manifest declares the reader MCP server (S244)", () => {
     expect(u.pathname).toBe(MCP_PATH);
   });
 });
+
+// S244 CTO rulings 2 and 3, same vehicle: the privacy URL is the README's, and the skill's "How to call it" names
+// the declared server, never a localhost one, with its error texts taken from server.ts.
+describe("plugin text matches the plugin manifest (S244)", () => {
+  const read = (rel: string) => readFileSync(new URL(`../../../../${rel}`, import.meta.url), "utf8");
+  const plugin = JSON.parse(read("plugins/nablaz/.claude-plugin/plugin.json")) as {
+    privacyPolicyUrl: string;
+    mcpServers: Record<string, { type: string; url: string }>;
+  };
+  const [declaredName, declared] = Object.entries(plugin.mcpServers)[0]!;
+  const skill = read("plugins/nablaz/skills/read-record/SKILL.md");
+  const howTo = skill.slice(skill.indexOf("## How to call it"), skill.indexOf("The response (`packages/reader/src/api/index.ts`)"));
+  const serverSrc = read("packages/mcp/src/server.ts");
+
+  it("privacyPolicyUrl is the README's full-policy URL", () => {
+    expect(plugin.privacyPolicyUrl).toBe(read("README.md").match(/Full policy: (https:\/\/\S+)/)?.[1]);
+  });
+
+  it("'How to call it' names the declared server and URL, and its HTTP door is on the same origin", () => {
+    expect(howTo.length).toBeGreaterThan(0);
+    expect(howTo).toContain(`\`${declaredName}\` at \`${declared.url}\``);
+    expect(howTo).toContain(`curl ${new URL(declared.url).origin}/read/`);
+  });
+
+  it("no localhost URL anywhere in the skill; local running appears once, as the development note", () => {
+    expect(skill).not.toMatch(/localhost|127\.0\.0\.1/);
+    expect(howTo.match(/^Development note:/gm)).toHaveLength(1);
+  });
+
+  it("every error text the section quotes is in server.ts", async () => {
+    const { NOT_READY_BODY, READ_TOOL } = await import("../../src/server.ts");
+    expect(howTo).toContain(`MCP tool \`${READ_TOOL}\``);
+    expect(howTo).toContain(`HTTP 503 ${NOT_READY_BODY}`);
+    for (const s of ["the reader did not answer", "reader error (status "]) {
+      expect(serverSrc).toContain(s);
+      expect(howTo).toContain(s);
+    }
+  });
+});
