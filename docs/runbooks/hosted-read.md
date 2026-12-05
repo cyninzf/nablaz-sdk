@@ -350,7 +350,8 @@ index advanced at 0.32–0.50x realtime because its per-block cost exceeded the 
   window raises it by design (Health, above).
 - The founder alert rule does not exist yet (S244). When it is created, record its id and routing here. Until then,
   the monitor's issue is the alert.
-- From outside, with no token, `/count` gives the index's age: lag ≈ `countedAt` − `asOf.cutoff` − `settledSeconds`.
+- From outside, with no token, `/count` gives the index's age (`/count` is not readiness-gated: during a backfill it
+  answers 200 with partial figures, so read its cutoff, never its status): lag ≈ `countedAt` − `asOf.cutoff` − `settledSeconds`.
   S244: cutoff 12:33:43Z, settledSeconds 3600 at 14:57:52Z, so about 84 min of lag.
 
 ### 2. Attribution: first read
@@ -570,8 +571,9 @@ Every command below is the form that ran on the hosted instance; copy it, do not
 
 ### Step 0 of every relay (S199)
 
-The SE's repository is `/workspaces/nablaz-sdk` (the codespace `nablaz-sdk`). The codespace has no `gh`; PR counts
-are read token-side by the CTO, not by the SE.
+The SE's repository is `/workspaces/nablaz-sdk` (the codespace `nablaz-sdk`). Corrected S244: `gh` is present in the
+codespace and authenticated (it reads PRs and `gh pr checks`; the S244 PR #58 was opened and its checks read with it).
+The merge line stays per-SHA, from the CTO; the SE never merges or sets auto-merge.
 
 ```bash
 cd /workspaces/nablaz-sdk && git fetch origin && git rev-parse origin/main
@@ -762,7 +764,7 @@ Every load-bearing default is set in the repository or accepted here with its re
 | Front relay fetch timeout | none | Accepted: a hung reader holds that request's socket only; the per-IP limit bounds how many one client can hold, and `/live` no longer calls the reader. |
 | GET /feed | on (`NABLAZ_FEED=on`, machine env, S221) | Set: off in code unless `NABLAZ_FEED` is exactly `on` (`feedEnabled`, S213-SE7); flipped on 2026-11-15 after the R-S217-1 EXPLAIN gate (schema event, step 6). |
 | GET /feed history (S233) | `?at`, `?include=settledValue`, settled-history `cache-control` | Set, additive, inside the feed's flag: `?at=<epoch s>` or `?at=<chainId>:<block>` serves the window at a position (`timeBound`/`blockBound`, `src/api/feed.ts`); a `<chainId>:<block>` position costs one `eth_getBlockByNumber` on the indexer's transport, bounded by the shared front window (60 per IP per minute, unchanged). A page whose bound is at least `HISTORY_SETTLED_SECONDS` (3600) old gets `HISTORY_CACHE_CONTROL` (`public, max-age=86400, immutable`), relayed by the front; the now-edge gets none. `?include=settledValue`: payment items' raw settled amount, cited (Task 3, S233). Measured record size and rate: `docs/measurements/s233-record-size.md`. |
-| GET /count (S236) | inside the feed's flag (`NABLAZ_FEED=on`); no flag of its own | Set: two populations (`packages/reader/src/api/count.ts`). `live`: feed items by kind, per chain and in total, exact through a settled cutoff, the earliest chain's indexed block timestamp (Ponder's `_ponder_checkpoint`, the source of `/status`) minus `HISTORY_SETTLED_SECONDS` (3600), stated in the body with its UTC time. Counted in the background, never per request: a baseline of one-day chunks of chain time (range counts on each `*_feed` index's leading column, each far under the read-only pool's 30 s `statement_timeout`; a failed chunk halves its span and retries), then every 60 s the newly settled range only, so the cost follows the rate of new items, not the record's size. No count statement while Ponder's `is_ready` is 0 or any of the four `*_feed` indexes is absent (crash recovery drops and rebuilds them), so a count is never a sequential scan. In memory: a restart re-warms, and while warming the answer is `live.ready: false` with partial progress and no number. It never touches `/ready`. `dated`: the committed S233 measurement (`docs/measurements/s233-record-size.md`: 16,505,801 facts in all 18 tables, 8,057,797 feed items, as of 2026-11-26T21:53:50Z), a constant updated only when that measurement re-runs, in the same commit. Always HTTP 200 when on. Front: relayed without the readiness gate (memory only, nothing read per request), inside the shared 60/IP/min window, not a P-GTM-4 door. `cache-control`: `public, max-age=60` on a counted answer (the figure moves at most once per 60 s refresh and the body dates it), `no-store` while warming. Its statements are in `scripts/explain.mjs` (`count` sections) under the R-S217-1 rule. |
+| GET /count (S236) | inside the feed's flag (`NABLAZ_FEED=on`); no flag of its own. NOT readiness-gated: an app still in backfill answers 200 with PARTIAL figures (S244: `nablaz-reader-next.fly.dev/count` 200 at 77.9%), so a `/count` 200 never stands for ready | Set: two populations (`packages/reader/src/api/count.ts`). `live`: feed items by kind, per chain and in total, exact through a settled cutoff, the earliest chain's indexed block timestamp (Ponder's `_ponder_checkpoint`, the source of `/status`) minus `HISTORY_SETTLED_SECONDS` (3600), stated in the body with its UTC time. Counted in the background, never per request: a baseline of one-day chunks of chain time (range counts on each `*_feed` index's leading column, each far under the read-only pool's 30 s `statement_timeout`; a failed chunk halves its span and retries), then every 60 s the newly settled range only, so the cost follows the rate of new items, not the record's size. No count statement while Ponder's `is_ready` is 0 or any of the four `*_feed` indexes is absent (crash recovery drops and rebuilds them), so a count is never a sequential scan. In memory: a restart re-warms, and while warming the answer is `live.ready: false` with partial progress and no number. It never touches `/ready`. `dated`: the committed S233 measurement (`docs/measurements/s233-record-size.md`: 16,505,801 facts in all 18 tables, 8,057,797 feed items, as of 2026-11-26T21:53:50Z), a constant updated only when that measurement re-runs, in the same commit. Always HTTP 200 when on. Front: relayed without the readiness gate (memory only, nothing read per request), inside the shared 60/IP/min window, not a P-GTM-4 door. `cache-control`: `public, max-age=60` on a counted answer (the figure moves at most once per 60 s refresh and the body dates it), `no-store` while warming. Its statements are in `scripts/explain.mjs` (`count` sections) under the R-S217-1 rule. |
 | GET /read/:chainId/tx/:txHash | on (`NABLAZ_TX=on` machine env since 2026-11-24, S228) | Set: off in code unless `NABLAZ_TX` is exactly `on` (`txEnabled`, R-S226-4). Flip gates, both held at S228: the EXPLAIN on its `*_tx` indexes passed on all three chains, AND the per-IP bound on its RPC path (one `eth_getTransactionByHash` per miss) is stated: the shared front window, 60 per IP per minute, ruled no change. |
 
 ## Deployment schemas (row J)
@@ -1063,7 +1065,8 @@ State read at S244 (2026-12-05, read-only):
   `_acme-challenge.read.nablaz.io` record exists.
 - Certificates: `read.nablaz.io` is `Issued` on `nablaz-reader`. `nablaz-reader-next` has no certificate.
 - -next's addresses: shared v4 66.241.124.224, dedicated v6 2a09:8280:1::23c:f126:0. `nablaz-reader-next.fly.dev`
-  answers `/live` 200, `/ready` 503 (backfill) and `/count` 200 before ready (partial).
+  answers `/live` 200, `/ready` 503 (backfill) and `/count` 200 with PARTIAL figures during backfill (`/count` is not
+  readiness-gated, so its 200 never stands for ready).
 - The `reader` views: 20, every one referencing the live schema `deployment-01m89nandm6z68gdjf7nfbbb9k`.
 - The live app's own reads are unaffected by the views. Its API and its DB watchdog read its own schema
   (`PONDER_NAMESPACE_BUILD.schema`, Ponder's readonly pool `search_path`), so the views flip in T1 does not change
@@ -1094,12 +1097,11 @@ State read at S244 (2026-12-05, read-only):
 - A FAIL stops the tail before any DNS act and is reported.
 - `rail_settlements` is not a /feed table and is not in the planned set.
 
-### T3. The cutover gate, before ANY DNS act (S244, thresholds set by the CTO)
+### T3. The cutover gate: measure, then commit (S244, thresholds set by the CTO)
 
-Both members are measured WHILE `nablaz-reader` still runs, so the database carries both indexers' realtime load.
+Two members, measured in two modes.
 
-- **G1, soak.** `node docs/measurements/s244-soak.mjs https://nablaz-reader-next.fly.dev/ready <dir>` (60 s polling,
-  every sample recorded).
+- **G1, soak.** `node docs/measurements/s244-soak.mjs <url>/ready <dir>` (60 s polling, every sample recorded).
   - PASS: the script prints `PASS 60 min of 200s` (61 samples, every one 200).
   - Any 503 or failed fetch prints `FAIL`, and the gate is missed.
 - **G2, per-block.**
@@ -1107,37 +1109,76 @@ Both members are measured WHILE `nablaz-reader` still runs, so the database carr
   The -next log capture must cover the 120 s window.
   - PASS: reading (2), Ponder's busy ms per block (the mean of its `Indexed block (N ms)` durations), is under
     **97 ms**. Record reading (1) and the duty cycle beside it.
-  - Reading (1) (window ÷ checkpoints, the S244 incident reading) never passes the gate alone. On a caught-up
-    indexer it returns the chains' production interval, ~97 ms, by construction. It measures cost only under a
-    backlog, where (1) ≈ (2) (S244: 197 ms vs 194 ms at 94% duty).
+  - Reading (1) (window ÷ checkpoints, the S244 incident reading) never decides the gate: at steady state it returns
+    the chains' production interval, ~97 ms, by construction. It measures cost only under a backlog, where (1) ≈ (2)
+    (S244: 197 ms vs 194 ms at 94% duty). This is the ruled reading.
+- **The two modes:**
+  - DUAL: measured while `nablaz-reader` still runs, so the database carries both indexers' realtime load. G1 runs
+    against `https://nablaz-reader-next.fly.dev`.
+  - SOLO: measured while the old app is stopped and HELD stopped (T5), so -next is the only indexer.
+- **What a dual reading means (CTO caveat, S244).** Live's own 18.6 h average was about 101 ms per block (9.9
+  checkpoints/s) on this same loop and database. So S244's 194–261 ms is NOT an established solo floor.
+  - The prime suspect is dual-app catalog churn: both apps `CREATE TEMP TABLE` on every block against one shared
+    catalog.
+  - The schema-level reads cannot see it (S197-L5). Only a SOLO run tells it apart.
 - **A gate miss is a report, never a tolerance edit.** The head-gate tolerance ruling stays separate, made with the
   #57 cause-log data.
-- **What S244 predicts.** The live app's identical loop read 194–261 ms per block. The cost is intrinsic: one serial
-  transaction per block, with a temp-table DDL and a durable commit, multiplied by a database round-trip tail
-  (`docs/measurements/s244-incident.md`). G2 is expected to miss unless that tail shrinks once -next's own backfill
-  stops. The gate decides, not the prediction.
+
+**Verdicts (ruled S244):**
+
+- **PASS-dual:** T4 (DNS) → T5 (stop and hold the old app) → T6a → T6b's post-cutover SOLO soak → T6b → T7b. T7a
+  may run at any point after T5.
+- **MISS-dual:** STOP and report. Nothing else happens in that pass. On the founder's word:
+  1. T5 (stop and HOLD the old app), before any DNS act.
+  2. Re-run G1 and G2 in SOLO mode, against `https://nablaz-reader-next.fly.dev`.
+  3. SOLO PASS: T4 (DNS cut) → T6a → T6b's post-cutover SOLO soak → T6b → T7b.
+  4. SOLO MISS: a remediation ruling, made with the data. Nothing is cut. The old app restarts (T5's undo; crash
+     recovery, about 42m42s to ready).
+- **The MISS-dual branch's cost (corrected S244; it supersedes "public /count moves to -next").**
+  - While `read.nablaz.io` still points at the old app, stopping it moves no public traffic to -next.
+  - `read.nablaz.io` goes dark for the whole SOLO window (the 60 min soak plus the stop and the reads): `/count`,
+    `/live`, `/ready`, `POST /mcp`, and `/.well-known/agent-registration.json`, the file agentId 1650's on-chain
+    agentURI names.
+  - `/count` keeps answering only on `nablaz-reader-next.fly.dev`, which no client is pointed at.
+  - Without T5's hold, the Sentry monitor's 60 s check restarts the old machine within about a minute
+    (`auto_start_machines = true`), and the run is not SOLO.
+  - The founder's word for this branch is given with that cost stated.
 
 ### T4. DNS: founder acts, one step per paste
 
 - **T4.0 (SE, a Fly act on -next; no traffic moves).**
-  `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs add read.nablaz.io -a nablaz-reader-next`
-  - Expected print: the certificate is created, with DNS-01 instructions naming a CNAME for
-    `_acme-challenge.read.nablaz.io` and its target. Record the target verbatim.
-  - If flyctl refuses (for example, because the hostname is attached to `nablaz-reader`): STOP and report. Removing
-    the hostname from the old app first opens a window with no certificate, and that is its own ruling.
+  `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs add read.nablaz.io -a nablaz-reader-next`.
+  Two branches:
+  - **Attach accepted while `nablaz-reader` holds the hostname:** DNS-01 pre-issue. The print names a CNAME for
+    `_acme-challenge.read.nablaz.io` and its target; record the target verbatim. Then T4.1 → T4.2 → T4.3. There is
+    no window without a certificate.
+  - **Attach refused:** STOP and report. The fallback below fires ONLY on the founder's pre-ruling (given S244), in
+    one sitting, each act read back before the next. The window without a certificate lasts minutes, from R1 until
+    R4's `Issued`, and is measured and recorded.
+    - R1 (SE): `~/.fly/bin/flyctl certs remove read.nablaz.io -a nablaz-reader --yes`. Read-back:
+      `flyctl certs list -a nablaz-reader` no longer lists it. The window opens here.
+    - R2 (SE): the T4.0 `certs add` on -next. Read-back: the print with its DNS instructions; record them.
+    - R3 (founder, one paste each): T4.1's `_acme-challenge` record if R2 named one, read back; then T4.3's CNAME
+      edit, read back.
+    - R4 (SE): `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs check read.nablaz.io -a nablaz-reader-next`
+      shows `Issued`, and `https://read.nablaz.io/ready` answers over TLS. The window closes here.
+    - Revert inside the sitting: `certs add read.nablaz.io -a nablaz-reader` and the CNAME edit back.
 - **T4.1 (founder paste 1).** In GoDaddy, with the address bar showing nablaz.io: DNS, Add record, Type `CNAME`,
   Name `_acme-challenge.read`, Value = the T4.0 target, TTL default. Save.
   - Expected print: GoDaddy lists the record.
   - SE verify (expected prints):
     - `node -e "require('dns').promises.resolveCname('_acme-challenge.read.nablaz.io').then(console.log)"` prints
       `[ '<the T4.0 target>' ]`.
-    - `flyctl certs show read.nablaz.io -a nablaz-reader-next` shows status `Issued`.
+    - `FLY_API_TOKEN=$FLY_API_TOKEN_NEXT ~/.fly/bin/flyctl certs check read.nablaz.io -a nablaz-reader-next` shows
+      status `Issued`. flyctl 0.5.13 has no `certs show`; the status command is `certs check`.
   - Both must hold before T4.2.
 - **T4.2 (SE read).** Record the resolver's current TTL with
   `node -e "require('dns').promises.resolve4('read.nablaz.io',{ttl:true}).then(console.log)"`. For about that long
-  after the cut, some clients still reach the old app. That is expected, because both apps serve.
+  after the cut, some clients still reach the old app.
 - **T4.3 (founder paste 2, THE CUT).** In GoDaddy: edit the CNAME record Name `read`, changing Value from
   `nablaz-reader.fly.dev` to `nablaz-reader-next.fly.dev`. Save.
+  - Before the paste (SE): `/.well-known/agent-registration.json` is byte-identical on both hosts, so the cut does
+    not change the file agentId 1650 names. S244: sha256 `967e7c2cf73a…` on both, the S238 bytes.
   - Expected print: the record shows the new value.
   - SE verify (expected prints):
     - `resolveCname('read.nablaz.io')` prints `[ 'nablaz-reader-next.fly.dev' ]`.
@@ -1145,56 +1186,80 @@ Both members are measured WHILE `nablaz-reader` still runs, so the database carr
       (S244: 66.241.124.224 and 2a09:8280:1::23c:f126:0).
     - `https://read.nablaz.io/ready` 200, `/count` 200, and one `/read` 200 sent with `x-nablaz-caller: fixture`,
       whose caller line appears in -next's capture (proof that -next answered).
-  - Revert: the same paste with the old value, while T5 has not run.
+  - Revert: the same paste with the old value, while the old app and its schema still exist.
 - **T4.4 (SE, post-cut confirmation).**
   - `node docs/measurements/s244-soak.mjs https://read.nablaz.io/ready <dir>` must print PASS.
   - Sentry monitor 10912822 stays green.
   - Any 503 is a report.
 
-### T5. Old app STOP, after T4.4 passes and on the word
+### T5. Old app: STOP and HOLD
 
-- Command: `~/.fly/bin/flyctl machine stop 850dd3a4113e78 -a nablaz-reader`.
-- Assert: `flyctl machines list -a nablaz-reader` shows `stopped`, and still `stopped` on a re-read 10 minutes later.
-- `fly.toml` has `auto_start_machines = true`, so Fly Proxy starts a stopped machine on any request routed to the old
-  app (`nablaz-reader.fly.dev`, its IPs, stale resolvers). A restart seen in the re-read is a report, not a loop of
-  re-stops.
-- Undo: `flyctl machine start`. That is crash recovery on its own schema, about 42m42s to ready (Timings on record),
-  and only while that schema exists. T6 can end it.
+- **When.** In the PASS-dual branch: after T4.4 passes, on the word. In the MISS-dual branch: first, on the founder's
+  word, before any DNS act.
+- **Before.** Read `flyctl machine status 850dd3a4113e78 -a nablaz-reader -d` and keep it: the image, the FULL
+  `config.env` set, the guest block and the services.
+- **Stop.** `~/.fly/bin/flyctl machine stop 850dd3a4113e78 -a nablaz-reader`
+- **Hold.** `~/.fly/bin/flyctl machine update 850dd3a4113e78 -a nablaz-reader --autostart=false --skip-start --yes < /dev/null`
+  - Both flags are in flyctl 0.5.13's `machine update --help` (read S244). The form has not been run yet.
+  - Without the hold, `auto_start_machines = true` (`fly.toml`) lets Fly Proxy start the machine on any request
+    routed to the old app. Before the cut, that is every Sentry check.
+- **Assert after.**
+  - `machine status -d` again: the ONLY change is the service's autostart. The image, the env set (R-S222-9 step 3)
+    and the guest are unchanged.
+  - The state is `stopped`, and still `stopped` on a re-read 10 minutes later.
+  - Any other difference: stop and report (the S236 env-drop class).
+- **Undo.**
+  1. `machine update … --autostart=true --skip-start --yes`, in the same form.
+  2. `~/.fly/bin/flyctl machine start 850dd3a4113e78 -a nablaz-reader`. That runs crash recovery on its own schema,
+     about 42m42s to ready (Timings on record).
+  - This is only possible while the schema exists (T6b) and the old app's token exists (T7b).
 
-### T6. Replaced-schema DROP, under R-S208-1's two gates and on the word
+### T6a. Drop the four already-replaced schemas, under R-S208-1's two gates and on the word
 
 Sizes read at S244 (2026-12-05 ~15:35Z, `pg_total_relation_size` summed by schema, GB = 10^9 bytes; database 173 GB):
 
-| Schema | GB | Role at S244 |
+| Schema | GB | Step |
 | --- | --- | --- |
+| `deployment-01m7zg0gta6rhqr286vaznmq2x` | 30.7 | T6a |
+| `deployment-01m7njzvx0jw0bxzvwh0zqmpp3` | 29.5 | T6a |
+| `deployment-01m78sdee6jc4p03n3b1fverg3` | 21.1 | T6a |
+| `deployment-01m6ty7wbtxdqb9ccm51kbc5gm` | 20.5 | T6a |
+| `deployment-01m89nandm6z68gdjf7nfbbb9k` | 31.7 | T6b (live until the cut) |
+| `deployment-01m91v2y9nhm99hn7etq9nxae5` | 12.9 | -next (still growing): kept |
 | `ponder_rpc_cache_1` | 39.0 | RPC cache: **never dropped** |
-| `deployment-01m89nandm6z68gdjf7nfbbb9k` | 31.7 | live; the newest replaced schema after the cut |
-| `deployment-01m7zg0gta6rhqr286vaznmq2x` | 30.7 | replaced |
-| `deployment-01m7njzvx0jw0bxzvwh0zqmpp3` | 29.5 | replaced |
-| `deployment-01m78sdee6jc4p03n3b1fverg3` | 21.1 | replaced |
-| `deployment-01m6ty7wbtxdqb9ccm51kbc5gm` | 20.5 | replaced |
-| `deployment-01m91v2y9nhm99hn7etq9nxae5` | 12.9 | -next (still growing) |
 
-- **The order names the drop set by schema name, never by a size.** The "~81 GB" of the S244 order matches no single
-  schema. The three newest older replaced schemas (`01m7zg0g…`, `01m7njzv…`, `01m78sde…`) total 81.3 GB. All five
-  replaced after the cut total 133.5 GB.
-- **"Old schemas" keeps the newest replaced schema as a fallback** until the next deployment is live. After the cut,
-  that is `deployment-01m89nandm6z68gdjf7nfbbb9k`, and it is the old app's only rollback path (T5's undo). Dropping it
-  ends that path, so the order says so explicitly, or keeps it.
+- **T6a's set is 101.8 GB, the figure of record.** The ~81 GB in the S243 closeout was an estimate. The order names
+  each schema by name, never by a size.
+- **When:** after T4.4 and T5.
 - **Gates, re-read immediately before each drop:**
   - G1: every `reader` view references only -next's schema (T1's query).
   - G2: no object outside the targets references them.
-- **Form:** from an ephemeral console (R-S194-7, the one write in this tail), `DROP SCHEMA "<name>" CASCADE;`, one
-  statement per schema.
-- **After:** the schema is absent from `information_schema.schemata`, `pg_database_size` falls by about its measured
-  size, public `/ready` stays 200 throughout, and the console has self-destroyed (`flyctl machines list` on the console's app shows only its own machine).
+- **Form:** from an ephemeral console (R-S194-7), `DROP SCHEMA "<name>" CASCADE;`, one statement per schema.
+- **After:**
+  - The schema is absent from `information_schema.schemata`, and `pg_database_size` falls by about its measured
+    size.
+  - Public `/ready` stays 200 throughout.
+  - The console has self-destroyed: `flyctl machines list` on the console's app shows only its own machine.
+
+### T6b. Drop live's former schema, only after a post-cutover SOLO soak passes
+
+- **Precondition:** G1 and G2 pass in SOLO mode AFTER T4.4, with the old app stopped and held (T5).
+  - G1 runs against `https://read.nablaz.io/ready`.
+  - G2 runs against -next's log capture.
+  - A SOLO pass measured before the cut (MISS-dual branch) does not satisfy it: the new reader proves itself alone,
+    serving the public host.
+- **Why it waits:** `deployment-01m89nandm6z68gdjf7nfbbb9k` (31.7 GB) is the old app's only rollback path (T5's
+  undo). "Old schemas" keeps the newest replaced schema as the fallback, and this precondition is the ruled end of
+  that.
+- **Gates and form:** as in T6a, on the word.
+- **After T6b:** the old app cannot be restarted on its schema. Rollback is fix-forward only (R-S208-1).
 
 ### T7. Stale Fly token prune, on the word
 
-- List the tokens of each app (names, ids, creation dates; never values) with `flyctl tokens list` scoped to
-  `nablaz-reader` and to `nablaz-reader-next`. Check `--help` on the installed flyctl first, since the form changes
-  between versions.
-- Revoke only the token ids the order names: `flyctl tokens revoke <id>`.
-- Assert: every token the Codespace still uses authenticates (`flyctl status -a <app>` with it), and each revoked
-  one fails.
+- **T7a, any time after T5.** Tokens other than the old app's own: list each app's tokens (names, ids, creation
+  dates; never values) with `flyctl tokens list` scoped to `nablaz-reader` and to `nablaz-reader-next`. Check
+  `--help` on the installed flyctl first, since the form changes between versions. Revoke only the ids the order
+  names: `flyctl tokens revoke <id>`.
+- **T7b, at T6b and not before.** The old app's token, the Codespace's `FLY_API_TOKEN`. Until T6b, T5's undo needs it.
+- **Assert:** every token still in use authenticates (`flyctl status -a <app>` with it), and each revoked one fails.
 - A revoked token's Codespace secret is deleted from the repository's Codespaces secrets. That is a founder act.

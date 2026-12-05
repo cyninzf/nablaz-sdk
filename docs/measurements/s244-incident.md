@@ -83,8 +83,12 @@ trips, a DDL and a durable commit. It is multiplied by a database round-trip lat
 spiky in the tail. Postgres has headroom and nothing is queued (pool queue 0 on all four pools). The loop's ceiling is
 set by latency, not throughput.
 
-- -next runs the same loop (same Ponder, same database), so it inherits the ceiling once it is live. This is the
+- -next runs the same loop (same Ponder, same database), so it may inherit the ceiling once it is live. This is the
   reason for the per-block gate member before any DNS act.
+- CTO caveat (S244): live's own 18.6 h average was about 101 ms per block (9.9 checkpoints/s) on this same loop and
+  database. So 194–261 ms is NOT established as the solo floor. The prime suspect is dual-app catalog churn: both
+  apps `CREATE TEMP TABLE` on every block against one shared catalog, which schema-level reads cannot see
+  (S197-L5). The gate is therefore measured DUAL, then SOLO (runbook, Cutover tail T3).
 - Whether -next's backfill makes the round-trip tail spikier is not measured. Telling apart would take a pause of
   -next, and the ruling was α (no pause).
 - Not resolved: `commit_block` is counted about 0.5–0.8 times per block, not once per reorg table (18). It does not
@@ -106,5 +110,6 @@ set by latency, not throughput.
 - The restart cost quoted in the S244 report (~13 min, "the 2026-11-04 record") was measured with 20 indexes and is
   superseded in this runbook. The figure to plan against for a same-schema restart is 42m42s (S228, 32 indexes). S236
   recorded 55m28s across two restarts, and S242 41m13s. -next has 33 indexes.
-- The replaced-schema drop: today's sizes are in the runbook's Cutover tail, step T8. No single schema is ~81 GB.
+- The replaced-schema drop: no single schema is ~81 GB. The four already-replaced schemas total 101.8 GB, the figure of
+  record (T6a). Live's 31.7 GB schema drops only after a post-cutover SOLO soak passes (T6b).
 - The per-block gate's reading: see the runbook, gate member G2.
