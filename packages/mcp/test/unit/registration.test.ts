@@ -197,3 +197,14 @@ describe("plugin text matches the plugin manifest (S244)", () => {
     }
   });
 });
+
+// S244 CTO ruling, round 3: the skill's chain list is the server's, the five-chain served set.
+describe("skill chains match the server (S244)", () => {
+  const read = (rel: string) => readFileSync(new URL(`../../../../${rel}`, import.meta.url), "utf8");
+
+  it("the skill's Chains line lists the chains the read_subject chainId description lists, in order", () => {
+    const served = read("packages/mcp/src/server.ts").match(/chainId: z\.number\(\)[^"]*\.describe\("([^"]+)"\)/)![1]!;
+    const chainsLine = read("plugins/nablaz/skills/read-record/SKILL.md").match(/^Chains: ([^.]+)\./m)![1]!;
+    expect([...chainsLine.matchAll(/([A-Z][A-Za-z ]*?) \((\d+)\)/g)].map((m) => `${m[2]} ${m[1]}`)).toEqual([...served.matchAll(/(\d+) \(([^)]+)\)/g)].map((m) => `${m[1]} ${m[2]}`));
+  });
+});

@@ -1,6 +1,6 @@
 ---
 name: read-record
-description: Read what an address was allowed to spend, what it spent and under which terms, from the NablaZ reader's GET /read, through the `read_subject` MCP tool or over HTTP. Use when asked what permissions, payments, redemptions or record entries are indexed for an address on Arbitrum One, Base or Polygon, and to cite each one.
+description: Read what an address was allowed to spend, what it spent and under which terms, from the NablaZ reader's GET /read, through the `read_subject` MCP tool or over HTTP. Use when asked what permissions, payments, redemptions or record entries are indexed for an address on Arbitrum One, Base, Polygon, OP Mainnet or Linea, and to cite each one.
 ---
 
 # Read the record
@@ -21,9 +21,10 @@ of the address.
 - Someone needs a citation for a payment or a permission: block, transaction hash, log index, and a
   command to reproduce it.
 
-Chains: Arbitrum One (42161), Base (8453) and Polygon (137). The NablaZ contracts exist on Arbitrum One only. On
-Base the reader indexes only the third-party sources, and on Polygon only the MetaMask DelegationManager; a read
-there names every other source as not on that chain (`packages/reader/src/chains.ts`, R-S189-1, R-S221-8). Any other chain
+Chains: Arbitrum One (42161), Base (8453), Polygon (137), OP Mainnet (10) and Linea (59144). The NablaZ contracts exist on Arbitrum One only. On
+Base the reader indexes only the third-party sources; on OP Mainnet, only the Coinbase SpendPermissionManager and
+the MetaMask DelegationManager; on Polygon and Linea, only the MetaMask DelegationManager. A read on those chains names
+every other source as not on that chain (`packages/reader/src/chains.ts`, R-S189-1, R-S221-8, S230). Any other chain
 id returns HTTP 404 with `{"error":"chain <id> is not read here"}`.
 
 ## How to call it
@@ -90,7 +91,7 @@ Each fact has `source`, `label`, `shape`, `terms`, `cite` (`chainId`, `block`, `
 | `erc8004:feedback_grounding` | an ERC-8004 `NewFeedback` about an agentId whose agentWallet or owner the subject has been, with its grounding | (e), naming the rater |
 
 To cite a fact, give `cite` and `reproduce`. `reproduce` is a `cast` command. It reads the RPC URL from
-`$ARB_ONE_RPC_URL` or `$BASE_RPC_URL` (README, "Citation rule"). A vault payment's citation has two parts:
+the chain's variable: `$ARB_ONE_RPC_URL` (42161), `$BASE_RPC_URL` (8453), `$POLYGON_RPC_URL` (137), `$OPTIMISM_RPC_URL` (10) and `$LINEA_RPC_URL` (59144) (`packages/reader/src/oneliners.ts`, `RPC_VAR`; README, "Citation rule"). A vault payment's citation has two parts:
 the account's `PAY_AUTHORIZED` entry, where it reserved funds into the vault, and the USDC settlement
 transaction. A settlement writes no `NablaRecord` entry (README, "What it writes").
 
