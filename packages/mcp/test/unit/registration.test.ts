@@ -132,3 +132,29 @@ describe("ruled description bytes (S227)", () => {
       expect(s, home).not.toMatch(/onchain/i);
   });
 });
+
+// S244 directory plugin fix: the directory refused the plugin with "Plugin text adds a server the plugin does not
+// declare". The manifest declares the hosted reader's MCP door. Every field is held to its source: the server name
+// is the McpServer name, the URL is server.json's one remote, and that remote's path is MCP_PATH.
+describe("plugin manifest declares the reader MCP server (S244)", () => {
+  const plugin = JSON.parse(readFileSync(new URL("../../../../plugins/nablaz/.claude-plugin/plugin.json", import.meta.url), "utf8")) as {
+    version: string;
+    mcpServers: Record<string, { type: string; url: string }>;
+  };
+  const serverName = readFileSync(new URL("../../src/server.ts", import.meta.url), "utf8").match(/new McpServer\(\{ name: "([^"]+)"/)?.[1];
+  const remotes = SERVER_JSON.remotes as { type: string; url: string }[];
+
+  it("exactly one server, named as the McpServer, type http, at server.json's one streamable-http remote", () => {
+    expect(serverName).toBeTruthy();
+    expect(remotes).toHaveLength(1);
+    expect(remotes[0]!.type).toBe("streamable-http");
+    expect(plugin.mcpServers).toEqual({ [serverName!]: { type: "http", url: remotes[0]!.url } });
+  });
+
+  it("the declared URL is https and ends at MCP_PATH", async () => {
+    const { MCP_PATH } = await import("../../src/http.ts");
+    const u = new URL(Object.values(plugin.mcpServers)[0]!.url);
+    expect(u.protocol).toBe("https:");
+    expect(u.pathname).toBe(MCP_PATH);
+  });
+});
