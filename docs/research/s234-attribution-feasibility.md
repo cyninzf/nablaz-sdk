@@ -242,6 +242,12 @@ That is for the ruling to weigh; this sitting proposes no rule.
      from the token `Transfer` in the same receipt.
 2. **The facilitator** (`rail` provider): the settling transaction's **`from`**, the facilitator's signer. It is a
    transaction field and appears in no log.
+   - **AMENDED S243 (ruling 1, CTO on architecture).** The facilitator identity of record is the **executing
+     identity**: the UserOp sender when the settlement runs under ERC-4337, else the settling tx's `from`. It is
+     recorded as an address with its citation, never a brand name; naming needs a published-signer match (below).
+     Why: PAY_TX `0x762c71ff…9635` (Base block 66,159,019) runs through EntryPoint v0.6, so its `from` is a bundler
+     (`0xa140e5dd…d38d`), and the executing identity is the UserOp sender `0x00f8d7a5…5835` (UserOperationEvent,
+     log 151). Implemented as `railSettlement` in `packages/reader/src/derive.ts`.
    - EIP-3009 `AuthorizationUsed` is generic: it is not x402 by itself.
    - Only a sender that is a published facilitator signer, or the proxy contracts, evidences the x402 rail. Anything
      else would be inference and grades (c).

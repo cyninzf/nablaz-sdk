@@ -18,6 +18,7 @@ import {
   feedbacks,
   grants,
   implementationHistory,
+  railSettlements,
   recordEntries,
   vaultPayments,
   vaults,
@@ -31,7 +32,7 @@ import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } fro
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
 import { PROBE_MS, dbWatchdog, heartbeatSql } from "./db-watchdog";
-import { boundedLag, endBlockOf, frontierLags, headCache, type IndexedBlock } from "./head";
+import { boundedLag, endBlockOf, frontierLags, headCache, headGateCauseLine, type HeadGateCause, type IndexedBlock } from "./head";
 import { actorIdentityAt, type BindingRow } from "./actor-identity";
 import {
   FEED_RECORD_KINDS,
@@ -70,6 +71,7 @@ import {
   notDeterminableNotes,
   paymentFacts,
   permissionFacts,
+  railFacts,
   recordFacts,
   redemptionFacts,
   selfDealing,
@@ -202,6 +204,12 @@ async function nablaLabelOf(
 // only).
 app.get("/metrics/reader", (c) => c.text(rpcMetricsText() + doorMetricsText(), 200, { "content-type": "text/plain; version=0.0.4; charset=utf-8" }));
 
+/** S243 ruling 4: the cause to the log (headGateCauseLine), the body as before. */
+function headGate503(c: { text: (body: string, status: 503) => Response }, cause: HeadGateCause, detail: string, body: string) {
+  console.error(headGateCauseLine(cause, detail));
+  return c.text(body, 503);
+}
+
 // B1 (S213): readiness with the head gate. 200 (empty body, as Ponder's /ready) only when Ponder's /ready is 200 and
 // every enabled chain's indexed block is current with the omnichain frontier, no chain head stalled (src/api/head.ts,
 // R-S232-2); 503 otherwise. Loopback only: the
@@ -210,16 +218,19 @@ app.get("/ready/head", async (c) => {
   // P-GTM-4: one read attempt at a door when the front tagged this check (src/api/callers.ts); in memory, no I/O.
   countDoor("attempt", c.req.header(DOOR_HEADER), c.req.header(CLASS_HEADER));
   const ponderReady = await fetch(new URL("/ready", c.req.url));
-  if (ponderReady.status !== 200) return c.text("Historical indexing is not complete.", 503);
+  if (ponderReady.status !== 200) return headGate503(c, "ponder-not-ready", `ponder /ready ${ponderReady.status}`, "Historical indexing is not complete.");
   const status = await indexedStatus(c.req.url);
-  if (!status) return c.text("Indexed head not readable.", 503);
+  if (!status) return headGate503(c, "indexed-head-unreadable", "ponder /status unreadable or missing a chain", "Indexed head not readable.");
   const end = endBlockOf();
   const lags =
     end !== undefined
       ? enabledChains().map((ch) => boundedLag(ch.name, status[ch.name], end))
       : frontierLags(await Promise.all(enabledChains().map(async (ch) => ({ chain: ch.name, indexed: status[ch.name], head: await heads.head(ch.name) }))), Date.now());
   const behind = lags.filter((l) => !l.current);
-  if (behind.length) return c.text(`Indexed head is not current: ${behind.map((l) => `${l.chain}: ${"reason" in l ? l.reason : ""}`).join("; ")}`, 503);
+  if (behind.length) {
+    const why = behind.map((l) => `${l.chain}: ${"reason" in l ? l.reason : ""}`).join("; ");
+    return headGate503(c, "frontier-lag", why, `Indexed head is not current: ${why}`);
+  }
   return c.text("", 200);
 });
 
@@ -435,6 +446,7 @@ app.get("/read/:chainId/:address", async (c) => {
       ),
     );
   const credit = await db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.party, a)));
+  const rails = await db.select().from(railSettlements).where(and(eq(railSettlements.chainId, chainId), eq(railSettlements.authorizer, a)));
   const payPermIds = [...new Set(pays.map((p) => `${chainId}-${p.source === "spm" ? "spm" : "dm"}-${lc(p.permissionId ?? "0x")}`))];
   const payPerms = payPermIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, payPermIds)) : [];
   const permById = new Map(payPerms.map((p) => [p.id, p]));
@@ -653,6 +665,7 @@ app.get("/read/:chainId/:address", async (c) => {
     ...paymentFacts(pays, permById),
     ...redemptionFacts(reds),
     ...creditLineFacts(credit),
+    ...railFacts(rails),
     ...groundingFacts,
   ].sort((x, y) => (BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1));
 
@@ -686,6 +699,7 @@ app.get("/read/:chainId/:address", async (c) => {
             ["dm", "DelegationManager"],
             ["agent_wallet", "IdentityRegistry"],
             ["feedback", "ReputationRegistry"],
+            ["rail", "Eip3009Rail"],
           ] as const
         )
           .filter(([, source]) => !hasExternal(chain, source))
@@ -699,6 +713,7 @@ app.get("/read/:chainId/:address", async (c) => {
         credit: credit.length,
         agent_wallet: agentIds.length,
         feedback: fbs.length,
+        rail: rails.length,
       },
       ranges: {
         record: range(nablaStart(chain)),
@@ -708,6 +723,7 @@ app.get("/read/:chainId/:address", async (c) => {
         credit: range(externalStart(chain, "creditLineLenders")),
         agent_wallet: range(externalStart(chain, "IdentityRegistry")),
         feedback: range(externalStart(chain, "ReputationRegistry")),
+        rail: range(externalStart(chain, "Eip3009Rail")),
       },
     }),
     ...notDeterminableNotes(facts),

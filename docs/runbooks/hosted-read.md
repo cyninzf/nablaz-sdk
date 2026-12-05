@@ -109,6 +109,7 @@ Measured points by KIND (each kind is its own series; a point never stands in fo
 | Resume / same-schema rebuild | S228 2026-11-24 | 42m42s | `machine update` flip (`NABLAZ_TX=on`), 32 indexes; 17:47:47Z → first public `/ready` 200 18:30:29Z, 15 s polling; rebuild split not captured. Supersedes S221's 29m16s as the figure to plan against |
 | Resume / same-schema rebuild | S236 2026-12-01 | 55m28s (two restarts) | resume deploy 18:16:28Z, env drop (step 6a) restored by `machine update` 18:25:27Z, which restarted recovery; indexes count=32 in 35m46s (19:03:15Z), Ponder `/ready` 19:03:16Z, first public `/ready` 200 19:13:47Z (30 s polling). A two-restart point. The single-restart share, inferred and not measured alone: second machine start 18:25:30Z → 19:13:47Z, 48m17s. S228's 42m42s stays the measured single-restart figure |
 | FULL REINDEX (new schema) | 2026-11-17 → 2026-11-19 | 41h33m39s (−60s) | deploy 20:25:49Z Nov 17 → first public `/ready` 200 13:59:28Z Nov 19; three chains (42161, 137, 8453); Polygon 0% RPC cache; external_payments ~4.93M rows, external_permissions ~2.89M |
+| FULL REINDEX (new schema) | S230 2026-11-25 → 2026-11-26 | 22h04m44s | release 20, the five-chain reindex (build fe32cfae51, 32 indexes, every chain cached): release created 15:32:44Z Nov 25 → first public `/ready` 200 13:37:28Z Nov 26, read S243 from the Sentry uptime monitor 10912822 (60 s checks). The deploy command's own start is not on record. The head gate flapped after it (S232). Per-chain time per block was not captured |
 
 Method note (full reindex): the deploy's own logs rotated out long before the end, and two Codespace losses cut the
 local capture, so the READY edge is read from the Sentry uptime monitor on `/ready` (monitor 10912822: the first
@@ -188,6 +189,7 @@ It deploys only on the CTO's timing word (R-S215-6: at the start of a fresh sess
 4. Ponder-ready timestamp, from the stream, in order (Ponder 0.18.6 `runtime/multichain.js`): `Completed backfill
    indexing across all chains`; `Created database indexes` with `count` 24 (20 before this event, plus the four
    `*_feed`); R-S226-4 schema event: `count` 32 (26 declared at 611fbc7, after the G1 bundle, plus the six `*_tx`);
+   S243 EIP-3009 rail vehicle: `count` 33 (plus `rail_settlements` (chain_id, authorizer));
    `Created database views` (schema `reader`), immediately before `is_ready` is set. Record the
    timestamp of each, then the first public `/ready` 200 (the head gate, B1, may hold it a little after).
 5. S213-L1 on production rows, before any flip: from an ephemeral console (above), plain `EXPLAIN` of each of the
@@ -944,3 +946,28 @@ repoint (`setAgentWallet`) → merge line → read the machine env at deploy tim
   in the standard's idiom: ERC-8004 Identity is admitted, and 8004 Reputation signals never are (R-S234-2,
   `docs/research/s234-attribution-feasibility.md`).
 - It is not a gap and is never to be "fixed" by adding the field.
+
+### Base EIP-3009 rail vehicle: STAGED (S243, 2026-12-04)
+
+Built on the S243 rulings; merge and deploy each come on their own word. It is a build-id move off `fe32cfae51`
+(`test/unit/build-id.test.ts` carries the new pin), so the deploy is a new schema, never a resume.
+
+- **Source.** Base USDC `0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913` `AuthorizationUsed`, every authorizer, from
+  66,158,097 (ruling 3: the hot key's MINT block; the anchor, ≤ 66,159,019, is met). A rail source: rail = EIP-3009
+  authorized transfers, label "EIP-3009 authorized transfer"; "x402" is never asserted per row (ruling 2). One row per
+  log in `rail_settlements`, one new index (count 33).
+- **The settlement fact** (ruling 1, the former "Fact rider"): authorizer · the authorization's `to` (intake) · the
+  final in-tx receiver (whole-amount forwards of the same token followed from the intake) · the executing identity (the
+  UserOp sender under ERC-4337, else the tx's `from`), each with its log index. Addresses only, never a name.
+- **Per-source note** (R-S242-2): "EIP-3009 authorized transfers by this address (USDC AuthorizationUsed): nothing
+  indexed (blocks 66158097..N)" on Base; "not a source on chain N" elsewhere.
+- **/ready/head cause line** (ruling 4, report-only): each 503 logs `ready/head 503 cause=<ponder-not-ready |
+  indexed-head-unreadable | frontier-lag> <detail>`. The body is unchanged.
+- **Cutover: the founder's ruling, open.** (i) In place: a full reindex behind the 503 gate, planned at about 22–24 h
+  from the S230 point above (Base +9% blocks since, the other chains about +1–2%; an estimate, not the per-chain method,
+  whose inputs were not captured). (ii) Zero-downtime: a second Fly app on the new image indexing its own schema while
+  this one serves, then a DNS cut of `read.nablaz.io` once it is ready (certificate issued ahead by DNS-01). It cannot
+  be a restart: any restart runs crash recovery, which rebuilds every index behind the gate (41m13s at S242). For about
+  a day it runs two indexers against one database and one RPC cache, and doubles live polling, against "one indexer
+  writes the database" above.
+

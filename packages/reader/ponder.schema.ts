@@ -301,6 +301,42 @@ export const externalPayments = onchainTable(
   }),
 );
 
+/**
+ * The EIP-3009 rail (S243 rulings 1–2): one row per USDC AuthorizationUsed on a chain carrying the rail source. Rail =
+ * EIP-3009 authorized transfers; "x402" is never asserted per row. The chain-provable path: authorizer, the
+ * authorization's `to` (intake), the final in-tx receiver and the executing identity, each with its log index in the
+ * tx (src/derive.ts railSettlement). The reproduce lines are built at serve time from these columns (src/read.ts
+ * railFacts), not stored: at ~17.8k rows a day the stored text would be most of the table.
+ */
+export const railSettlements = onchainTable(
+  "rail_settlements",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-tx-logIndex of the AuthorizationUsed
+    chainId: t.integer().notNull(),
+    blockNumber: t.bigint().notNull(),
+    blockTimestamp: t.bigint().notNull(),
+    txHash: t.hex().notNull(),
+    logIndex: t.integer().notNull(),
+    token: t.hex().notNull(),
+    authorizer: t.hex().notNull(),
+    nonce: t.hex().notNull(),
+    /** Null only when no paired Transfer follows the AuthorizationUsed in the receipt. */
+    intake: t.hex(),
+    amount: t.bigint(),
+    transferLogIndex: t.integer(),
+    finalReceiver: t.hex(),
+    finalLogIndex: t.integer(),
+    forwardHops: t.integer().notNull(),
+    /** Null only when executorKind is "not determinable". */
+    executor: t.hex(),
+    executorKind: t.text().notNull(), // "userop-sender" | "tx-from" | "not determinable"
+    executorLogIndex: t.integer(),
+  }),
+  (t) => ({
+    byAuthorizer: index().on(t.chainId, t.authorizer),
+  }),
+);
+
 /** Every RedeemedDelegation. Not a payment (R-S189-5). */
 export const externalRedemptions = onchainTable(
   "external_redemptions",

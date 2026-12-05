@@ -6,7 +6,8 @@
 
 import { getAddress, type Address, type Hex } from "viem";
 import { LABEL, attestationLabel, type NablaLabel } from "./labels.ts";
-import { render } from "./oneliners.ts";
+import { AUTHORIZATION_USED_TOPIC, castLogs } from "./derive.ts";
+import { RPC_VAR, render } from "./oneliners.ts";
 
 /** R-S189-4: the fixed sentence, verbatim (s3 §6.4a). */
 export const SELF_DEALING_SENTENCE = "A payee controlled by the same person under another key cannot be detected from chain data.";
@@ -281,6 +282,42 @@ export function creditLineFacts(rows: Row[]): Fact[] {
   }));
 }
 
+// ── EIP-3009 rail (S243 rulings 1–2) ────────────────────────────────
+
+export const RAIL_SOURCE = "eip3009:authorized_transfer";
+/** Ruling 2: the label says exactly what the rail is. "x402" is never asserted per row. */
+export const RAIL_LABEL = "EIP-3009 authorized transfer";
+/** The rail is not a permission object, so it takes no (a)–(e) shape. */
+export const RAIL_SHAPE = "rail";
+
+const pad32 = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}` as Hex;
+
+/**
+ * One fact per AuthorizationUsed (rail_settlements). Ruling 1: the chain-provable path, every party an address with
+ * its log index in the tx, never a name (naming needs a published-signer match, which this row does not carry).
+ */
+export function railFacts(rows: Row[]): Fact[] {
+  return rows.map((r) => ({
+    source: RAIL_SOURCE,
+    label: RAIL_LABEL,
+    shape: RAIL_SHAPE,
+    terms: {
+      rail: "EIP-3009",
+      ...plain(r, ["token", "authorizer", "nonce", "amount"]),
+      intake: r.intake === null ? `${NOT_DETERMINABLE}: no Transfer from the authorizer after the AuthorizationUsed in this tx` : getAddress(r.intake),
+      finalReceiver: r.finalReceiver === null ? NOT_DETERMINABLE : getAddress(r.finalReceiver),
+      forwardHops: r.forwardHops,
+      executor:
+        r.executorKind === "not determinable"
+          ? { address: null, kind: r.executorKind, reason: "ERC-4337 receipt with no UserOperationEvent after the settlement" }
+          : { address: getAddress(r.executor), kind: r.executorKind, ...(r.executorLogIndex === null ? {} : { logIndex: r.executorLogIndex }) },
+      logIndexes: { authorizationUsed: r.logIndex, intakeTransfer: r.transferLogIndex, finalTransfer: r.finalLogIndex },
+    },
+    cite: cite(r),
+    reproduce: `${castLogs(BigInt(r.blockNumber), getAddress(r.token), [AUTHORIZATION_USED_TOPIC, pad32(r.authorizer), r.nonce])}\ncast receipt ${r.txHash} --rpc-url ${RPC_VAR[r.chainId] ?? '"$RPC_URL"'}`,
+  }));
+}
+
 /** R-S189-6 / R-S190-5: one note per source that returned nothing, never omitted. */
 export function emptySourceNotes(x: {
   chainId: number;
@@ -306,7 +343,7 @@ export function emptySourceNotes(x: {
   }
   if (!x.indexed.has("external")) {
     notes.push(
-      "third-party sources: not indexed by this instance (READER_SOURCES), so no SpendPermissionManager, DelegationManager, Agent Credit Lines or ERC-8004 fact is reported",
+      "third-party sources: not indexed by this instance (READER_SOURCES), so no SpendPermissionManager, DelegationManager, Agent Credit Lines, ERC-8004 or EIP-3009 rail fact is reported",
     );
     return notes;
   }
@@ -316,6 +353,7 @@ export function emptySourceNotes(x: {
   else say("credit", "Agent Credit Lines events naming this address");
   say("agent_wallet", "ERC-8004 agentIds whose agentWallet or owner this address has been");
   if ((x.counts.agent_wallet ?? 0) > 0) say("feedback", "ERC-8004 feedback about those agentIds");
+  say("rail", "EIP-3009 authorized transfers by this address (USDC AuthorizationUsed)");
   return notes;
 }
 

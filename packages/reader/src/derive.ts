@@ -157,10 +157,11 @@ export function vaultSettlementsInReceipt(
 }
 
 /**
- * R-D2B-6 calls. A call count is reported only where a RecordEntry's counterpartyAuth carries a
- * voucher-set root and the count is derivable from logs. No kind on today's record defines a
- * voucher-set root, and a settlement writes no RecordEntry, so the answer is always "not determinable",
- * with the reason.
+ * R-D2B-6 calls, for a NablaZ VAULT settlement (vault_payments) only. A call count is reported only where a
+ * RecordEntry's counterpartyAuth carries a voucher-set root and the count is derivable from logs. No kind on either
+ * record (NablaRecord, NablaRecordV2) defines a voucher-set root, and a vault settlement writes no RecordEntry, so the
+ * answer is always "not determinable", with the reason. The EIP-3009 rail rows (rail_settlements, S243) carry no
+ * calls field: they are not NablaZ settlements, and nothing here is said about them.
  */
 export function callsForSettlement(recordEntriesForSubjectInTx: number): { calls: null; callsStatus: string } {
   return {
@@ -169,6 +170,96 @@ export function callsForSettlement(recordEntriesForSubjectInTx: number): { calls
       recordEntriesForSubjectInTx === 0
         ? "not determinable: no RecordEntry for the account in this settlement's tx carries a voucher-set root"
         : "not determinable: no record kind defines a voucher-set root in counterpartyAuth",
+  };
+}
+
+// ── EIP-3009 rail settlements (S243 rulings 1–2) ────────────────────
+
+/** UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, uint256, bool, uint256, uint256). */
+export const USER_OPERATION_EVENT_TOPIC: Hex = keccak256(stringToHex("UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)"));
+
+/**
+ * ERC-4337 EntryPoints whose UserOperationEvent counts. Code read on Base (eth_getCode, 2026-12-04, S243): v0.6
+ * 23,689 bytes (the EntryPoint PAY_TX 0x762c71ff…9635 runs through), v0.7 16,035 bytes, v0.8 21,738 bytes. The same
+ * topic emitted by any other address is not read as a UserOp.
+ */
+export const ENTRY_POINTS: readonly Address[] = [
+  "0x5FF137D4b0FDCD49DcA30c7CF57E578a026d2789",
+  "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+  "0x4337084D9E255Ff0702461CF8895CE9E3b5Ff108",
+];
+
+/** Most whole-amount forwards followed from the intake. */
+export const MAX_FORWARD_HOPS = 8;
+
+export type RailSettlement = {
+  /** The authorization's `to`: the recipient of the Transfer paired with the AuthorizationUsed (P0-1 pairing). */
+  intake: Address | null;
+  amount: bigint | null;
+  transferLogIndex: number | null;
+  /**
+   * The final in-tx receiver: from the intake, each later Transfer of the same token that sends the WHOLE amount on
+   * is followed, up to MAX_FORWARD_HOPS. A split or partial forward ends the walk at the holder before it.
+   */
+  finalReceiver: Address | null;
+  finalLogIndex: number | null;
+  forwardHops: number;
+  /** Ruling 1: the executing identity, an address with its citation, never a name. */
+  executor: Address | null;
+  executorKind: "userop-sender" | "tx-from" | "not determinable";
+  /** The UserOperationEvent cited for a userop-sender; null otherwise. */
+  executorLogIndex: number | null;
+};
+
+/**
+ * One AuthorizationUsed on the rail: the chain-provable path (S243 ruling 1). The executing identity is the UserOp
+ * sender when the settlement runs under ERC-4337 (a pinned EntryPoint's UserOperationEvent is in the receipt), else
+ * the tx's `from`. An EntryPoint emits one UserOperationEvent after each op's execution, so the op that ran the
+ * settlement is the first UserOperationEvent after it in log order; a 4337 receipt with none after it is "not
+ * determinable".
+ */
+export function railSettlement(logs: readonly ReceiptLog[], token: Address, authorizer: Address, authLogIndex: number, txFrom: Address): RailSettlement {
+  const sorted = [...logs].sort((a, b) => a.logIndex - b.logIndex);
+  const paired = pairTransfer(sorted, token, authorizer, authLogIndex);
+  let finalReceiver: Address | null = paired ? getAddress(paired.to) : null;
+  let finalLogIndex: number | null = paired?.logIndex ?? null;
+  let forwardHops = 0;
+  if (paired) {
+    while (forwardHops < MAX_FORWARD_HOPS) {
+      const next = sorted.find(
+        (l) =>
+          l.logIndex > finalLogIndex! &&
+          same(l.address, token) &&
+          l.topics[0] === TRANSFER_TOPIC &&
+          same(topicAddress(l.topics[1]) ?? "", finalReceiver!),
+      );
+      if (!next || BigInt(next.data) !== paired.value) break;
+      finalReceiver = topicAddress(next.topics[2])!;
+      finalLogIndex = next.logIndex;
+      forwardHops++;
+    }
+  }
+  const isUserOp = (l: ReceiptLog) => l.topics[0] === USER_OPERATION_EVENT_TOPIC && ENTRY_POINTS.some((e) => same(e, l.address));
+  const userOps = sorted.filter(isUserOp);
+  let executor: Address | null = getAddress(txFrom);
+  let executorKind: RailSettlement["executorKind"] = "tx-from";
+  let executorLogIndex: number | null = null;
+  if (userOps.length) {
+    const op = userOps.find((l) => l.logIndex > authLogIndex);
+    executor = op ? topicAddress(op.topics[2]) : null;
+    executorKind = op ? "userop-sender" : "not determinable";
+    executorLogIndex = op?.logIndex ?? null;
+  }
+  return {
+    intake: paired ? getAddress(paired.to) : null,
+    amount: paired?.value ?? null,
+    transferLogIndex: paired?.logIndex ?? null,
+    finalReceiver,
+    finalLogIndex,
+    forwardHops,
+    executor,
+    executorKind,
+    executorLogIndex,
   };
 }
 

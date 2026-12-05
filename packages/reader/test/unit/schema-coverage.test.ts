@@ -49,6 +49,7 @@ const FILTERS: [string, Table, Col[][]][] = [
   ["accounts", s.accounts as never, [[s.accounts.id]]],
   ["agent_wallets", s.agentWallets as never, [[s.agentWallets.chainId, s.agentWallets.wallet]]],
   ["agent_owners", s.agentOwners as never, [[s.agentOwners.chainId, s.agentOwners.owner]]],
+  ["rail_settlements", s.railSettlements as never, [[s.railSettlements.chainId, s.railSettlements.authorizer]]],
 ];
 
 describe("/read always-run filters are index-covered", () => {

@@ -61,7 +61,9 @@ const externalOn = () => sources.has("external");
 /** An external source, on every enabled chain that carries it (Polygon: DelegationManager only, R-S221-8). */
 function external<S extends Exclude<ExternalSource, "creditLineLenders">>(source: S) {
   return on(
-    (c) => externalOn() && hasExternal(c, source),
+    // A window that ends before the source's start (READER_END_BLOCK; e.g. a Base window below the EIP-3009 rail's
+    // 66,158,097) leaves it out on that chain: Ponder refuses start > end.
+    (c) => externalOn() && hasExternal(c, source) && (endOverride === undefined || (startOverride ?? externalStart(c, source)!) <= endOverride),
     (c) => ({ address: c.external[source]! }),
     (c) => externalStart(c, source)!,
   );
@@ -140,6 +142,13 @@ export default createConfig({
     IdentityRegistry: {
       abi: IdentityRegistryAbi,
       chain: external("IdentityRegistry"),
+    },
+    // The EIP-3009 rail (S243 rulings 2–3): every USDC AuthorizationUsed on a chain that carries it (Base, from
+    // 66,158,097). A rail source, not an x402 one: the handler keeps every authorizer and records the chain-provable
+    // path (src/derive.ts railSettlement). The NablaZ vault source above (Usdc) is Arbitrum's and is unchanged.
+    Eip3009Rail: {
+      abi: UsdcAbi,
+      chain: external("Eip3009Rail"),
     },
     // Agent Credit Lines: registered only on chains with a configured lender. None today (R-S189-6: the
     // decoder and its fixtures ship anyway; a source with nothing indexed says "nothing indexed", R-S190-5).
