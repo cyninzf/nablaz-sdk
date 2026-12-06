@@ -2,6 +2,10 @@
 // only: one tool, no write, no signing, no key. The reader's JSON is returned byte for byte, after one line naming
 // the chain and the as-of block; a reader 4xx body as-is; a reader 5xx as a fixed text, its body logged only.
 // Until the index is ready (the reader's /ready/head, R-S202-4, S213 B1) the tool answers {"ready":false} and reads nothing.
+// R-S245-1 (dated reads): a reader that WAS current and fell behind the head gate says so on its loopback 503
+// (x-nablaz-gate: dated); the tool then reads dated, and the result never claims current: its first line names the
+// read not current with the body's own asOf, and the body carries top-level current:false and asOf
+// (packages/reader/src/api/dated.ts). A reader with nothing to date stays {"ready":false}.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
@@ -33,7 +37,16 @@ export function logReaderError(status: number, path: string, body: string): void
 /** The not-ready answer of both doors (R-S202-4), in /ready's vocabulary (R-S193-13): no record, never an empty one. */
 export const NOT_READY_BODY = `{"ready":false}`;
 
-export type Readiness = "ready" | "not ready" | "unreachable";
+/** R-S245-1 wire names, the reader's own (packages/reader/src/api/dated.ts; test/unit/dated-relay.test.ts holds them equal). */
+export const GATE_HEADER = "x-nablaz-gate";
+export const GATE_DATED = "dated";
+export const SERVE_HEADER = "x-nablaz-serve";
+export const SERVE_DATED = "dated";
+export const CURRENT_HEADER = "nablaz-current";
+export const AS_OF_HEADER = "nablaz-as-of";
+
+/** "dated": not current, but the reader may answer from its last settled checkpoint, labelled (R-S245-1). */
+export type Readiness = "ready" | "dated" | "not ready" | "unreachable";
 
 /**
  * The reader's readiness with the head gate (S213 B1, packages/reader/src/api/head.ts): 200 only when Ponder's own
@@ -57,6 +70,7 @@ export async function readerReadiness(base: string, get: typeof fetch): Promise<
   }
   const body = await r.text();
   if (r.status === 200) return "ready";
+  if (r.status === 503 && r.headers.get(GATE_HEADER) === GATE_DATED) return "dated";
   if (r.status >= 500 && r.status !== 503) logReaderError(r.status, READER_READY_PATH, body);
   return "not ready";
 }
@@ -88,23 +102,29 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       if (readiness === "unreachable") return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
       // R-S202-4: not ready is the same {"ready":false} as /read's 503, never an empty record. The literal is in the
       // error text itself too (S213-SE7), so the signal is byte-identical on both doors.
-      if (readiness === "not ready") return { isError: true, content: [{ type: "text", text: `GET ${url.pathname}: HTTP 503 ${NOT_READY_BODY}` }, { type: "text", text: NOT_READY_BODY }] };
+      const notReady = { isError: true, content: [{ type: "text" as const, text: `GET ${url.pathname}: HTTP 503 ${NOT_READY_BODY}` }, { type: "text" as const, text: NOT_READY_BODY }] };
+      if (readiness === "not ready") return notReady;
+      const dated = readiness === "dated";
       let res: Response;
       try {
-        res = await get(url);
+        res = dated ? await get(url, { headers: { [SERVE_HEADER]: SERVE_DATED } }) : await get(url);
       } catch (e) {
         // The reader's URL (a loopback address) and the fetch error text are the server's, not the caller's (row K).
         console.error(`reader unreachable on GET ${url.pathname}: ${String(e)}`);
         return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
       }
       const body = await res.text();
+      // R-S245-1: asked dated, a reader with nothing to date answers its own {"ready":false}: the same not-ready result.
+      if (dated && res.status === 503 && body === NOT_READY_BODY) return notReady;
       if (res.status >= 500) logReaderError(res.status, url.pathname, body);
       if (!res.ok) {
         const text = res.status >= 500 ? `reader error (status ${res.status})` : body;
         return { isError: true, content: [{ type: "text", text: `GET ${url.pathname}: HTTP ${res.status}` }, { type: "text", text }] };
       }
-      const { asOfBlock } = JSON.parse(body) as { asOfBlock?: string };
-      return { content: [{ type: "text", text: `chain ${chainId}, as of block ${asOfBlock}` }, { type: "text", text: body }] };
+      const { asOfBlock, current, asOf } = JSON.parse(body) as { asOfBlock?: string; current?: boolean; asOf?: string };
+      // R-S245-1: the line says not current whenever the body does; its time is the body's asOf, never the clock.
+      const line = current === false ? `chain ${chainId}, as of block ${asOfBlock}, NOT CURRENT: indexed as of ${asOf}` : `chain ${chainId}, as of block ${asOfBlock}`;
+      return { content: [{ type: "text", text: line }, { type: "text", text: body }] };
     },
   );
   return server;

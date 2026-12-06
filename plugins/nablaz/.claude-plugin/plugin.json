@@ -1,6 +1,6 @@
 {
   "name": "nablaz",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "NablaZ's own agent. It acts under the permissions its holder grants, within limits set before any action runs, and every action it takes is written to the open record.",
   "author": {
     "name": "NablaZ Labs"
