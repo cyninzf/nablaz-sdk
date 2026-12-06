@@ -132,3 +132,79 @@ describe("ruled description bytes (S227)", () => {
       expect(s, home).not.toMatch(/onchain/i);
   });
 });
+
+// S244 directory plugin fix: the directory refused the plugin with "Plugin text adds a server the plugin does not
+// declare". The manifest declares the hosted reader's MCP door. Every field is held to its source: the server name
+// is the McpServer name, the URL is server.json's one remote, and that remote's path is MCP_PATH.
+describe("plugin manifest declares the reader MCP server (S244)", () => {
+  const plugin = JSON.parse(readFileSync(new URL("../../../../plugins/nablaz/.claude-plugin/plugin.json", import.meta.url), "utf8")) as {
+    version: string;
+    mcpServers: Record<string, { type: string; url: string }>;
+  };
+  const serverName = readFileSync(new URL("../../src/server.ts", import.meta.url), "utf8").match(/new McpServer\(\{ name: "([^"]+)"/)?.[1];
+  const remotes = SERVER_JSON.remotes as { type: string; url: string }[];
+
+  it("exactly one server, named as the McpServer, type http, at server.json's one streamable-http remote", () => {
+    expect(serverName).toBeTruthy();
+    expect(remotes).toHaveLength(1);
+    expect(remotes[0]!.type).toBe("streamable-http");
+    expect(plugin.mcpServers).toEqual({ [serverName!]: { type: "http", url: remotes[0]!.url } });
+  });
+
+  it("the declared URL is https and ends at MCP_PATH", async () => {
+    const { MCP_PATH } = await import("../../src/http.ts");
+    const u = new URL(Object.values(plugin.mcpServers)[0]!.url);
+    expect(u.protocol).toBe("https:");
+    expect(u.pathname).toBe(MCP_PATH);
+  });
+});
+
+// S244 CTO rulings 2 and 3, same vehicle: the privacy URL is the README's, and the skill's "How to call it" names
+// the declared server, never a localhost one, with its error texts taken from server.ts.
+describe("plugin text matches the plugin manifest (S244)", () => {
+  const read = (rel: string) => readFileSync(new URL(`../../../../${rel}`, import.meta.url), "utf8");
+  const plugin = JSON.parse(read("plugins/nablaz/.claude-plugin/plugin.json")) as {
+    privacyPolicyUrl: string;
+    mcpServers: Record<string, { type: string; url: string }>;
+  };
+  const [declaredName, declared] = Object.entries(plugin.mcpServers)[0]!;
+  const skill = read("plugins/nablaz/skills/read-record/SKILL.md");
+  const howTo = skill.slice(skill.indexOf("## How to call it"), skill.indexOf("The response (`packages/reader/src/api/index.ts`)"));
+  const serverSrc = read("packages/mcp/src/server.ts");
+
+  it("privacyPolicyUrl is the README's full-policy URL", () => {
+    expect(plugin.privacyPolicyUrl).toBe(read("README.md").match(/Full policy: (https:\/\/\S+)/)?.[1]);
+  });
+
+  it("'How to call it' names the declared server and URL, and its HTTP door is on the same origin", () => {
+    expect(howTo.length).toBeGreaterThan(0);
+    expect(howTo).toContain(`\`${declaredName}\` at \`${declared.url}\``);
+    expect(howTo).toContain(`curl ${new URL(declared.url).origin}/read/`);
+  });
+
+  it("no localhost URL anywhere in the skill; local running appears once, as the development note", () => {
+    expect(skill).not.toMatch(/localhost|127\.0\.0\.1/);
+    expect(howTo.match(/^Development note:/gm)).toHaveLength(1);
+  });
+
+  it("every error text the section quotes is in server.ts", async () => {
+    const { NOT_READY_BODY, READ_TOOL } = await import("../../src/server.ts");
+    expect(howTo).toContain(`MCP tool \`${READ_TOOL}\``);
+    expect(howTo).toContain(`HTTP 503 ${NOT_READY_BODY}`);
+    for (const s of ["the reader did not answer", "reader error (status "]) {
+      expect(serverSrc).toContain(s);
+      expect(howTo).toContain(s);
+    }
+  });
+});
+
+// S244 CTO ruling, round 3: the skill's chain list is the server's, the five-chain served set.
+describe("skill chains match the server (S244)", () => {
+  const read = (rel: string) => readFileSync(new URL(`../../../../${rel}`, import.meta.url), "utf8");
+
+  it("the skill's Chains line lists the chains the read_subject chainId description lists, in order", () => {
+    const served = read("packages/mcp/src/server.ts").match(/chainId: z\.number\(\)[^"]*\.describe\("([^"]+)"\)/)![1]!;
+    const chainsLine = read("plugins/nablaz/skills/read-record/SKILL.md").match(/^Chains: ([^.]+)\./m)![1]!;
+    expect([...chainsLine.matchAll(/([A-Z][A-Za-z ]*?) \((\d+)\)/g)].map((m) => `${m[2]} ${m[1]}`)).toEqual([...served.matchAll(/(\d+) \(([^)]+)\)/g)].map((m) => `${m[1]} ${m[2]}`));
+  });
+});

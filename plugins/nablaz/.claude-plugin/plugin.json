@@ -1,9 +1,16 @@
 {
   "name": "nablaz",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "NablaZ's own agent. It acts under the permissions its holder grants, within limits set before any action runs, and every action it takes is written to the open record.",
   "author": {
     "name": "NablaZ Labs"
   },
-  "icon": "./.claude-plugin/icon.png"
+  "icon": "./.claude-plugin/icon.png",
+  "privacyPolicyUrl": "https://nablaz.io/privacy",
+  "mcpServers": {
+    "nablaz-read": {
+      "type": "http",
+      "url": "https://read.nablaz.io/mcp"
+    }
+  }
 }
