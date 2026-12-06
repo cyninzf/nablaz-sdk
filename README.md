@@ -179,7 +179,7 @@ Both doors are rate-limited per client IP; a request over the limit gets 429 wit
 them, `GET /live` (the process is up) answers with a status code and a short text, and `GET /ready` (the index
 has caught up) answers HTTP 200 with an empty body when ready, and 503 with `{"ready":false}` when not. Read on
 2026-11-30, it also serves `GET /feed` (above), `GET /read/:chainId/tx/:txHash`, the ERC-8004 registration file at
-`/.well-known/agent-registration.json` and `/favicon.ico`. There is no status, metrics or counts endpoint. Reads are taken at the indexed
+`/.well-known/agent-registration.json` and `/favicon.ico`. It also serves `GET /count` (S236: the feed-item count, live through a settled cutoff, beside the dated S233 measurement). There is no status or metrics endpoint. Reads are taken at the indexed
 block and cite the contracts' own logs and state, so each fact can be checked with its one-liner against an
 RPC of your own. The deployment is `fly.toml`, the `Dockerfile` and `scripts/reader-start.sh`;
 `docs/runbooks/hosted-read.md` lists the variables it reads, the two health paths and the database backup
