@@ -54,6 +54,7 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
+import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
@@ -126,11 +127,16 @@ const lc = (a: string) => a.toLowerCase() as Hex;
 const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? v.toString() : v), 2);
 
 async function indexedBlock(origin: string, chain: EnabledChain): Promise<bigint | null> {
+  const b = await indexedAt(origin, chain);
+  return b === null ? null : BigInt(b.number);
+}
+
+/** One chain's indexed block, number and timestamp, from Ponder's /status; null when /status fails or lacks the chain. */
+async function indexedAt(origin: string, chain: EnabledChain): Promise<IndexedBlock | null> {
   const r = await fetch(new URL("/status", origin));
   if (!r.ok) return null;
-  const s = (await r.json()) as Record<string, { block: { number: number } }>;
-  const n = s[chain.name]?.block.number;
-  return n === undefined ? null : BigInt(n);
+  const s = (await r.json()) as Record<string, { block: IndexedBlock }>;
+  return s[chain.name]?.block ?? null;
 }
 
 /** Ponder's /status: each chain's indexed block (number and timestamp), by chain name. */
@@ -204,16 +210,19 @@ async function nablaLabelOf(
 // only).
 app.get("/metrics/reader", (c) => c.text(rpcMetricsText() + doorMetricsText(), 200, { "content-type": "text/plain; version=0.0.4; charset=utf-8" }));
 
-/** S243 ruling 4: the cause to the log (headGateCauseLine), the body as before. */
-function headGate503(c: { text: (body: string, status: 503) => Response }, cause: HeadGateCause, detail: string, body: string) {
+/** S243 ruling 4: the cause to the log (headGateCauseLine), the body as before. R-S245-1: a datable reader's 503 also
+ * carries GATE_HEADER (src/api/dated.ts), loopback only; status and body unchanged. */
+function headGate503(c: { text: (body: string, status: 503, headers?: Record<string, string>) => Response }, cause: HeadGateCause, detail: string, body: string, dated = false) {
   console.error(headGateCauseLine(cause, detail));
-  return c.text(body, 503);
+  return dated ? c.text(body, 503, { [GATE_HEADER]: GATE_DATED }) : c.text(body, 503);
 }
 
 // B1 (S213): readiness with the head gate. 200 (empty body, as Ponder's /ready) only when Ponder's /ready is 200 and
 // every enabled chain's indexed block is current with the omnichain frontier, no chain head stalled (src/api/head.ts,
 // R-S232-2); 503 otherwise. Loopback only: the
-// front relays it as the public /ready and maps the 503 to {"ready":false}.
+// front relays it as the public /ready and maps the 503 to {"ready":false}. R-S245-1: a frontier-lag 503 from a
+// datable reader (src/api/dated.ts) also carries x-nablaz-gate: dated, on which the front serves /read, /feed, /count and
+// the MCP tool dated; status, body and the public /ready are unchanged.
 app.get("/ready/head", async (c) => {
   // P-GTM-4: one read attempt at a door when the front tagged this check (src/api/callers.ts); in memory, no I/O.
   countDoor("attempt", c.req.header(DOOR_HEADER), c.req.header(CLASS_HEADER));
@@ -229,7 +238,9 @@ app.get("/ready/head", async (c) => {
   const behind = lags.filter((l) => !l.current);
   if (behind.length) {
     const why = behind.map((l) => `${l.chain}: ${"reason" in l ? l.reason : ""}`).join("; ");
-    return headGate503(c, "frontier-lag", why, `Indexed head is not current: ${why}`);
+    // R-S245-1: Ponder is ready here (checked above), so the reader may date when every chain has a checkpoint.
+    const canDate = datable(true, status, enabledChains().map((ch) => ch.name));
+    return headGate503(c, "frontier-lag", why, `Indexed head is not current: ${why}`, canDate);
   }
   return c.text("", 200);
 });
@@ -309,6 +320,12 @@ app.get("/feed", async (c) => {
   await withActorIdentity(items);
   if (include.settledValue) attachSettledValues(items, settledValues(vpays, xpays));
   const asOfBlock = Object.fromEntries(chains.map((ch) => [String(ch.chainId), asOf.get(ch.chainId)!.toString()]));
+  if (datedRequested(c.req.header(SERVE_HEADER))) {
+    // R-S245-1: dated from the same /status read that bounded every row above (asOfBlock), never the clock.
+    const when = servedAsOf(chains.map((ch) => status[ch.name]));
+    if (when === null) return c.json({ ready: false }, 503);
+    return c.body(json(datedBody({ asOfBlock, items, nextBefore: next }, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
+  }
   const cache = historyCacheControl(q.before, Date.now() / 1000);
   return c.body(json({ asOfBlock, items, nextBefore: next }), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
 });
@@ -345,9 +362,16 @@ async function withActorIdentity(items: { chainId: number; kind: string; subject
 // S236: GET /count, two populations (src/api/count.ts): `live`, the feed items counted through a settled cutoff (or
 // `ready: false` with partial progress and no number while the baseline warms), and `dated`, the committed S233
 // measurement verbatim. 200 either way (the dated figure is always served); off with the feed: 503 {"ready":false}.
+// R-S245-1: asked dated by the front (src/api/dated.ts), top-level current:false + asOf = the live cutoff; warming: 503.
 app.get("/count", (c) => {
   if (!liveCount) return c.json({ ready: false }, 503);
   const { body, cacheControl } = countBody(liveCount.snapshot());
+  if (datedRequested(c.req.header(SERVE_HEADER))) {
+    // R-S245-1: dated by the live count's own cutoff; a warming count has no checkpoint to date.
+    const when = datedCountAsOf(body.live);
+    if (when === null) return c.json({ ready: false }, 503);
+    return c.body(json(datedBody(body, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
+  }
   return c.body(json(body), 200, { "content-type": "application/json", "cache-control": cacheControl });
 });
 
@@ -420,7 +444,8 @@ app.get("/read/:chainId/:address", async (c) => {
   if (!isAddress(raw, { strict: false })) return c.json({ error: "not an address" }, 400);
   const subject = getAddress(raw);
   const a = lc(subject);
-  const asOfBlock = await indexedBlock(c.req.url, chain);
+  const indexed = await indexedAt(c.req.url, chain);
+  const asOfBlock = indexed === null ? null : BigInt(indexed.number);
   if (asOfBlock === null) return c.json({ error: "indexer has no checkpoint for this chain yet" }, 503);
   const client = (publicClients as Record<string, PublicClient>)[chain.name]!;
   const notes: string[] = [];
@@ -731,7 +756,14 @@ app.get("/read/:chainId/:address", async (c) => {
 
   // R-S190-3: per token, the payment facts in this read labelled (c), over all payment facts.
   const cShareOut = { chainId, asOfBlock: asOfBlock.toString(), byToken: cShare(facts) };
-  return c.body(json({ subject, chainId, asOfBlock, facts: withUtc(facts), selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, notes }), 200, {
+  const out = { subject, chainId, asOfBlock, facts: withUtc(facts), selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, notes };
+  if (datedRequested(c.req.header(SERVE_HEADER))) {
+    // R-S245-1: dated by the indexed block this whole read was taken at (asOfBlock's own timestamp), never the clock.
+    const when = servedAsOf([indexed!]);
+    if (when === null) return c.json({ ready: false }, 503);
+    return c.body(json(datedBody(out, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
+  }
+  return c.body(json(out), 200, {
     "content-type": "application/json",
   });
 });

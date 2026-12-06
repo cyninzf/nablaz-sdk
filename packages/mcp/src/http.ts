@@ -8,8 +8,9 @@
 // /read/:chainId/tx/:txHash, the any-hash door (R-S219-6, R-S226-4), is routed always and OFF the same way unless
 // txEnabled (NABLAZ_TX=on), until the tx_hash indexes its queries need ship; on, it is gated as GET /read. GET /count (S236,
 // packages/reader/src/api/count.ts) is OFF with the feed (same flag: its counting reads the feed's *_feed indexes) and,
-// on, relayed WITHOUT the readiness gate: the reader answers it from memory and issues no statement per request, and its
-// body carries its own ready flag (the live count warming) beside the dated figure; its cache-control passes through. GET /ready is the reader's /ready/head (S213 B1): 200 only when the index is ready AND
+// on, relayed behind the readiness check since R-S245-1 (below; S236 relayed it without): the reader answers it from memory
+// and issues no statement per request, and its body carries its own ready flag (the live count warming) beside the dated
+// figure; its cache-control passes through. GET /ready is the reader's /ready/head (S213 B1): 200 only when the index is ready AND
 // current with both chain heads. GET /live: 200 when the front is up and the reader process runs
 // (by PID when readerPid is set, off the reader's event loop; else its /health answers), 503 otherwise, whatever the index progress (deploy health; /ready is index readiness). Every request is rate-limited per IP in process so the limit holds
 // whatever sits in front. The IP is the socket peer, or, when MCP_CLIENT_IP_HEADER names a header the edge
@@ -20,6 +21,14 @@
 // stderr (door, class, status, truncated user-agent, time; no IP); and the class rides the front's own loopback
 // fetches to the reader (the readiness check and the /read, /feed and tx relays) as internal headers, which the reader counts on /metrics/reader. Nothing of it
 // is in any response: status, headers and body bytes are what they were.
+// R-S245-1 (dated reads, S245): when the reader's readiness check is a 503 marked x-nablaz-gate: dated (a reader that WAS
+// current, every chain checkpointed, now behind the head gate), GET /read/:chainId/:address, GET /feed and GET /count
+// are relayed asking the reader for a dated answer (x-nablaz-serve: dated): 200 with top-level current:false and asOf
+// (the served checkpoint's time, computed by the reader from its own checkpoint), headers nablaz-current: false and
+// nablaz-as-of, cache-control no-store (packages/reader/src/api/dated.ts). The reader's own 503 {"ready":false} to it
+// (nothing to date) is relayed as {"ready":false}. GET /count is now behind the same check: current, relayed byte for
+// byte as before; not current and not datable, 503 {"ready":false}. The tx door stays strict: dated is not ready there.
+// GET /ready is unchanged: the reader's 503 is still the front's own {"ready":false}, no header relayed.
 // GET /.well-known/agent-registration.json: the ERC-8004 registration file at EIP-8004's own path (also its
 // endpoint-domain verification artifact; packages/mcp/static/), the bytes read once at start-up. GET /favicon.ico: the
 // committed NablaZ icon (R-S205-6), image/png, cached as immutable. Any other path, any other /.well-known path included, is 404.
@@ -28,7 +37,19 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { callerLogLine, classify, doorOf, tagged } from "./caller.ts";
-import { DEFAULT_READER_URL, logReaderError, NOT_READY_BODY, READER_READY_PATH, readerReadiness, readServer, type ReadServerOptions } from "./server.ts";
+import {
+  AS_OF_HEADER,
+  CURRENT_HEADER,
+  DEFAULT_READER_URL,
+  logReaderError,
+  NOT_READY_BODY,
+  READER_READY_PATH,
+  readerReadiness,
+  readServer,
+  SERVE_DATED,
+  SERVE_HEADER,
+  type ReadServerOptions,
+} from "./server.ts";
 
 export const DEFAULT_PORT = 3042;
 export const DEFAULT_RATE_LIMIT_PER_MIN = 60;
@@ -127,14 +148,15 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 const notReady = (res: ServerResponse) => res.writeHead(503, { "content-type": "application/json" }).end(NOT_READY_BODY);
 
 /**
- * GET /read/*, the tx door and GET /feed behind the readiness gate (R-S202-4): the shared readerReadiness check first, the read
+ * GET /read/*, the tx door, GET /feed and GET /count behind the readiness gate (R-S202-4): the shared readerReadiness check first, the read
  * relayed only when the index is ready; otherwise 503 {"ready":false} and nothing read. `path` may carry a query.
+ * R-S245-1: `datedOk` doors, on a "dated" check, are relayed asking for a dated answer; any other door reads it as not ready.
  */
-async function gatedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch) {
+async function gatedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, datedOk: boolean) {
   const readiness = await readerReadiness(readerUrl, get);
   if (readiness === "unreachable") return plain(res, 502, "reader unreachable\n");
-  if (readiness === "not ready") return notReady(res);
-  return relay(res, readerUrl, path, get);
+  if (readiness === "not ready" || (readiness === "dated" && !datedOk)) return notReady(res);
+  return relay(res, readerUrl, path, get, readiness === "dated");
 }
 
 /**
@@ -142,21 +164,28 @@ async function gatedRead(res: ServerResponse, readerUrl: string, path: string, g
  * content type, cache-control when the reader set one (S233), body bytes). READER_READY_PATH at 503 is the index not caught up: the front's own {"ready":false}. Any other
  * 5xx: {"error":"internal error"}, the reader's body (a driver message, a filesystem path) to the server log only.
  */
-async function relay(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch) {
+async function relay(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, dated = false) {
   let r: Response;
   try {
-    r = await get(new URL(path, readerUrl));
+    r = dated ? await get(new URL(path, readerUrl), { headers: { [SERVE_HEADER]: SERVE_DATED } }) : await get(new URL(path, readerUrl));
   } catch {
     return plain(res, 502, "reader unreachable\n");
   }
   const body = Buffer.from(await r.arrayBuffer());
   if (r.status < 500) {
     // S233: the reader's cache-control (a settled-history /feed page only, packages/reader/src/api/feed.ts) passes
-    // through; an answer without one is relayed with no such header, as before.
-    const cache = r.headers.get("cache-control");
-    return res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/octet-stream", ...(cache ? { "cache-control": cache } : {}) }).end(body);
+    // through; an answer without one is relayed with no such header, as before. R-S245-1: so do a dated answer's
+    // nablaz-current and nablaz-as-of, which the reader sets on dated answers only.
+    const pass: Record<string, string> = {};
+    for (const h of ["cache-control", CURRENT_HEADER, AS_OF_HEADER]) {
+      const v = r.headers.get(h);
+      if (v) pass[h] = v;
+    }
+    return res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/octet-stream", ...pass }).end(body);
   }
   if (path === READER_READY_PATH && r.status === 503) return notReady(res);
+  // R-S245-1: asked dated, the reader's {"ready":false} (nothing to date) is the front's own not-ready answer.
+  if (dated && r.status === 503 && body.toString("utf8") === NOT_READY_BODY) return notReady(res);
   logReaderError(r.status, path, body.toString("utf8"));
   json(res, r.status, { error: "internal error" });
 }
@@ -180,13 +209,14 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     }
     if (req.method === "GET" && path === REGISTRATION_PATH) return res.writeHead(200, { "content-type": "application/json" }).end(REGISTRATION_FILE);
     if (req.method === "GET" && path === FAVICON_PATH) return res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable" }).end(FAVICON_PNG);
-    if (req.method === "GET" && READ_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, tagged(opts.fetch ?? fetch, "read", cls ?? "unclassified"));
+    if (req.method === "GET" && READ_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, tagged(opts.fetch ?? fetch, "read", cls ?? "unclassified"), true);
     if (req.method === "GET" && TX_PATH.test(path) && !opts.txEnabled) return notReady(res);
-    if (req.method === "GET" && TX_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, tagged(opts.fetch ?? fetch, "tx", cls ?? "unclassified"));
+    if (req.method === "GET" && TX_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, tagged(opts.fetch ?? fetch, "tx", cls ?? "unclassified"), false);
     if (req.method === "GET" && path === FEED_PATH && !opts.feedEnabled) return notReady(res);
-    if (req.method === "GET" && path === FEED_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "feed", cls ?? "unclassified"));
+    if (req.method === "GET" && path === FEED_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "feed", cls ?? "unclassified"), true);
     if (req.method === "GET" && path === COUNT_PATH && !opts.feedEnabled) return notReady(res);
-    if (req.method === "GET" && path === COUNT_PATH) return relay(res, opts.readerUrl ?? DEFAULT_READER_URL, COUNT_PATH, opts.fetch ?? fetch);
+    // R-S245-1: /count behind the readiness check too (untagged: it is not a counted door), dated when datable.
+    if (req.method === "GET" && path === COUNT_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, COUNT_PATH, opts.fetch ?? fetch, true);
     if (req.method === "GET" && path === "/ready") return relay(res, opts.readerUrl ?? DEFAULT_READER_URL, READER_READY_PATH, opts.fetch ?? fetch);
     if (path !== MCP_PATH) return plain(res, 404, "not found\n");
     // Stateless: no session, no server-initiated stream, so only POST carries a request.

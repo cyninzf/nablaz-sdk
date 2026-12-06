@@ -39,9 +39,18 @@ parts:
 1. `chain <chainId>, as of block <asOfBlock>`;
 2. the `GET /read` body, byte for byte.
 
+**A dated read is not current (R-S245-1).** When the reader's index has fallen behind the chain head but holds a
+settled checkpoint, the read is still answered, dated. The first part then reads
+`chain <chainId>, as of block <asOfBlock>, NOT CURRENT: indexed as of <asOf>`. The body starts with
+`"current": false` and `"asOf"`, the time of the indexed block the read was taken at, computed from that block and
+never from the clock. Over HTTP the same body comes back with status 200 and the headers `nablaz-current: false`
+and `nablaz-as-of`. When you relay a dated read, say that it is not current and give its `asOf`. Never present it as
+the address's current state. Facts after `asOf` are not in it. A body without `"current": false` is current.
+
 The error results (`packages/mcp/src/server.ts`):
 
-- While the reader's index has not caught up, the result is an error with two parts:
+- While the reader has no settled checkpoint to date a read from (a fresh index still backfilling, or one
+  rebuilding after a restart), the result is an error with two parts:
   `GET /read/<chainId>/<address>: HTTP 503 {"ready":false}`, then `{"ready":false}`. Not ready is a failed read,
   never an empty record.
 - If the API answers with any other non-2xx status, the result is an error with two parts:
@@ -66,6 +75,7 @@ The response (`packages/reader/src/api/index.ts`):
 | Field | What it is |
 |---|---|
 | `subject`, `chainId` | the address (checksummed) and chain |
+| `current`, `asOf` | only on a dated read: `false`, and the UTC time of the `asOfBlock` the read was taken at (above) |
 | `asOfBlock` | the indexed block the read is taken at. State reads also use this block, never the chain head |
 | `facts` | one per indexed row about the address, ordered by block and log index |
 | `selfDealing` | NablaZ accounts only, otherwise `null` |

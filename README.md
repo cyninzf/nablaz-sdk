@@ -185,6 +185,29 @@ RPC of your own. The deployment is `fly.toml`, the `Dockerfile` and `scripts/rea
 `docs/runbooks/hosted-read.md` lists the variables it reads, the two health paths and the database backup
 schedule.
 
+#### Dated reads (R-S245-1)
+
+The hosted reader never claims to be current when it is not. When an index that was current falls behind the
+readiness gate (`GET /ready` turns 503), `GET /read/:chainId/:address`, `GET /feed`, `GET /count` and the MCP tool
+may still answer, from the last checkpoint the index settled, and every such answer is dated:
+
+- the body, which is the contract, carries two members first, at the top level: `"current": false` and
+  `"asOf": "YYYY-MM-DDTHH:MM:SSZ"`, the time of the checkpoint the answer was read at; the rest of the body is the
+  door's usual answer, unchanged;
+- `asOf` is computed from the data's own checkpoint, never from the clock: for `/read`, the timestamp of the
+  indexed block the read was taken at (`asOfBlock`); for `/feed`, the earliest of the served chains' indexed block
+  timestamps; for `/count`, the cutoff the live count was counted through (`live.asOf.cutoffUtc`);
+- headers `nablaz-current: false` and `nablaz-as-of: <asOf>` repeat it for clients that read only headers, and
+  `cache-control: no-store` keeps any cache from holding it;
+- through MCP, the first text part reads `chain <chainId>, as of block <asOfBlock>, NOT CURRENT: indexed as of <asOf>`
+  and the second is the dated body.
+
+An answer without `"current": false` is a current one, byte for byte the answer the door gave before. A reader
+with nothing settled to date (a fresh deploy still backfilling, an index rebuilding after a restart, or a
+`/count` still warming) answers 503 `{"ready":false}` as before. `GET /ready` itself is unchanged: 503
+`{"ready":false}` whenever the index is not current. `GET /read/:chainId/tx/:txHash` does not date: it answers
+503 `{"ready":false}` until the index is current.
+
 Admission entries for gateways and sandboxes (Bifrost, Kong AI Gateway, LiteLLM, NemoClaw/OpenShell):
 [docs/reader/gateway-admission.md](docs/reader/gateway-admission.md).
 
@@ -301,7 +324,9 @@ unless `MCP_CLIENT_IP_HEADER` names a header that a proxy in front overwrites wi
 can spoof. `GET /read/:chainId/:address`, `GET /read/:chainId/tx/:txHash` (when `NABLAZ_TX=on`), `GET /feed` (when
 `NABLAZ_FEED=on`; off, each answers 503 `{"ready":false}`) and `GET /ready` are relayed to the reader under the same
 limit, so one port serves both doors: below 500 unchanged; `/ready` at 503 as `{"ready":false}`; any other 5xx as
-`{"error":"internal error"}`, the reader's own body going only to the front's log. `GET /live` answers 200 while the front is up and the reader process
+`{"error":"internal error"}`, the reader's own body going only to the front's log. While the index is not current
+but has a settled checkpoint, `/read/:chainId/:address`, `/feed`, `GET /count` and the tool answer dated
+("Dated reads", above). `GET /live` answers 200 while the front is up and the reader process
 answers, 503 otherwise, whatever the index progress. There are no CORS headers and no counts or metrics
 endpoint. Besides these, it serves the registration file at `/.well-known/agent-registration.json` and
 `/favicon.ico`; every other path returns 404.
