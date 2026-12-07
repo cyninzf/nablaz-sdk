@@ -26,6 +26,14 @@
 // the lag reads as the whole gap. The proviso keeps the gate honest on fast chains: Base and Arbitrum heads advance at
 // every refresh, so a grace on the advance alone would hold them current forever over a stopped index. The grace never
 // touches the stall detector, which still fires inside it.
+// Recent pre-advance head (S246, R-S245-8): an advance is recorded only when the head read before it is at most
+// HEAD_ADVANCE_GRACE_SECONDS old. Before S246 any earlier read counted, however old. The first /ready/head after an
+// idle longer than the index's lag then measured the "advance" from a head the index had long passed: the proviso held
+// on every chain and the gate answered 200 for up to 12 s over a 95-minute lag (nablaz-reader-next, 2026-12-06
+// 23:45:55Z). Polled every 60 s, the same rule made the effective tolerance the polling interval (a 20-59 s lag read
+// current), not 15 s. With a stale pre-advance head the new head is stored with no advance: no grace, the strict rule.
+// Background refresh (S246): the hosted reader refreshes every chain's head every HEAD_REFRESH_MS on its own
+// (headCache().start, src/api/index.ts), so the gate's answer does not depend on who calls /ready/head or how often.
 // Lag is measured in chain time, so a per-chain block time is never assumed (Base's is 0.2 s, not 2 s: S213 A1).
 // A bounded index (READER_END_BLOCK, the tests' fixed windows) is current once it has indexed its end block: its
 // target is that block, not the chain head, and no head is read for it. The hosted reader sets no end block.
@@ -111,7 +119,8 @@ type Entry = { block: HeadBlock; readAt: number; advance?: { fromNumber: bigint;
 
 /**
  * Per-chain cached heads. `read(chain)` is the RPC call; `now` the clock (tests). `head(chain)` returns the cached
- * head with its age and its last observed number advance (R-S232-6; none before a second read), refreshing it first when it is older than HEAD_REFRESH_MS; concurrent callers share one refresh.
+ * head with its age and its last observed number advance (R-S232-6; none before a second read, none from a pre-advance
+ * read older than HEAD_ADVANCE_GRACE_SECONDS, S246), refreshing it first when it is older than HEAD_REFRESH_MS; concurrent callers share one refresh.
  */
 export function headCache(read: (chain: string) => Promise<HeadBlock>, now: () => number = Date.now, opts: { refreshMs?: number; staleMs?: number; onError?: (chain: string, e: unknown) => void } = {}) {
   const refreshMs = opts.refreshMs ?? HEAD_REFRESH_MS;
@@ -127,7 +136,11 @@ export function headCache(read: (chain: string) => Promise<HeadBlock>, now: () =
       p = read(chain)
         .then((block) => {
           const prev = entries.get(chain);
-          const advance = prev && block.number > prev.block.number ? { fromNumber: prev.block.number, at: now() } : prev?.advance;
+          // S246: a rise counts as an advance only from a recent pre-advance head; from a stale one, no advance at all.
+          let advance = prev?.advance;
+          if (prev && block.number > prev.block.number) {
+            advance = now() - prev.readAt <= HEAD_ADVANCE_GRACE_SECONDS * 1000 ? { fromNumber: prev.block.number, at: now() } : undefined;
+          }
           entries.set(chain, { block, readAt: now(), ...(advance ? { advance } : {}) });
         })
         .catch((e) => opts.onError?.(chain, e))
@@ -147,6 +160,20 @@ export function headCache(read: (chain: string) => Promise<HeadBlock>, now: () =
       const age = now() - e.readAt;
       if (age > Math.max(staleMs, refreshMs)) return null;
       return { block: e.block, sinceReadMs: age, ...(e.advance ? { advance: { fromNumber: e.advance.fromNumber, sinceMs: now() - e.advance.at } } : {}) };
+    },
+    /**
+     * S246 background refresh: read every chain's head now and then every `refreshMs`, whoever calls head() and however
+     * often, so each advance is measured from a head at most one refresh old. One read in flight per chain (shared
+     * with head()); failures go to onError as before. The timer is unref'd. Returns the stop function.
+     */
+    start(chains: string[]): () => void {
+      const tick = () => {
+        for (const c of chains) void refresh(c);
+      };
+      tick();
+      const timer = setInterval(tick, refreshMs);
+      timer.unref?.();
+      return () => clearInterval(timer);
     },
   };
 }

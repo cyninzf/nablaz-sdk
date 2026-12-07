@@ -4,7 +4,7 @@
 // (refreshed no more often than every HEAD_REFRESH_MS, one call in flight per chain, a failed refresh falling back
 // to a head read within HEAD_STALE_MS).
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HEAD_ADVANCE_GRACE_SECONDS, HEAD_REFRESH_MS, HEAD_STALE_MS, HEAD_STALL_SECONDS, HEAD_TOLERANCE_SECONDS, boundedLag, endBlockOf, frontierLags, headCache, headGateCauseLine, omnichainFrontier, type ChainHead, type HeadBlock } from "../../src/api/head";
 
 const head = (number: number, timestamp: number, sinceReadMs = 0) => ({ block: { number: BigInt(number), timestamp: BigInt(timestamp) }, sinceReadMs });
@@ -144,6 +144,124 @@ describe("head-advance grace (R-S232-6)", () => {
     expect((await cache.head("linea"))!.advance).toEqual({ fromNumber: 10n, sinceMs: 4_000 });
     t += HEAD_REFRESH_MS; // refreshed, number unchanged: the last advance is kept, aging
     expect((await cache.head("linea"))!.advance).toEqual({ fromNumber: 10n, sinceMs: 4_000 + HEAD_REFRESH_MS });
+  });
+});
+
+describe("stale pre-advance head (S246, R-S245-8)", () => {
+  // Five chains whose head number and timestamp rise 1 per second of the fake clock; the index trails by `lag` s.
+  // The gate is the /ready/head composition: headCache -> frontierLags over every chain.
+  const CHAINS = ["optimism", "polygon", "base", "arbitrum", "linea"];
+  const rig = () => {
+    let t = 2_000_000_000_000;
+    const sec = () => Math.floor(t / 1000);
+    const cache = headCache(async () => ({ number: BigInt(sec()), timestamp: BigInt(sec()) }), () => t);
+    const gate = async (lag: number) => {
+      const idx = { number: sec() - lag, timestamp: sec() - lag };
+      return ready(frontierLags(await Promise.all(CHAINS.map(async (c) => ({ chain: c, indexed: idx, head: await cache.head(c) }))), t));
+    };
+    return { cache, gate, tick: (ms: number) => (t += ms) };
+  };
+
+  it("post-idle: the first read after an idle longer than the lag, lag > 15 s -> 503 (the 23:45:55Z 200)", async () => {
+    const r = rig();
+    expect(await r.gate(5_700)).toBe(false);
+    r.tick(6 * 3_600_000);
+    expect(await r.gate(5_700)).toBe(false); // before S246: 200, the advance measured from the 6 h old head
+    r.tick(5_000);
+    expect(await r.gate(5_700)).toBe(false);
+    r.tick(2 * 3_600_000);
+    expect(await r.gate(20)).toBe(false); // any lag past the tolerance, however short the idle was compared to it
+  });
+
+  it("60 s cadence: lags of 20, 45 and 59 s -> 503 (before S246 the tolerance was the polling interval)", async () => {
+    const r = rig();
+    await r.gate(0);
+    for (const lag of [20, 45, 59]) {
+      r.tick(60_000);
+      expect(await r.gate(lag)).toBe(false);
+    }
+    r.tick(60_000);
+    expect(await r.gate(10)).toBe(true); // within 15 s it is still current
+  });
+
+  it("the advance is not recorded from a pre-advance read older than the grace; it is from one at the grace", async () => {
+    let t = 5_000_000;
+    let n = 10n;
+    const cache = headCache(async () => ({ number: n, timestamp: n }), () => t);
+    await cache.head("linea");
+    n = 11n;
+    t += HEAD_ADVANCE_GRACE_SECONDS * 1000 + 1;
+    expect((await cache.head("linea"))!.advance).toBeUndefined();
+    n = 12n;
+    t += HEAD_ADVANCE_GRACE_SECONDS * 1000;
+    expect((await cache.head("linea"))!.advance).toEqual({ fromNumber: 11n, sinceMs: 0 });
+  });
+
+  it("Linea gap race at 2 s cadence still passes: head advances after a 16 s gap, index at the pre-advance head", async () => {
+    // Linea's head sits at 100 (timestamp T) for 16 s, then 101 (T + 16); the index is at 100 until Ponder polls.
+    // The other chains are current. The gate is read every 2 s, as the S232 race was measured.
+    let t = 3_000_000_000_000;
+    const T = Math.floor(t / 1000);
+    let linea = { number: 100n, timestamp: BigInt(T) };
+    const fast = () => ({ number: BigInt(Math.floor(t / 1000)), timestamp: BigInt(Math.floor(t / 1000)) });
+    const cache = headCache(async (c) => (c === "linea" ? linea : fast()), () => t);
+    const gate = async () =>
+      ready(
+        frontierLags(
+          await Promise.all(
+            CHAINS.map(async (c) => ({
+              chain: c,
+              indexed: c === "linea" ? { number: 100, timestamp: T } : { number: Math.floor(t / 1000), timestamp: Math.floor(t / 1000) },
+              head: await cache.head(c),
+            })),
+          ),
+          t,
+        ),
+      );
+    for (let s = 0; s <= 16; s += 2) {
+      expect(await gate()).toBe(true);
+      t += 2_000;
+    }
+    linea = { number: 101n, timestamp: BigInt(T + 16) }; // the new block; the cache sees it at its next refresh
+    for (let s = 0; s < 12; s += 2) {
+      expect(await gate()).toBe(true); // GRACE: the advance came from a read at most one refresh old
+      t += 2_000;
+    }
+  });
+});
+
+describe("headCache.start: background refresh (S246)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("reads every chain at start and every HEAD_REFRESH_MS after, with no caller", async () => {
+    vi.useFakeTimers();
+    const calls: string[] = [];
+    const cache = headCache(async (c) => (calls.push(c), { number: 1n, timestamp: 1n }));
+    const stop = cache.start(["base", "linea"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(calls).toEqual(["base", "linea"]);
+    await vi.advanceTimersByTimeAsync(HEAD_REFRESH_MS * 3);
+    expect(calls).toHaveLength(8);
+    stop();
+    await vi.advanceTimersByTimeAsync(HEAD_REFRESH_MS * 3);
+    expect(calls).toHaveLength(8);
+  });
+
+  it("with the refresher on, a 60 s caller still gets the strict rule: a 20-59 s lag -> 503, a 10 s lag -> 200", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(4_000_000_000_000);
+    const sec = () => Math.floor(Date.now() / 1000);
+    const cache = headCache(async () => ({ number: BigInt(sec()), timestamp: BigInt(sec()) }));
+    const stop = cache.start(["base", "linea"]);
+    const gate = async (lag: number) =>
+      ready(frontierLags(await Promise.all(["base", "linea"].map(async (c) => ({ chain: c, indexed: { number: sec() - lag, timestamp: sec() - lag }, head: await cache.head(c) }))), Date.now()));
+    for (const lag of [20, 45, 59]) {
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(await gate(lag)).toBe(false);
+    }
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await gate(10)).toBe(true);
+    stop();
   });
 });
 
