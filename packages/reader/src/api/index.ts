@@ -156,6 +156,9 @@ const heads = headCache(
   Date.now,
   { onError: (name, e) => console.error(`head read failed for ${name}: ${String((e as Error).message ?? e).split("\n")[0]}`) },
 );
+// S246: refresh every chain's head on a timer, so the gate's answer does not depend on who calls /ready/head or how
+// often (src/api/head.ts, "Background refresh"). A bounded index reads no head, so none is started for it.
+if (endBlockOf() === undefined) heads.start(enabledChains().map((ch) => ch.name));
 
 async function codeHash(client: PublicClient, address: Address, blockNumber: bigint): Promise<Hex | null> {
   const code = await client.getCode({ address, blockNumber });
