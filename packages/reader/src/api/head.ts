@@ -34,6 +34,23 @@
 // current), not 15 s. With a stale pre-advance head the new head is stored with no advance: no grace, the strict rule.
 // Background refresh (S246): the hosted reader refreshes every chain's head every HEAD_REFRESH_MS on its own
 // (headCache().start, src/api/index.ts), so the gate's answer does not depend on who calls /ready/head or how often.
+// Held position (S247, option 1): Linea's irregular gaps (up to 120 s at night, S247 Diagnosis v3) hold every chain at
+// Linea's last block. When the head cache reads Linea's next block the frontier jumps by the whole gap at once, and
+// every other chain reads the gap behind until Ponder catches up (8-14 s live, 12-28 s -next). The R-S232-6 grace
+// cannot cover them: their own heads advance at every refresh, so their index is always behind their pre-advance head.
+// holdGate() keeps the strict rule above and adds one way to be current, for a chain the strict rule calls behind by
+// frontier lag (never a stall, a missing checkpoint or an unread head). It needs all three of:
+//   (a) HELD POSITION: the chain's indexed block is within the tolerance of the HELD FRONTIER, the frontier at the last
+//       evaluation where every chain was current. A hold starts only if that evaluation is at most the grace old, so
+//       a caller that evaluates rarely gets the strict rule (the S246 lesson).
+//   (b) THE INDEX MOVES: within the grace of the hold's start, or, after it, the index's furthest indexed timestamp has
+//       gained at least the wall time elapsed since the hold began, less the grace: catching up at 1x or better. A
+//       stopped index fails here once the grace is spent.
+//   (c) NOT LEFT BEHIND: no other chain's indexed block is more than the tolerance past this chain's next block (the
+//       earliest head of this chain read above its indexed block, else its head). Omnichain ordering indexes a block
+//       before any later-timestamped block of any chain, so a chain the others have passed by more than that is stuck.
+// The tolerance and the grace are the values above, unchanged. A stopped index fails at most the grace plus one
+// evaluation interval later than under the strict rule alone (test/unit/head.test.ts, "held position").
 // Lag is measured in chain time, so a per-chain block time is never assumed (Base's is 0.2 s, not 2 s: S213 A1).
 // A bounded index (READER_END_BLOCK, the tests' fixed windows) is current once it has indexed its end block: its
 // target is that block, not the chain head, and no head is read for it. The hosted reader sets no end block.
@@ -56,7 +73,7 @@ export type IndexedBlock = { number: number; timestamp: number };
 export type CachedHead = { block: HeadBlock; sinceReadMs: number; advance?: { fromNumber: bigint; sinceMs: number } };
 
 export type ChainLag =
-  | { chain: string; current: true; lagSeconds: number }
+  | { chain: string; current: true; lagSeconds: number; heldFrontier?: number }
   | { chain: string; current: false; lagSeconds: number | null; reason: string };
 
 /** One chain's input to the frontier gate: its indexed block (Ponder /status) and its cached head. */
@@ -100,6 +117,59 @@ export function frontierLags(
     if (a && a.sinceMs <= graceSeconds * 1000 && indexed.number >= Number(a.fromNumber)) return { chain, current: true, lagSeconds: lag };
     return { chain, current: false, lagSeconds: lag, reason: `indexed block ${indexed.number} is ${lag} s behind the omnichain frontier (tolerance ${tolerance} s)` };
   });
+}
+
+/** Seen heads kept per chain for rule (c): enough for minutes of 10 s refreshes. */
+const SEEN_HEADS_KEPT = 64;
+
+/**
+ * The held-position gate (S247 option 1, header above): frontierLags plus rules (a)-(c) for a chain behind by frontier
+ * lag. Stateful: call evaluate() at every gate read and on the background tick, with the clock `nowMs`.
+ */
+export function holdGate(tolerance = HEAD_TOLERANCE_SECONDS, graceSeconds = HEAD_ADVANCE_GRACE_SECONDS, stallSeconds = HEAD_STALL_SECONDS) {
+  let good: { frontier: number; atMs: number } | undefined;
+  let hold: { atMs: number; held: number; checkpoint: number } | undefined;
+  const seen = new Map<string, HeadBlock[]>();
+  const furthest = (chains: ChainHead[]) => Math.max(...chains.flatMap((c) => (c.indexed ? [c.indexed.timestamp] : [])));
+
+  return {
+    evaluate(chains: ChainHead[], nowMs: number): ChainLag[] {
+      for (const c of chains) {
+        if (!c.head) continue;
+        const list = seen.get(c.chain) ?? [];
+        if (!list.length || list[list.length - 1]!.number !== c.head.block.number) list.push(c.head.block);
+        while (list.length > SEEN_HEADS_KEPT) list.shift();
+        seen.set(c.chain, list);
+      }
+      const strict = frontierLags(chains, nowMs, tolerance, stallSeconds, graceSeconds);
+      const frontier = omnichainFrontier(chains);
+      if (strict.every((l) => l.current) && frontier !== null) {
+        good = { frontier, atMs: nowMs };
+        hold = undefined;
+        return strict;
+      }
+      if (!hold) {
+        // (a) The hold's anchor must be recent; otherwise there is no held position, only the strict rule.
+        if (!good || nowMs - good.atMs > graceSeconds * 1000) return strict;
+        hold = { atMs: nowMs, held: good.frontier, checkpoint: furthest(chains) };
+      }
+      const h = hold;
+      const elapsed = (nowMs - h.atMs) / 1000;
+      const moving = elapsed <= graceSeconds || furthest(chains) - h.checkpoint >= elapsed - graceSeconds; // (b)
+      return strict.map((l, i): ChainLag => {
+        // Only a frontier-lag failure (numeric lag) is reconsidered: a stall, a missing checkpoint or head never is.
+        if (l.current || l.lagSeconds === null || !moving) return l;
+        const c = chains[i]!;
+        const idx = c.indexed!;
+        if (h.held - idx.timestamp > tolerance) return l; // (a)
+        const above = (seen.get(c.chain) ?? []).find((b) => Number(b.number) > idx.number);
+        const next = Number((above ?? c.head!.block).timestamp);
+        const others = chains.filter((o, j) => j !== i && o.indexed).map((o) => o.indexed!.timestamp);
+        if (others.length && Math.max(...others) > next + tolerance) return l; // (c)
+        return { chain: l.chain, current: true, lagSeconds: l.lagSeconds, heldFrontier: h.held };
+      });
+    },
+  };
 }
 
 /** A bounded index's chain: current once its indexed block has reached `endBlock`. */
