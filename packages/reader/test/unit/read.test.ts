@@ -166,6 +166,50 @@ describe("facts", () => {
     expect(f[0]!.reproduce).toContain(ACC);
     expect(f[0]!.cite).toEqual({ chainId: 42161, block: "1", tx: `0x${"aa".repeat(32)}`, logIndex: 0 });
   });
+  describe("(f) self-statement (S248)", () => {
+    const SELF_BYTES = (w: Address) => `self-statement — written by ${w} about itself`;
+    const UNKNOWN_KIND = `0x${"5a".repeat(32)}`;
+    const nabla = { shape: "a" as const, label: LABEL.withinMandate, canonicalImpl: true };
+    it("an EOA writing about itself is (f), with the ruled bytes and the writer named", () => {
+      const f = recordFacts([{ ...ev(1), subject: OTHER, writer: OTHER, kindName: "PAY" }], null);
+      expect(f[0]!.label).toBe(`self-statement — written by ${OTHER} about itself`);
+      expect(f[0]!.shape).toBe("f");
+      expect(f[0]!.label).not.toMatch(/third-party|attestation/);
+    });
+    it("EXTERNAL_ATTESTATION and an unknown bytes32 kind are (f) when self-written: the label is who wrote it, not the kind", () => {
+      const f = recordFacts(
+        [
+          { ...ev(1), subject: OTHER, writer: OTHER, kindName: "EXTERNAL_ATTESTATION" },
+          { ...ev(2), subject: OTHER, writer: OTHER, kind: UNKNOWN_KIND, kindName: null },
+        ],
+        null,
+      );
+      expect(f.map((x) => [x.label, x.shape])).toEqual([
+        [SELF_BYTES(OTHER), "f"],
+        [SELF_BYTES(OTHER), "f"],
+      ]);
+    });
+    it("subject and writer compare case-insensitively; the writer is named as the row holds it", () => {
+      const f = recordFacts([{ ...ev(1), subject: ACC.toLowerCase(), writer: ACC, kindName: "PAY" }], null);
+      expect(f[0]!.label).toBe(SELF_BYTES(ACC));
+    });
+    it("a NablaZ account writing about itself keeps its NablaZ label, (c) included", () => {
+      const c = { shape: "c" as const, label: LABEL.c, canonicalImpl: false, reason: "x" };
+      expect(recordFacts([{ ...ev(1), subject: ACC, writer: ACC, kindName: "EXTERNAL_ATTESTATION" }], nabla).map((x) => [x.label, x.shape])).toEqual([[LABEL.withinMandate, "a"]]);
+      expect(recordFacts([{ ...ev(1), subject: ACC, writer: ACC, kindName: "PAY" }], c).map((x) => [x.label, x.shape])).toEqual([[LABEL.c, "c"]]);
+    });
+    it("another writer's entry stays (e), NablaZ subject or not, whatever the kind", () => {
+      for (const n of [nabla, null])
+        for (const k of [{ kindName: "EXTERNAL_ATTESTATION" }, { kind: UNKNOWN_KIND, kindName: null }]) {
+          const f = recordFacts([{ ...ev(1), subject: ACC, writer: OTHER, ...k }], n);
+          expect([f[0]!.label, f[0]!.shape]).toEqual([`(e) third-party attestation, writer named: ${OTHER}`, "e"]);
+        }
+    });
+    it("LABEL.f is the ruled bytes (em dash U+2014)", () => {
+      expect(LABEL.f(OTHER)).toBe(`self-statement \u2014 written by ${OTHER} about itself`);
+      expect(LABEL.e).toBe("(e) third-party attestation, writer named");
+    });
+  });
   it("a vault payment cites both one-liners of the pair", () => {
     const f = vaultPaymentFacts([{ ...ev(3), vault: OTHER, token: USDC, settlements: 1, settlementOrdinalInTx: 0, settlementsInTx: 1, calls: null, callsStatus: "not determinable: x" }], null);
     expect(f[0]!.reproduce.split("\n")).toHaveLength(2);

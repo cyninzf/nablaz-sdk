@@ -9,7 +9,7 @@ import lineageJson from "./generated/account-lineage.json" with { type: "json" }
 
 const BASIS_ORDER: AmountBasis[] = ["total", "per period", "per period, per token", "streamed", "per call", "per execution"];
 
-export type Shape = "a" | "b" | "c" | "d" | "e";
+export type Shape = "a" | "b" | "c" | "d" | "e" | "f";
 
 export const LABEL = {
   a: "(a) allowance",
@@ -20,6 +20,8 @@ export const LABEL = {
   c: "(c) not determinable",
   d: "(d) no limit on amount or call",
   e: "(e) third-party attestation, writer named",
+  /** (f), bytes ruled by the CTO (S248): an entry the subject wrote about itself, where the subject is no NablaZ account. */
+  f: (writer: Address) => `self-statement — written by ${writer} about itself`,
   withinMandate: "(a) within mandate by construction",
 } as const;
 
@@ -148,6 +150,13 @@ export function shapeOfSpm(p: SpendPermission) {
 
 export function attestationLabel(writer: Address): string {
   return `${LABEL.e}: ${writer}`;
+}
+
+// ── (f) self-statement ─────────────────────────────────────────────
+
+/** Says who wrote the entry (the subject itself), not what the entry claims. */
+export function selfStatementLabel(writer: Address): string {
+  return LABEL.f(writer);
 }
 
 // ── NablaZ account ─────────────────────────────────────────────────
