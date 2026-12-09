@@ -128,7 +128,7 @@ Every label has one of six shapes (`packages/reader/src/labels.ts`, `LABEL`; R-S
 - **(e) third-party attestation, writer named.** Another party wrote the fact, and the label ends with that
   writer's address: a record entry the subject did not write, or an Agent Credit Lines event.
 - **(f) self-statement.** The subject wrote the record entry about itself, and the subject is not a NablaZ
-  account: `self-statement — written by <writer> about itself`, with the writer's address. The label says
+  account: `(f) self-statement — written by <writer> about itself`, with the writer's address. The label says
   who wrote the entry, whatever its kind; it does not say the entry's claim holds.
 
 A delegation with a `LogicalOrWrapperEnforcer` takes the weakest group the redeemer can pick: (d) if any

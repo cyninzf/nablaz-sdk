@@ -167,12 +167,12 @@ describe("facts", () => {
     expect(f[0]!.cite).toEqual({ chainId: 42161, block: "1", tx: `0x${"aa".repeat(32)}`, logIndex: 0 });
   });
   describe("(f) self-statement (S248)", () => {
-    const SELF_BYTES = (w: Address) => `self-statement — written by ${w} about itself`;
+    const SELF_BYTES = (w: Address) => `(f) self-statement — written by ${w} about itself`;
     const UNKNOWN_KIND = `0x${"5a".repeat(32)}`;
     const nabla = { shape: "a" as const, label: LABEL.withinMandate, canonicalImpl: true };
     it("an EOA writing about itself is (f), with the ruled bytes and the writer named", () => {
       const f = recordFacts([{ ...ev(1), subject: OTHER, writer: OTHER, kindName: "PAY" }], null);
-      expect(f[0]!.label).toBe(`self-statement — written by ${OTHER} about itself`);
+      expect(f[0]!.label).toBe(`(f) self-statement — written by ${OTHER} about itself`);
       expect(f[0]!.shape).toBe("f");
       expect(f[0]!.label).not.toMatch(/third-party|attestation/);
     });
@@ -206,7 +206,7 @@ describe("facts", () => {
         }
     });
     it("LABEL.f is the ruled bytes (em dash U+2014)", () => {
-      expect(LABEL.f(OTHER)).toBe(`self-statement \u2014 written by ${OTHER} about itself`);
+      expect(LABEL.f(OTHER)).toBe(`(f) self-statement \u2014 written by ${OTHER} about itself`);
       expect(LABEL.e).toBe("(e) third-party attestation, writer named");
     });
   });

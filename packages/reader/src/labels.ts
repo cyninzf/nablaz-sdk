@@ -21,7 +21,7 @@ export const LABEL = {
   d: "(d) no limit on amount or call",
   e: "(e) third-party attestation, writer named",
   /** (f), bytes ruled by the CTO (S248): an entry the subject wrote about itself, where the subject is no NablaZ account. */
-  f: (writer: Address) => `self-statement — written by ${writer} about itself`,
+  f: (writer: Address) => `(f) self-statement — written by ${writer} about itself`,
   withinMandate: "(a) within mandate by construction",
 } as const;
 
