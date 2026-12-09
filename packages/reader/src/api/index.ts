@@ -32,7 +32,7 @@ import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } fro
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
 import { PROBE_MS, dbWatchdog, heartbeatSql } from "./db-watchdog";
-import { HEAD_REFRESH_MS, boundedLag, endBlockOf, headCache, headGateCauseLine, holdGate, type HeadGateCause, type IndexedBlock } from "./head";
+import { HEAD_REFRESH_MS, boundedLag, endBlockOf, frontierLags, headCache, headGateCauseLine, holdGate, nextBlockCache, type ChainHead, type HeadGateCause, type IndexedBlock } from "./head";
 import { actorIdentityAt, type BindingRow } from "./actor-identity";
 import {
   FEED_RECORD_KINDS,
@@ -165,10 +165,27 @@ if (endBlockOf() === undefined) heads.start(enabledChains().map((ch) => ch.name)
 // one tick old whoever calls /ready/head and how often. The tick reads Ponder at the origin the first /ready/head
 // request was served on (Ponder's own server, loopback); before that request there is no tick and no hold, only the
 // strict rule.
+// S248 QN: a chain the strict rule calls behind by frontier lag gets its true next block (indexed + 1) read once per
+// block (nextBlockCache, NEXT_BLOCK_TIMEOUT_MS); a failed read leaves `next` null and the strict answer stands.
 const gate = holdGate();
+const nextBlocks = nextBlockCache(
+  async (name, number) => {
+    const b = await (publicClients as Record<string, PublicClient>)[name]!.getBlock({ blockNumber: number });
+    return { number: b.number, timestamp: b.timestamp };
+  },
+  { onError: (name, e) => console.error(`next block read failed for ${name}: ${String((e as Error).message ?? e).split("\n")[0]}`) },
+);
 let ponderOrigin: string | undefined;
 async function gateLags(status: Record<string, IndexedBlock>) {
-  return gate.evaluate(await Promise.all(enabledChains().map(async (ch) => ({ chain: ch.name, indexed: status[ch.name], head: await heads.head(ch.name) }))), Date.now());
+  const chains: ChainHead[] = await Promise.all(enabledChains().map(async (ch) => ({ chain: ch.name, indexed: status[ch.name], head: await heads.head(ch.name) })));
+  const strict = frontierLags(chains, Date.now());
+  await Promise.all(
+    chains.map(async (c, i) => {
+      const l = strict[i]!;
+      if (!l.current && l.lagSeconds !== null && c.indexed) c.next = await nextBlocks.get(c.chain, BigInt(c.indexed.number + 1));
+    }),
+  );
+  return gate.evaluate(chains, Date.now());
 }
 if (endBlockOf() === undefined) {
   const t = setInterval(() => {

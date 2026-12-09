@@ -46,11 +46,25 @@
 //   (b) THE INDEX MOVES: within the grace of the hold's start, or, after it, the index's furthest indexed timestamp has
 //       gained at least the wall time elapsed since the hold began, less the grace: catching up at 1x or better. A
 //       stopped index fails here once the grace is spent.
-//   (c) NOT LEFT BEHIND: no other chain's indexed block is more than the tolerance past this chain's next block (the
-//       earliest head of this chain read above its indexed block, else its head). Omnichain ordering indexes a block
-//       before any later-timestamped block of any chain, so a chain the others have passed by more than that is stuck.
-// The tolerance and the grace are the values above, unchanged. A stopped index fails at most the grace plus one
-// evaluation interval later than under the strict rule alone (test/unit/head.test.ts, "held position").
+//   (c) NOT LEFT BEHIND: no other chain's indexed block is more than the tolerance past this chain's NEXT BLOCK, and,
+//       once the grace since the hold began is spent, if this chain's own index has not moved since then, no other
+//       chain's indexed block is strictly past its next block. Omnichain ordering indexes a block before any
+//       later-timestamped block of any chain, so a chain the others have passed is stuck; a chain the others have only
+//       reached (at or before its next block's timestamp) may be waiting for them, as Linea does after every gap, and
+//       stays held (S248 option QN).
+//   NEXT BLOCK: the chain's true block indexed+1, read with eth_getBlockByNumber and cached per block (nextBlockCache).
+//       Not the earliest head the 10 s cache happened to see: two blocks inside one refresh hide the first (S248: Linea
+//       32837853 at 04:03:13 and 32837854 at 04:03:17 on 2026-12-08, the others at exactly 04:03:17). If that read
+//       fails or times out the chain is not rescued: the strict rule's answer stands (toward 503, never toward a hidden
+//       stall).
+// The tolerance and the grace are the values above, unchanged. BOUND (S248, measured): from the strict rule's SUSTAINED
+// 503 (the last 200->503 edge before it stays 503), a stopped index reads 503 under holdGate at most +25 s later in
+// the replay of every captured window (docs/measurements/s247-head-gate-replay.mjs, exact block timestamps; worst +25 s
+// at 5 s sampling, about the grace plus one refresh tick plus one sample). The strict rule's FIRST 503 is not the
+// reference: its own R-S232-6 grace can read 200 between its first 503 and its sustained one, and each such 200 ends
+// the hold. Open row, not fixed here (live today, old and new rule alike): right after a head advance, the R-S232-6
+// grace calls a FROZEN chain current while its index sits exactly on the pre-advance head (2026-12-08 01:28:00, one
+// sample); at that instant nothing the gate reads tells it from a batch that has not yet logged the block.
 // Lag is measured in chain time, so a per-chain block time is never assumed (Base's is 0.2 s, not 2 s: S213 A1).
 // A bounded index (READER_END_BLOCK, the tests' fixed windows) is current once it has indexed its end block: its
 // target is that block, not the chain head, and no head is read for it. The hosted reader sets no end block.
@@ -76,8 +90,11 @@ export type ChainLag =
   | { chain: string; current: true; lagSeconds: number; heldFrontier?: number }
   | { chain: string; current: false; lagSeconds: number | null; reason: string };
 
-/** One chain's input to the frontier gate: its indexed block (Ponder /status) and its cached head. */
-export type ChainHead = { chain: string; indexed: IndexedBlock | undefined; head: CachedHead | null };
+/**
+ * One chain's input to the frontier gate: its indexed block (Ponder /status), its cached head and, for holdGate, its
+ * true next block (indexed + 1): undefined when not read, null when the read failed. Only holdGate reads `next`.
+ */
+export type ChainHead = { chain: string; indexed: IndexedBlock | undefined; head: CachedHead | null; next?: HeadBlock | null };
 
 /** A cached head's timestamp carried forward by its age, in seconds. */
 const carried = (h: CachedHead) => Number(h.block.timestamp) + Math.max(0, h.sinceReadMs) / 1000;
@@ -119,28 +136,17 @@ export function frontierLags(
   });
 }
 
-/** Seen heads kept per chain for rule (c): enough for minutes of 10 s refreshes. */
-const SEEN_HEADS_KEPT = 64;
-
 /**
  * The held-position gate (S247 option 1, header above): frontierLags plus rules (a)-(c) for a chain behind by frontier
  * lag. Stateful: call evaluate() at every gate read and on the background tick, with the clock `nowMs`.
  */
 export function holdGate(tolerance = HEAD_TOLERANCE_SECONDS, graceSeconds = HEAD_ADVANCE_GRACE_SECONDS, stallSeconds = HEAD_STALL_SECONDS) {
   let good: { frontier: number; atMs: number } | undefined;
-  let hold: { atMs: number; held: number; checkpoint: number } | undefined;
-  const seen = new Map<string, HeadBlock[]>();
+  let hold: { atMs: number; held: number; checkpoint: number; at: Map<string, number> } | undefined;
   const furthest = (chains: ChainHead[]) => Math.max(...chains.flatMap((c) => (c.indexed ? [c.indexed.timestamp] : [])));
 
   return {
     evaluate(chains: ChainHead[], nowMs: number): ChainLag[] {
-      for (const c of chains) {
-        if (!c.head) continue;
-        const list = seen.get(c.chain) ?? [];
-        if (!list.length || list[list.length - 1]!.number !== c.head.block.number) list.push(c.head.block);
-        while (list.length > SEEN_HEADS_KEPT) list.shift();
-        seen.set(c.chain, list);
-      }
       const strict = frontierLags(chains, nowMs, tolerance, stallSeconds, graceSeconds);
       const frontier = omnichainFrontier(chains);
       if (strict.every((l) => l.current) && frontier !== null) {
@@ -151,7 +157,7 @@ export function holdGate(tolerance = HEAD_TOLERANCE_SECONDS, graceSeconds = HEAD
       if (!hold) {
         // (a) The hold's anchor must be recent; otherwise there is no held position, only the strict rule.
         if (!good || nowMs - good.atMs > graceSeconds * 1000) return strict;
-        hold = { atMs: nowMs, held: good.frontier, checkpoint: furthest(chains) };
+        hold = { atMs: nowMs, held: good.frontier, checkpoint: furthest(chains), at: new Map(chains.flatMap((c) => (c.indexed ? [[c.chain, c.indexed.number] as const] : []))) };
       }
       const h = hold;
       const elapsed = (nowMs - h.atMs) / 1000;
@@ -162,10 +168,13 @@ export function holdGate(tolerance = HEAD_TOLERANCE_SECONDS, graceSeconds = HEAD
         const c = chains[i]!;
         const idx = c.indexed!;
         if (h.held - idx.timestamp > tolerance) return l; // (a)
-        const above = (seen.get(c.chain) ?? []).find((b) => Number(b.number) > idx.number);
-        const next = Number((above ?? c.head!.block).timestamp);
+        if (!c.next || Number(c.next.number) !== idx.number + 1) return l; // next block unread or failed: strict stands
+        const next = Number(c.next.timestamp);
         const others = chains.filter((o, j) => j !== i && o.indexed).map((o) => o.indexed!.timestamp);
-        if (others.length && Math.max(...others) > next + tolerance) return l; // (c)
+        const passed = others.length ? Math.max(...others) : -Infinity;
+        if (passed > next + tolerance) return l; // (c)
+        const ownMoved = idx.number > (h.at.get(c.chain) ?? Infinity);
+        if (elapsed > graceSeconds && !ownMoved && passed > next) return l; // (c), per chain (S248 QN)
         return { chain: l.chain, current: true, lagSeconds: l.lagSeconds, heldFrontier: h.held };
       });
     },
@@ -244,6 +253,54 @@ export function headCache(read: (chain: string) => Promise<HeadBlock>, now: () =
       const timer = setInterval(tick, refreshMs);
       timer.unref?.();
       return () => clearInterval(timer);
+    },
+  };
+}
+
+/** How long one next-block read may take before holdGate treats it as failed (strict answer, S248 QN). */
+export const NEXT_BLOCK_TIMEOUT_MS = 2_000;
+/** Next blocks kept per chain: a hold needs one per held chain, and an indexed block number repeats across reads. */
+const NEXT_BLOCKS_KEPT = 16;
+
+/**
+ * holdGate's NEXT BLOCK (S248 QN): the block `number` of `chain`, read once and kept (a block's timestamp never
+ * changes), one read in flight per block. `get` resolves null when the read fails or exceeds `timeoutMs`; a failure is
+ * not kept, so the next evaluation reads again.
+ */
+export function nextBlockCache(read: (chain: string, number: bigint) => Promise<HeadBlock>, opts: { timeoutMs?: number; onError?: (chain: string, e: unknown) => void } = {}) {
+  const timeoutMs = opts.timeoutMs ?? NEXT_BLOCK_TIMEOUT_MS;
+  const kept = new Map<string, Map<bigint, HeadBlock>>();
+  const inflight = new Map<string, Promise<HeadBlock | null>>();
+  return {
+    get(chain: string, number: bigint): Promise<HeadBlock | null> {
+      const hit = kept.get(chain)?.get(number);
+      if (hit) return Promise.resolve(hit);
+      const key = `${chain}:${number}`;
+      let p = inflight.get(key);
+      if (!p) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`next block read over ${timeoutMs} ms`)), timeoutMs);
+        });
+        p = Promise.race([read(chain, number), timeout])
+          .then((b) => {
+            const m = kept.get(chain) ?? new Map<bigint, HeadBlock>();
+            m.set(number, b);
+            while (m.size > NEXT_BLOCKS_KEPT) m.delete(m.keys().next().value as bigint);
+            kept.set(chain, m);
+            return b;
+          })
+          .catch((e) => {
+            opts.onError?.(chain, e);
+            return null;
+          })
+          .finally(() => {
+            clearTimeout(timer);
+            inflight.delete(key);
+          });
+        inflight.set(key, p);
+      }
+      return p;
     },
   };
 }

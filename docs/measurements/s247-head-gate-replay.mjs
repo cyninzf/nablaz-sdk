@@ -1,10 +1,17 @@
 // S247 replay: recorded Linea block times + Ponder "Indexed block" log lines through the head gate, old rule
-// (frontierLags, as on main 7ef607c) and new rule (holdGate), with the real headCache on a simulated clock.
-// Read-only; run with node --experimental-strip-types (it imports packages/reader/src/api/head.ts).
+// (frontierLags, as on main 7ef607c) and new rule (holdGate as committed, S248 QN), with the real headCache on a
+// simulated clock. Read-only; run with node --experimental-strip-types (it imports packages/reader/src/api/head.ts).
 //
 //   node --experimental-strip-types docs/measurements/s247-head-gate-replay.mjs <ponder-log> <from-iso> <to-iso> \
-//        --linea <linea-blocks.jsonl> --anchors <anchors.jsonl> [--probe <probe.jsonl> --app live|next] [--observed <iso status lines>]
-//        [--visibility 1.5] [--inject 600]
+//        --linea <linea-blocks.jsonl> --anchors <anchors.jsonl> [--exact <blocks.jsonl>[,<more>]] [--collect <out>] \
+//        [--probe <probe.jsonl> --app live|next] [--observed <iso status lines>] [--visibility 1.5] [--inject 600]
+//
+// Block timestamps (S248): with --exact (JSONL {c, n, ts}, one line per block, read from the chain), every timestamp
+// the replay uses is exact; anchors only place a chain's head NUMBER at a wall time. A timestamp missing from --exact
+// falls back to interpolation between anchors and is COUNTED in the output ("interpolated"): S248 found a 1 s
+// interpolation error that decided a result. --collect <out> writes every (chain, block) the run needed, as JSONL, to
+// fetch exactly and pass back with --exact. holdGate's NEXT BLOCK (each chain's true block indexed + 1) comes from the
+// same timestamps.
 //
 // Model: the head cache is refreshed every HEAD_REFRESH_MS (S246 background refresh); a read at wall time r sees, for
 // Linea, the newest recorded block with timestamp <= r - visibility, and for the other chains the block at r - 1 s
@@ -23,6 +30,11 @@ const lines = (f) => readFileSync(f, "utf8").split("\n").filter(Boolean);
 
 const L = lines(opt("--linea")).map((l) => JSON.parse(l)).sort((a, b) => a.n - b.n);
 const lineaByN = new Map(L.map((b) => [b.n, b.ts]));
+const EXACT = new Map(); // "chain:n" -> ts
+for (const f of (opt("--exact") ?? "").split(",").filter(Boolean)) for (const x of lines(f).map((l) => JSON.parse(l))) EXACT.set(`${x.c}:${x.n}`, x.ts);
+const COLLECT = opt("--collect");
+const NEED = new Set();
+let interpolated = 0;
 const lineaAtOrBefore = (ts) => { let lo = 0, hi = L.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (L[m].ts <= ts) { r = m; lo = m + 1; } else hi = m - 1; } return r < 0 ? null : L[r]; };
 
 const A = {};
@@ -32,7 +44,16 @@ const interp = (c, key, val, outKey) => {
   const a = A[c]; let i = a.findIndex((x) => x[key] > val); if (i <= 0) i = i === 0 ? 1 : a.length - 1;
   const p = a[i - 1], q = a[i]; return p[outKey] + ((val - p[key]) * (q[outKey] - p[outKey])) / (q[key] - p[key]);
 };
-const tsOf = (c, n) => (c === "linea" ? lineaByN.get(n) : Math.floor(interp(c, "n", n, "ts")));
+const tsOf = (c, n) => {
+  if (c === "linea") return lineaByN.get(n);
+  const e = EXACT.get(`${c}:${n}`);
+  if (e !== undefined) return e;
+  if (COLLECT) NEED.add(`${c}:${n}`);
+  else interpolated++;
+  return Math.floor(interp(c, "n", n, "ts"));
+};
+/** holdGate's NEXT BLOCK: the chain's true block n + 1, or undefined (not read) when its timestamp is unknown. */
+const nextOf = (c, n) => { const ts = tsOf(c, n + 1); return ts === undefined ? undefined : { number: BigInt(n + 1), timestamp: BigInt(ts) }; };
 const numAt = (c, ts) => Math.floor(interp(c, "ts", ts, "n"));
 
 // Ponder log: per chain, sorted [tMs, number].
@@ -80,7 +101,7 @@ async function replay(fromMs, toMs, evalTimes, freeze = {}) {
   };
   const cache = headCache(read, () => now);
   const gate = holdGate();
-  const chainsAt = async (t) => { const st = statusAt(t, freeze); if (!st) return null; return Promise.all(CHAINS.map(async (c) => ({ chain: c, indexed: st[c], head: await cache.head(c) }))); };
+  const chainsAt = async (t) => { const st = statusAt(t, freeze); if (!st) return null; return Promise.all(CHAINS.map(async (c) => ({ chain: c, indexed: st[c], head: await cache.head(c), next: nextOf(c, st[c].number) }))); };
   // events: refresh ticks (every HEAD_REFRESH_MS from warm-up), gate ticks, evaluations
   const ev = [];
   for (let t = now; t <= toMs; t += HEAD_REFRESH_MS) ev.push([t, "tick"]);
@@ -137,12 +158,25 @@ if (inj) {
       if (process.env.REPLAY_DEBUG) for (const x of after) console.log(`    ${name} stop ${iso(f)} @${iso(x.t)} old ${x.old ? 200 : 503} new ${x.neu ? 200 : 503} | old: ${x.whyOld} | new: ${x.whyNew}${uncertain(x.t) ? ` [capture skips ${uncertain(x.t)}]` : ""}`);
       const first = after.findIndex((z) => !z.neu);
       const reopenAt = first >= 0 ? after.slice(first).find((z) => z.neu) : undefined;
-      rows.push({ f, old: d("old"), neu: d("neu"), reopen: !!reopenAt, reopenAt: reopenAt?.t });
+      // The old rule's SUSTAINED 503: the first read from which it stays 503 to the end of the span (S248 bound).
+      let k = after.length; while (k > 0 && !after[k - 1].old) k--;
+      const oldSustained = k < after.length ? (after[k].t - f) / 1000 : null;
+      const oldFirst = after.findIndex((z) => !z.old);
+      const oldReopen = oldFirst >= 0 && after.slice(oldFirst).some((z) => z.old);
+      rows.push({ f, old: d("old"), neu: d("neu"), reopen: !!reopenAt, reopenAt: reopenAt?.t, oldSustained, oldReopen });
     }
     const miss = (k) => rows.filter((x) => x[k] === null).length;
     const mx = (k) => Math.max(...rows.filter((x) => x[k] !== null).map((x) => x[k]));
     const med = (k) => { const a = rows.filter((x) => x[k] !== null).map((x) => x[k]).sort((p, q) => p - q); return a[a.length >> 1]; };
     for (const x of rows.filter((y) => y.reopen)) console.log(`    reopen: stop at ${iso(x.f)}, new rule 200 again at ${iso(x.reopenAt)} (first 503 +${x.neu} s)`);
-    console.log(`  INJECT freeze ${name}: ${rows.length} stops | first 503 after the stop: old median ${med("old")} s max ${mx("old")} s missed ${miss("old")} | new median ${med("neu")} s max ${mx("neu")} s missed ${miss("neu")} | new reads 200 again after its first 503: ${rows.filter((x) => x.reopen).length}`);
+    console.log(`  INJECT freeze ${name}: ${rows.length} stops | first 503 after the stop: old median ${med("old")} s max ${mx("old")} s missed ${miss("old")} | new median ${med("neu")} s max ${mx("neu")} s missed ${miss("neu")} | new reads 200 again after its first 503: ${rows.filter((x) => x.reopen).length} (old: ${rows.filter((x) => x.oldReopen).length})`);
+    const b = rows.filter((x) => x.neu !== null && x.oldSustained !== null).map((x) => ({ d: x.neu - x.oldSustained, x })).sort((p, q) => q.d - p.d)[0];
+    if (b) console.log(`    bound: worst new first 503 minus old SUSTAINED 503 = ${b.d >= 0 ? "+" : ""}${b.d} s (stop ${iso(b.x.f)}: old sustained +${b.x.oldSustained} s, new first +${b.x.neu} s)`);
   }
 }
+
+if (COLLECT) {
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(COLLECT, [...NEED].map((k) => { const [c, n] = k.split(":"); return JSON.stringify({ c, n: Number(n) }); }).join("\n") + "\n");
+  console.log(`  collected ${NEED.size} (chain, block) pairs to fetch exactly -> ${COLLECT}`);
+} else console.log(`  timestamps interpolated (not exact): ${interpolated}`);
