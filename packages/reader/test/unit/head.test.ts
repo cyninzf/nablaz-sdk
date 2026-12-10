@@ -5,7 +5,7 @@
 // to a head read within HEAD_STALE_MS).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HEAD_ADVANCE_GRACE_SECONDS, HEAD_REFRESH_MS, HEAD_STALE_MS, HEAD_STALL_SECONDS, HEAD_TOLERANCE_SECONDS, boundedLag, endBlockOf, frontierLags, headCache, headGateCauseLine, omnichainFrontier, type ChainHead, type HeadBlock } from "../../src/api/head";
+import { HEAD_ADVANCE_GRACE_SECONDS, HEAD_REFRESH_MS, HEAD_STALE_MS, HEAD_STALL_SECONDS, HEAD_TOLERANCE_SECONDS, NEXT_BLOCK_TIMEOUT_MS, boundedLag, endBlockOf, frontierLags, headCache, headGateCauseLine, holdGate, nextBlockCache, omnichainFrontier, type ChainHead, type HeadBlock } from "../../src/api/head";
 
 const head = (number: number, timestamp: number, sinceReadMs = 0) => ({ block: { number: BigInt(number), timestamp: BigInt(timestamp) }, sinceReadMs });
 
@@ -334,5 +334,265 @@ describe("the /ready/head 503 cause line (S243 ruling 4, report-only)", () => {
     expect(headGateCauseLine("ponder-not-ready", "ponder /ready 503")).toBe("ready/head 503 cause=ponder-not-ready ponder /ready 503");
     expect(headGateCauseLine("indexed-head-unreadable", "ponder /status unreadable or missing a chain")).toBe("ready/head 503 cause=indexed-head-unreadable ponder /status unreadable or missing a chain");
     expect(headGateCauseLine("frontier-lag", "linea: 17 s behind the frontier via https://x.example/key")).toBe("ready/head 503 cause=frontier-lag linea: 17 s behind the frontier via [url]");
+  });
+});
+
+describe("held position (S247 option 1, holdGate)", () => {
+  // A five-chain world in chain time. Base/Optimism/Polygon: a block every 2 s; Arbitrum every 0.25 s (numbers *4);
+  // Linea: blocks at the listed timestamps (a 60 s gap from S+10 to S+70, like the night gaps of S247 Diagnosis v3).
+  const S = T0 + 50_000;
+  const LINEA = [S - 4, S, S + 4, S + 6, S + 10, S + 70, S + 72, S + 76, S + 80, S + 84, S + 88, S + 92, S + 96, S + 100, S + 104, S + 108, S + 112, S + 116, S + 120, S + 124, S + 128, S + 132, S + 136, S + 140];
+  const lineaAt = (ts: number) => LINEA.reduce((n, t, i) => (t <= ts ? i : n), 0); // latest Linea index with time <= ts
+  const dense = (base: number, perSec: number) => ({ num: (ts: number) => base + Math.floor((ts - S) * perSec), ts: (n: number) => S + (n - base) / perSec });
+  const CH = { base: dense(70_000_000, 0.5), optimism: dense(160_000_000, 0.5), polygon: dense(98_000_000, 0.5), arbitrum: dense(531_000_000, 4) };
+  /** The world at wall time `w` (s) with the index processed through chain time `p` (omnichain: every chain <= p). */
+  const world = (w: number, p: number, freeze: Partial<Record<string, number>> = {}): ChainHead[] => {
+    const lh = lineaAt(w - 1); // the head cache sees a block 1 s after its timestamp
+    const li = lineaAt(Math.min(p, freeze.linea ?? Infinity));
+    // `next`: each chain's true block indexed + 1 (S248 QN), as the hosted reader reads it for a held chain.
+    const lineaNext = li + 1 < LINEA.length ? { number: BigInt(32_800_000 + li + 1), timestamp: BigInt(LINEA[li + 1]!) } : null;
+    const out: ChainHead[] = [{ chain: "linea", indexed: { number: 32_800_000 + li, timestamp: LINEA[li]! }, head: head(32_800_000 + lh, LINEA[lh]!, 0), next: lineaNext }];
+    for (const [name, c] of Object.entries(CH)) {
+      const ip = Math.min(p, freeze[name] ?? Infinity);
+      const n = c.num(ip);
+      out.push({ chain: name, indexed: { number: n, timestamp: Math.floor(c.ts(n)) }, head: head(c.num(w - 1), Math.floor(c.ts(c.num(w - 1))), 0), next: { number: BigInt(n + 1), timestamp: BigInt(Math.floor(c.ts(n + 1))) } });
+    }
+    return out;
+  };
+  /** Omnichain-held index: processes up to min(the newest Linea block Ponder has seen, wall time), at `rate` x realtime
+   * of catch-up, after Ponder sees a Linea block `seeDelay` s after its timestamp. */
+  const run = (opts: { from: number; to: number; step?: number; rate?: number; seeDelay?: number; freeze?: (w: number) => Partial<Record<string, number>> }) => {
+    const g = holdGate();
+    const step = opts.step ?? 1, rate = opts.rate ?? 4, seeDelay = opts.seeDelay ?? 3;
+    let p = opts.from - 1;
+    const out: { w: number; ready: boolean; strictReady: boolean; lags: ReturnType<typeof frontierLags> }[] = [];
+    for (let w = opts.from; w <= opts.to; w += step) {
+      const allowed = Math.min(LINEA[lineaAt(w - seeDelay)]!, w - 1);
+      p = Math.min(allowed, p + rate * step);
+      const chains = world(w, p, opts.freeze?.(w) ?? {});
+      const lags = g.evaluate(chains, w * 1000);
+      out.push({ w, ready: ready(lags), strictReady: ready(frontierLags(chains, w * 1000)), lags });
+    }
+    return out;
+  };
+
+  it("leaves the tolerance and the grace values unchanged", () => {
+    expect(HEAD_TOLERANCE_SECONDS).toBe(15);
+    expect(HEAD_ADVANCE_GRACE_SECONDS).toBe(12);
+  });
+
+  it("STRICT RULE FIRST: the same 60 s gap reads 503 under frontierLags alone (the S247 measured cause)", () => {
+    const g = run({ from: S, to: S + 140 });
+    const strictBad = g.filter((x) => !x.strictReady).map((x) => x.w - S);
+    expect(strictBad.length).toBeGreaterThan(0);
+    expect(Math.min(...strictBad)).toBeGreaterThanOrEqual(70); // only after the gap ends
+  });
+
+  it("GAP PIN: a 60 s Linea gap with a 4x catch-up is READY throughout (no 503 at 1 s sampling)", () => {
+    const g = run({ from: S, to: S + 140 });
+    expect(g.filter((x) => !x.ready).map((x) => x.w - S)).toEqual([]);
+  });
+
+  it("GAP PIN, slow catch-up (-next shape, 2x): still READY throughout", () => {
+    const g = run({ from: S, to: S + 140, rate: 2 });
+    expect(g.filter((x) => !x.ready).map((x) => x.w - S)).toEqual([]);
+  });
+
+  it("FREEZE ALL: an index that stops is a 503 within tolerance + grace + one step of the strict rule's first 503", () => {
+    const stopAt = S + 20; // index stops at chain time S+20 (wall S+21): Linea regular afterwards in this world
+    const g = run({ from: S, to: S + 140, freeze: () => ({ linea: stopAt, base: stopAt, optimism: stopAt, polygon: stopAt, arbitrum: stopAt }) });
+    const first503 = g.find((x) => !x.ready)!.w;
+    expect(first503).toBeLessThanOrEqual(stopAt + 1 + HEAD_TOLERANCE_SECONDS + HEAD_ADVANCE_GRACE_SECONDS + 1 + 60); // the gap holds the frontier until S+70
+    // and once it is a 503 it stays a 503
+    expect(g.filter((x) => x.w >= first503).every((x) => !x.ready)).toBe(true);
+  });
+
+  it("FREEZE ALL, no gap in sight: fails at most the grace after the strict rule does", () => {
+    // Linea regular in [S+70, S+140]: freeze at chain time S+80.
+    const g = run({ from: S + 60, to: S + 140, freeze: (w) => (w > S + 81 ? { linea: S + 80, base: S + 80, optimism: S + 80, polygon: S + 80, arbitrum: S + 80 } : {}) });
+    // The strict rule's first 503 from which it never reads current again (the earlier ones are the gap's catch-up).
+    const lastStrictReady = g.filter((x) => x.strictReady).at(-1)!.w;
+    const strictFirst = lastStrictReady + 1;
+    const first503 = g.find((x) => !x.ready && x.w > S + 81)!.w;
+    expect(first503 - strictFirst).toBeLessThanOrEqual(HEAD_ADVANCE_GRACE_SECONDS + 1);
+    expect(g.filter((x) => x.w >= first503).every((x) => !x.ready)).toBe(true);
+  });
+
+  it("FREEZE ONE CHAIN: Base stops while the others index on -> 503 naming base (rule c)", () => {
+    const g = run({ from: S + 60, to: S + 140, freeze: (w) => (w > S + 81 ? { base: S + 80 } : {}) });
+    const bad = g.filter((x) => !x.ready && x.w > S + 81);
+    expect(bad.length).toBeGreaterThan(0);
+    expect(bad[0]!.w - (S + 81)).toBeLessThanOrEqual(HEAD_TOLERANCE_SECONDS + 2 + HEAD_ADVANCE_GRACE_SECONDS + 1);
+    expect(bad.every((x) => x.lags.find((l) => l.chain === "base")!.current === false)).toBe(true);
+    expect(g.filter((x) => x.w >= bad[0]!.w).every((x) => !x.ready)).toBe(true);
+  });
+
+  it("FREEZE LINEA ONLY: the others pass Linea's next block by more than the tolerance -> 503 naming linea", () => {
+    const g = run({ from: S + 60, to: S + 140, freeze: (w) => (w > S + 81 ? { linea: S + 80 } : {}) });
+    const bad = g.filter((x) => !x.ready && x.w > S + 81);
+    expect(bad.length).toBeGreaterThan(0);
+    expect(bad[0]!.lags.find((l) => l.chain === "linea")!.current).toBe(false);
+  });
+
+  it("SLOW INDEX: catching up below 1x realtime is a 503 once the grace is spent", () => {
+    // From S+70 the index processes at 0.5x: it falls behind the regular Linea blocks.
+    const g = run({ from: S + 60, to: S + 140, rate: 0.5 });
+    expect(g.some((x) => !x.ready)).toBe(true);
+    const first = g.find((x) => !x.ready)!.w;
+    expect(g.filter((x) => x.w >= first).every((x) => !x.ready)).toBe(true);
+  });
+
+  it("STALL DETECTOR is untouched inside a hold: a head older than the stall limit is never current", () => {
+    const g = holdGate();
+    const w0 = S + 10;
+    g.evaluate(world(w0, w0 - 1), w0 * 1000); // all current: anchor
+    const chains = world(w0 + 2, w0 - 1).map((c) => (c.chain === "linea" ? { ...c, head: head(Number(c.head!.block.number), w0 + 2 - HEAD_STALL_SECONDS - 1, 0) } : c));
+    const lags = g.evaluate(chains, (w0 + 2) * 1000);
+    expect(lags.find((l) => l.chain === "linea")).toMatchObject({ current: false, lagSeconds: null });
+    expect(ready(lags)).toBe(false);
+  });
+
+  it("no checkpoint or no head is never rescued by a hold", () => {
+    const g = holdGate();
+    const w0 = S + 10;
+    g.evaluate(world(w0, w0 - 1), w0 * 1000);
+    const chains = world(w0 + 2, w0 - 1).map((c) => (c.chain === "base" ? { ...c, indexed: undefined } : c.chain === "polygon" ? { ...c, head: null } : c));
+    const lags = g.evaluate(chains, (w0 + 2) * 1000);
+    expect(lags.find((l) => l.chain === "base")).toEqual({ chain: "base", current: false, lagSeconds: null, reason: "no checkpoint for this chain" });
+    expect(lags.find((l) => l.chain === "polygon")).toEqual({ chain: "polygon", current: false, lagSeconds: null, reason: "chain head not read" });
+  });
+
+  it("RARE CALLER: with the last all-current read older than the grace there is no hold, only the strict rule", () => {
+    const g = holdGate();
+    g.evaluate(world(S + 60, S + 59), (S + 60) * 1000); // current, Linea in its gap
+    // 30 s later (> 12 s): the gap just ended, the index still at S+10 -> strict 503, no held position.
+    const lags = g.evaluate(world(S + 90, S + 10), (S + 90) * 1000);
+    expect(ready(lags)).toBe(false);
+    expect(lags.every((l) => !("heldFrontier" in l) || l.heldFrontier === undefined)).toBe(true);
+  });
+
+  it("a single snapshot (no history) is the strict rule exactly", () => {
+    const chains = world(S + 80, S + 10);
+    expect(holdGate().evaluate(chains, (S + 80) * 1000)).toEqual(frontierLags(chains, (S + 80) * 1000));
+  });
+
+  // S248 QN, the measured case (2026-12-08 live, Linea frozen at 32837852), exact chain timestamps: Linea 32837852 at
+  // 04:01:13, 32837853 (its TRUE next block) at 04:03:13, 32837854 at 04:03:17; the 10 s head cache first saw 854, at
+  // 04:03:20. The other four chains then caught up as captured: 04:01:51 at 04:03:25, 04:02:48 at 04:03:30, exactly
+  // 04:03:17 from 04:03:35 on, while Linea's index stayed at 852.
+  const L852 = 1_796_702_473, L853 = L852 + 120, L854 = L852 + 124;
+  /** The state at wall second `w`: Linea indexed at 852, head 854 (its advance from 852 read at `adv`), the other
+   * chains indexed through `others` (chain time), their heads at w - 1. `next853`: Linea's next-block read. */
+  const dec8 = (w: number, others: number, opts: { lineaHead?: [number, number]; adv?: number; next853?: HeadBlock | null } = {}): ChainHead[] => {
+    const [lhN, lhTs] = opts.lineaHead ?? [32_837_854, L854];
+    const adv = opts.adv;
+    const lineaHead = { block: { number: BigInt(lhN), timestamp: BigInt(lhTs) }, sinceReadMs: 0, ...(adv !== undefined ? { advance: { fromNumber: 32_837_852n, sinceMs: (w - adv) * 1000 } } : {}) };
+    const out: ChainHead[] = [{ chain: "linea", indexed: { number: 32_837_852, timestamp: L852 }, head: lineaHead, next: opts.next853 === undefined ? { number: 32_837_853n, timestamp: BigInt(L853) } : opts.next853 }];
+    const base: Record<string, number> = { optimism: 160_551_000, polygon: 98_664_000, base: 67_561_000, arbitrum: 531_309_000 };
+    for (const [name, b] of Object.entries(base)) {
+      const n = b + (others - L852); // one block per chain-second: only timestamps matter here
+      out.push({ chain: name, indexed: { number: n, timestamp: others }, head: head(b + (w - 1 - L852), w - 1, 0), next: { number: BigInt(n + 1), timestamp: BigInt(others + 1) } });
+    }
+    return out;
+  };
+  /** As captured: the others' indexed chain time at 5 s reads after the advance (04:03:25, :30, :35 ...). */
+  const caughtUp = (k: number) => [L852 + 38, L852 + 95][k - 1] ?? L854;
+  /** Anchor the hold as on 2026-12-08: all current at 04:03:15 (Linea head still 852), the advance read at 04:03:20. */
+  const dec8Hold = () => {
+    const g = holdGate();
+    const w0 = L852 + 122; // 04:03:15
+    expect(ready(g.evaluate(dec8(w0, L852, { lineaHead: [32_837_852, L852] }), w0 * 1000))).toBe(true);
+    const w1 = w0 + 5; // 04:03:20: Linea's head reads 854, the others still at 04:01:13 -> the hold starts
+    g.evaluate(dec8(w1, L852, { adv: w1 }), w1 * 1000);
+    return { g, w1 };
+  };
+
+  it("QN 145 s CASE: Linea frozen, the others STRICTLY past its true next block (853) -> 503 after the grace", () => {
+    const { g, w1 } = dec8Hold();
+    const reads = [];
+    for (let k = 1; k <= 10; k++) {
+      const w = w1 + 5 * k;
+      reads.push({ w, lags: g.evaluate(dec8(w, caughtUp(k), { adv: w1 }), w * 1000) });
+    }
+    const firstBad = reads.find((r) => !ready(r.lags))!;
+    expect(firstBad).toBeDefined();
+    expect(firstBad.w - w1).toBeLessThanOrEqual(HEAD_ADVANCE_GRACE_SECONDS + 5); // the grace, then the next 5 s read
+    expect(firstBad.lags.find((l) => l.chain === "linea")!.current).toBe(false);
+    expect(reads.filter((r) => r.w >= firstBad.w).every((r) => !ready(r.lags))).toBe(true);
+  });
+
+  it("QN LEGITIMATE WAIT: Linea waiting for the others (not strictly past its next block) stays current", () => {
+    const { g, w1 } = dec8Hold();
+    // The others catch up to 853's timestamp exactly, never past it: Linea must wait for them, as after every gap.
+    for (let k = 1; k <= 8; k++) {
+      const w = w1 + 5 * k;
+      const lags = g.evaluate(dec8(w, Math.min(L853, caughtUp(k)), { adv: w1 }), w * 1000);
+      expect(lags.find((l) => l.chain === "linea")).toMatchObject({ current: true });
+    }
+  });
+
+  it("QN READ FAILURE: Linea's next block unread (null) -> no rescue, the strict answer stands", () => {
+    const run = (next853: HeadBlock | null | undefined) => {
+      const { g, w1 } = dec8Hold();
+      let lags: ReturnType<typeof frontierLags> = [], chains: ChainHead[] = [];
+      for (let k = 1; k <= 3; k++) {
+        const w = w1 + 5 * k; // the third read is past the R-S232-6 grace of the advance at w1
+        chains = dec8(w, Math.min(L853, caughtUp(k)), { adv: w1, next853 });
+        lags = g.evaluate(chains, w * 1000);
+      }
+      return { lags, strict: frontierLags(chains, (w1 + 15) * 1000) };
+    };
+    const failed = run(null);
+    expect(failed.lags.find((l) => l.chain === "linea")).toEqual(failed.strict.find((l) => l.chain === "linea"));
+    expect(failed.lags.find((l) => l.chain === "linea")!.current).toBe(false);
+    // the same reads with the next-block read succeeding are held: the failure, not the state, made it 503
+    expect(run(undefined).lags.find((l) => l.chain === "linea")!.current).toBe(true);
+  });
+});
+
+describe("nextBlockCache (S248 QN)", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("CACHE HIT: a block read once is not read again", async () => {
+    const read = vi.fn(async (_chain: string, n: bigint) => ({ number: n, timestamp: 1_000n + n }));
+    const c = nextBlockCache(read);
+    expect(await c.get("linea", 853n)).toEqual({ number: 853n, timestamp: 1_853n });
+    expect(await c.get("linea", 853n)).toEqual({ number: 853n, timestamp: 1_853n });
+    expect(read).toHaveBeenCalledTimes(1);
+    await c.get("base", 853n); // keyed per chain
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("concurrent gets of one block share one read", async () => {
+    let release!: (b: HeadBlock) => void;
+    const read = vi.fn(() => new Promise<HeadBlock>((r) => (release = r)));
+    const c = nextBlockCache(read);
+    const a = c.get("linea", 1n), b = c.get("linea", 1n);
+    release({ number: 1n, timestamp: 5n });
+    expect(await a).toEqual(await b);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it("a failed read resolves null, is not kept, and is read again next time", async () => {
+    let fail = true;
+    const read = vi.fn(async (_c: string, n: bigint) => {
+      if (fail) throw new Error("rpc down");
+      return { number: n, timestamp: 9n };
+    });
+    const errors: string[] = [];
+    const c = nextBlockCache(read, { onError: (ch) => errors.push(ch) });
+    expect(await c.get("linea", 2n)).toBeNull();
+    expect(errors).toEqual(["linea"]);
+    fail = false;
+    expect(await c.get("linea", 2n)).toEqual({ number: 2n, timestamp: 9n });
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("a read over NEXT_BLOCK_TIMEOUT_MS resolves null", async () => {
+    vi.useFakeTimers();
+    const c = nextBlockCache(() => new Promise<HeadBlock>(() => {}));
+    const p = c.get("linea", 3n);
+    await vi.advanceTimersByTimeAsync(NEXT_BLOCK_TIMEOUT_MS + 1);
+    expect(await p).toBeNull();
   });
 });
