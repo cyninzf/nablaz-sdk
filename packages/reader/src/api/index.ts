@@ -26,10 +26,10 @@ import {
   vaults,
 } from "ponder:schema";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
-import { erc20Abi, getAddress, isAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
+import { erc20Abi, getAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
 import { RECORD_V3_PLACEHOLDER, enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
-import { P256_WEBAUTHN_KEY_TYPE, formOf, parseSubject, verifierOf, webPublicKeyId } from "../record-v3";
+import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
 import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "../labels";
 import { withUtc } from "./utc";
@@ -307,7 +307,7 @@ app.get("/feed", async (c) => {
   };
   const order = (t: T) => [desc(t.blockTimestamp), desc(t.chainId), desc(t.blockNumber), desc(t.logIndex)];
   const [records, perms, vpays, xpays] = await Promise.all([
-    db.select().from(recordEntries).where(and(window(recordEntries), inArray(recordEntries.kindName, Object.keys(FEED_RECORD_KINDS)))).orderBy(...order(recordEntries)).limit(n),
+    db.select().from(recordEntries).where(and(window(recordEntries), inArray(recordEntries.kindName, Object.keys(FEED_RECORD_KINDS)), eq(recordEntries.authorityIgnored, false))).orderBy(...order(recordEntries)).limit(n),
     db.select().from(externalPermissions).where(window(externalPermissions)).orderBy(...order(externalPermissions)).limit(n),
     db.select().from(vaultPayments).where(window(vaultPayments)).orderBy(...order(vaultPayments)).limit(n),
     db.select().from(externalPayments).where(window(externalPayments)).orderBy(...order(externalPayments)).limit(n),
@@ -525,9 +525,10 @@ app.get("/read/:chainId/:address", async (c) => {
   const chain = enabledChains().find((x) => x.chainId === chainId);
   if (!chain) return c.json({ error: `chain ${c.req.param("chainId")} is not read here` }, 404);
   // R2: a 20-byte address, or a 32-byte V3 id. An address-form id (top 96 bits zero) is the address it pads.
-  const ref = parseSubject(raw);
-  if (ref === null || (formOf(ref) === "address" && !isAddress(ref, { strict: false }))) return c.json({ error: "not an address or a 32-byte subject id" }, 400);
-  if (formOf(ref) === "key-or-set") {
+  const param = subjectParam(raw);
+  if (param === null) return c.json({ error: "not an address or a 32-byte subject id" }, 400);
+  if (param.form === "key-or-set") {
+    const ref = param.id;
     if (!hasNabla(chain)) return c.json({ error: `chain ${chainId} carries no NablaZ record` }, 404);
     const indexedK = await indexedAt(c.req.url, chain);
     if (indexedK === null) return c.json({ error: "indexer has no checkpoint for this chain yet" }, 503);
@@ -537,7 +538,7 @@ app.get("/read/:chainId/:address", async (c) => {
     if (whenK === null) return c.json({ ready: false }, 503);
     return c.body(json(datedBody(k.body, whenK)), 200, { "content-type": "application/json", ...datedHeaders(whenK) });
   }
-  const subject = getAddress(ref);
+  const subject = getAddress(param.address);
   const a = lc(subject);
   const indexed = await indexedAt(c.req.url, chain);
   const asOfBlock = indexed === null ? null : BigInt(indexed.number);

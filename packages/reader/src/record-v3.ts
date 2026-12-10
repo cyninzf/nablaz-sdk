@@ -51,6 +51,17 @@ export function parseSubject(raw: string): Hex | null {
   return null;
 }
 
+/**
+ * GET /read/:chainId/:subject's path value (S248 CTO ruling 1 on #65): a 20-byte address, or its 32-byte padded form
+ * (topic1 as V2 and V3 emit it), both normalised to the one stored row key (the lowercase address); or a 32-byte key
+ * or set id. Null for anything else (the route answers 400).
+ */
+export function subjectParam(raw: string): { form: "address"; address: Hex } | { form: "key-or-set"; id: Hex } | null {
+  const ref = parseSubject(raw);
+  if (ref === null) return null;
+  return size(ref) === 20 ? { form: "address", address: ref } : { form: "key-or-set", id: ref };
+}
+
 /** "address" | "key-or-set" for a stored id (idRef form). The two non-address forms share one hash shape. */
 export const formOf = (ref: Hex): "address" | "key-or-set" => (size(ref) === 20 ? "address" : "key-or-set");
 

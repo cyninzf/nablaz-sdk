@@ -73,16 +73,22 @@ const RECORD_KIND: Record<string, FeedKind> = { ACCOUNT_OPENED: "account", GRANT
 const q = (schema: string) => `"${schema.replace(/"/g, '""')}"`;
 const ts = (t: bigint) => `${BigInt(t).toString()}::numeric(78)`;
 
+/**
+ * The record_entries rows /count counts: the feed's kinds, never an entry the reader ignored (S248 CTO ruling 3 on #65:
+ * a v1/V2 authority entry after the account's hand-off to NablaRecordV3, record_entries.authority_ignored).
+ */
+export const RECORD_FILTER = "kind_name in ('ACCOUNT_OPENED','GRANT_SET') and not authority_ignored";
+
 /** Items of `table` with from <= block_timestamp < to, per chain (and per kind_name on record_entries). */
 export function countSql(schema: string, table: CountTable, from: bigint, to: bigint): string {
   const range = `block_timestamp >= ${ts(from)} and block_timestamp < ${ts(to)}`;
   if (table === "record_entries")
-    return `select chain_id, kind_name as k, count(*)::bigint as n from ${q(schema)}.record_entries where ${range} and kind_name in ('ACCOUNT_OPENED','GRANT_SET') group by chain_id, kind_name`;
+    return `select chain_id, kind_name as k, count(*)::bigint as n from ${q(schema)}.record_entries where ${range} and ${RECORD_FILTER} group by chain_id, kind_name`;
   return `select chain_id, count(*)::bigint as n from ${q(schema)}.${table} where ${range} group by chain_id`;
 }
 /** The oldest item's block timestamp (one probe of the index's first entry), null on an empty table. */
 export const firstSql = (schema: string, table: CountTable) =>
-  `select min(block_timestamp)::text as t from ${q(schema)}.${table}${table === "record_entries" ? ` where kind_name in ('ACCOUNT_OPENED','GRANT_SET')` : ""}`;
+  `select min(block_timestamp)::text as t from ${q(schema)}.${table}${table === "record_entries" ? ` where ${RECORD_FILTER}` : ""}`;
 /**
  * Ponder's is_ready (what its own GET /ready reads) AND the number of the four *_feed indexes present. Both gate every
  * step: crash recovery drops and rebuilds every index (runbook, Resuming a schema), and a range count without its

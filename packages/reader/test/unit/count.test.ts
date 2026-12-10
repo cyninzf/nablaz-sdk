@@ -322,7 +322,7 @@ describe("count SQL (PGlite)", () => {
     const S = "deployment-test";
     await pg.exec(`create schema "${S}"`);
     for (const t of COUNT_TABLES) {
-      await pg.exec(`create table "${S}".${t} (chain_id integer not null, block_timestamp numeric(78) not null, block_number numeric(78) not null, log_index integer not null${t === "record_entries" ? ", kind_name text not null" : ""})`);
+      await pg.exec(`create table "${S}".${t} (chain_id integer not null, block_timestamp numeric(78) not null, block_number numeric(78) not null, log_index integer not null${t === "record_entries" ? ", kind_name text not null, authority_ignored boolean not null default false" : ""})`);
       await pg.exec(`create index ${t}_feed on "${S}".${t} (block_timestamp, chain_id, block_number, log_index)`);
     }
     await pg.exec(`create table "${S}"._ponder_meta (key text primary key, value jsonb not null)`);
@@ -345,7 +345,13 @@ describe("count SQL (PGlite)", () => {
     await pg.exec(`update "${S}"._ponder_meta set value = '{"is_ready": 1}'`);
     expect(readyOf((await pg.query(readySql(S))).rows[0] as never)).toBe(true);
 
-    for (const t of COUNT_TABLES) expect(countSql(S, t, 1n, 2n)).toMatch(/where block_timestamp >= 1::numeric\(78\) and block_timestamp < 2::numeric\(78\)( and kind_name in \('ACCOUNT_OPENED','GRANT_SET'\))? group by/);
+    for (const t of COUNT_TABLES) expect(countSql(S, t, 1n, 2n)).toMatch(/where block_timestamp >= 1::numeric\(78\) and block_timestamp < 2::numeric\(78\)( and kind_name in \('ACCOUNT_OPENED','GRANT_SET'\) and not authority_ignored)? group by/);
+
+    // S248 ruling 3: an entry the reader ignored (authority after a hand-off to NablaRecordV3) is never counted. One
+    // ignored GRANT_SET per chain, inside the counted window and as the earliest row (so firstSql must skip it too);
+    // `naive` below never sees them, so the totals must still equal it.
+    for (const id of [8453, 42161])
+      await pg.query(`insert into "${S}".record_entries values (${id}, 1, 1, 0, 'GRANT_SET', true)`);
 
     // The same wiring as src/api/index.ts, over PGlite.
     const rowsOf = async (s: string) => (await pg.query(s)).rows as Record<string, unknown>[];

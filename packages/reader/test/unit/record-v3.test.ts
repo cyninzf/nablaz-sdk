@@ -21,6 +21,7 @@ import {
   parseSubject,
   setHash,
   signerId,
+  subjectParam,
   topicOf,
   v3Entry,
   verifierOf,
@@ -142,6 +143,25 @@ describe("R2: subjects", () => {
     expect(parseSubject(meta.passkeySubject!)).toBe(meta.passkeySubject!.toLowerCase());
     expect(parseSubject("0x1234")).toBeNull();
     expect(parseSubject("not hex")).toBeNull();
+  });
+});
+
+describe("ruling 1 (#65): an address subject in its 32-byte padded form reads the same rows", () => {
+  it("the padded form, the 20-byte form (any case) and the checksummed form all normalise to the stored row key", () => {
+    const padded = at("eoa.write.evidence")[0]!.topics[1]!;
+    const v2Row = rowOf(at("v2.write")[0]!);
+    const v3Row = rowOf(at("eoa.write.evidence")[0]!);
+    expect(v2Row.subject).toBe(v3Row.subject);
+    const forms = [padded, padded.toUpperCase().replace("0X", "0x"), meta.holder!, meta.holder!.toLowerCase(), `0x${meta.holder!.slice(2).toUpperCase()}`];
+    for (const f of forms) expect(subjectParam(f)).toEqual({ form: "address", address: v2Row.subject });
+  });
+
+  it("a key or set id stays an id; a 32-byte value with any of its top 96 bits set is never read as an address", () => {
+    expect(subjectParam(meta.passkeySubject!)).toEqual({ form: "key-or-set", id: meta.passkeySubject!.toLowerCase() });
+    const padded = at("eoa.write.evidence")[0]!.topics[1]!;
+    const notAddress = `0x01${padded.slice(4)}`;
+    expect(subjectParam(notAddress)).toEqual({ form: "key-or-set", id: notAddress });
+    for (const bad of ["0x", "0x1234", `${padded}00`, "holder", ""]) expect(subjectParam(bad)).toBeNull();
   });
 });
 
