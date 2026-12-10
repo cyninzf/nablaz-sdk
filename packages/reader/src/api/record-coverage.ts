@@ -8,12 +8,26 @@
 import { getAddress, type Address } from "viem";
 import { rangeNote, type IndexedRange } from "../read";
 
-export type RecordSource = { name: "NablaRecord" | "NablaRecordV2"; address: Address; range: IndexedRange };
+export type RecordSource = { name: "NablaRecord" | "NablaRecordV2" | "NablaRecordV3"; address: Address; range: IndexedRange; placeholder?: boolean };
 
-/** The record sources configured on a NablaZ chain, in deploy order; V2 only where the chain has one. */
-export function recordSources(x: { NablaRecord: Address; NablaRecordV2: Address | null; v1From: number | null; v2From: number | null; to: bigint }): RecordSource[] {
+/**
+ * The record sources configured on a NablaZ chain, in deploy order; V2 and V3 only where the chain has one. V3 (S248)
+ * is a second emitter beside V2, noted on its own like the others; `v3Placeholder` says its address is not deployed.
+ */
+export function recordSources(x: {
+  NablaRecord: Address;
+  NablaRecordV2: Address | null;
+  v1From: number | null;
+  v2From: number | null;
+  to: bigint;
+  NablaRecordV3?: Address | null;
+  v3From?: number | null;
+  v3Placeholder?: boolean;
+}): RecordSource[] {
   const out: RecordSource[] = [{ name: "NablaRecord", address: getAddress(x.NablaRecord), range: { from: x.v1From, to: x.to } }];
   if (x.NablaRecordV2) out.push({ name: "NablaRecordV2", address: getAddress(x.NablaRecordV2), range: { from: x.v2From, to: x.to } });
+  if (x.NablaRecordV3)
+    out.push({ name: "NablaRecordV3", address: getAddress(x.NablaRecordV3), range: { from: x.v3From ?? null, to: x.to }, ...(x.v3Placeholder ? { placeholder: true } : {}) });
   return out;
 }
 
@@ -22,5 +36,5 @@ export function recordCoverageNotes(rows: { emitter: string }[], sources: Record
   const seen = new Set(rows.map((r) => r.emitter.toLowerCase()));
   return sources
     .filter((s) => !seen.has(s.address.toLowerCase()))
-    .map((s) => rangeNote(`${s.name} ${s.address} entries about this address`, s.range));
+    .map((s) => rangeNote(`${s.name} ${s.address}${s.placeholder ? " (placeholder address, not deployed)" : ""} entries about this address`, s.range));
 }

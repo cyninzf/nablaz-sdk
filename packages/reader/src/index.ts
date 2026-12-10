@@ -9,15 +9,20 @@ import {
   consentEvents,
   obligationPairs,
   recordEntries,
+  recordHandoffs,
+  recordVerifiers,
+  subjectSigners,
   vaultFundings,
   vaultPayments,
   vaults,
 } from "ponder:schema";
-import { BaseError, ContractFunctionRevertedError, getAddress, parseAbi, type Address, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError, getAddress, parseAbi, size, type Address, type Hex } from "viem";
 import { nablaOf } from "./chains";
 import { initialMandateOf } from "./labels";
 import { render } from "./oneliners";
+import { NO_V3_FIELDS, genesisId, idRef, setHash, v3Entry, type EvidenceFields } from "./record-v3";
 import {
+  ACCOUNT_AUTHORITY_KINDS,
   COUNTERPARTY_KINDS,
   DEPENDENCY_FIELD_MANDATE,
   ENVELOPE_LABEL,
@@ -164,6 +169,7 @@ ponder.on("AccountProxyViaRegistry:Upgraded", async ({ event, context }) => onUp
 
 // One handler for both record addresses (R-S221-4): NablaRecord (v1) and NablaRecordV2 share RecordEntry's signature,
 // so their rows land in one table, told apart by `emitter`. V3_2 accounts write to V2, older ones to v1 (the C8 cut).
+// NablaRecordV3 (record-v3.md §7 R1) has its own event and decoder (below); both decoders end in recordEntry.
 type RecordEntryArgs = { event: { args: RecordEntryEventArgs; block: BlockLike; transaction: { hash: Hex; from: Address }; log: LogLike }; context: Context };
 type RecordEntryEventArgs = {
   subject: Address;
@@ -182,18 +188,53 @@ type RecordEntryEventArgs = {
   time: bigint;
   seq: bigint;
 };
+/** One entry, decoded: ids in the reader's form (an address, or a 32-byte V3 key/set id), V3 fields null on v1/V2. */
+type Entry = Omit<RecordEntryEventArgs, "subject" | "writer" | "counterparty"> & { subject: Hex; writer: Hex; counterparty: Hex } & EvidenceFields;
+
+const isAddr = (id: Hex) => size(id) === 20;
+const RecordBoundAbi = parseAbi(["function RECORD() view returns (address)"]);
 
 async function onRecordEntry({ event, context }: RecordEntryArgs) {
-  const chainId = context.chain.id;
-  const ev = evidence(chainId, event.block, event.transaction.hash, event.log);
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  await recordEntry(context, ev, event.log.address, { ...event.args, ...NO_V3_FIELDS }, event.transaction.from, false);
+}
+
+/**
+ * R4 / F11: the account handed its authority entries to NablaRecordV3 when an IMPLEMENTATION_CHANGED on v1/V2 names an
+ * implementation whose RECORD() is the chain's V3 at that block. RECORD() reverting (an implementation without it)
+ * or answering no data is "not V3"; any other error (RPC) propagates, so a transient failure never becomes a missed hand-off.
+ */
+async function noteHandoff(context: Context, ev: ReturnType<typeof evidence>, entryId: string, account: Hex, implementation: Hex) {
+  const v3 = nablaOf(ev.chainId).NablaRecordV3;
+  const rec = await context.client
+    .readContract({ address: implementation as Address, abi: RecordBoundAbi, functionName: "RECORD", blockNumber: ev.blockNumber })
+    .catch((e: unknown) => {
+      // No RECORD(): a revert, or empty return data (a fallback that answers nothing). Both mean "not bound to V3".
+      if (e instanceof BaseError && e.walk((x) => x instanceof ContractFunctionRevertedError || x instanceof ContractFunctionZeroDataError)) return null;
+      throw e;
+    });
+  if (rec === null || lc(rec) !== lc(v3)) return;
+  await context.db
+    .insert(recordHandoffs)
+    .values({ id: `${ev.chainId}-${lc(account)}`, ...ev, account, implementation, entryId })
+    // The first hand-off is kept. A later move back to a V2-bound implementation is not modelled (S248 open question).
+    .onConflictDoNothing();
+}
+
+async function recordEntry(context: Context, ev: ReturnType<typeof evidence>, emitter: Address, a: Entry, submitter: Address, v3: boolean) {
+  const chainId = ev.chainId;
   const id = rowId(chainId, ev.txHash, ev.logIndex);
-  const a = event.args;
-  const name = kindName(a.kind);
+  const name = kindName(a.kind, { v3 });
+  // R4 / F11: after the hand-off a v1/V2 authority entry about the account is kept raw and not counted. The hand-off
+  // entry itself is inserted into record_handoffs after this check, so it is never ignored.
+  const authorityIgnored =
+    !v3 && name !== null && ACCOUNT_AUTHORITY_KINDS.has(name) && isAddr(a.subject) &&
+    (await context.db.find(recordHandoffs, { id: `${chainId}-${lc(a.subject)}` })) !== null;
 
   await context.db.insert(recordEntries).values({
     id,
     ...ev,
-    emitter: event.log.address,
+    emitter,
     subject: a.subject,
     kind: a.kind,
     kindName: name,
@@ -210,11 +251,19 @@ async function onRecordEntry({ event, context }: RecordEntryArgs) {
     source: a.source,
     time: a.time,
     seq: a.seq,
-    submitter: event.transaction.from,
+    submitter,
+    occurredAt: a.occurredAt,
+    digestAlg: a.digestAlg,
+    evidenceDigest: a.evidenceDigest,
+    citesRecord: a.citesRecord,
+    citesSubject: a.citesSubject,
+    citesSeq: a.citesSeq,
+    authorityIgnored,
   });
 
-  if (name === null) return;
+  if (name === null || authorityIgnored) return;
 
+  // R9: refs are emitter-scoped, so pairing stays within one emitter (V3's ref also hashes the emitter).
   if (OBLIGATION_KINDS.has(name)) {
     const role = obligationRole(name)!;
     let openedEntryId: string | null = null;
@@ -226,7 +275,7 @@ async function onRecordEntry({ event, context }: RecordEntryArgs) {
         .where(
           and(
             eq(obligationPairs.chainId, chainId),
-            eq(obligationPairs.emitter, lc(event.log.address)),
+            eq(obligationPairs.emitter, lc(emitter)),
             eq(obligationPairs.obligationRef, lc(a.obligationRef)),
             eq(obligationPairs.role, "OPENED"),
           ),
@@ -237,7 +286,7 @@ async function onRecordEntry({ event, context }: RecordEntryArgs) {
     await context.db.insert(obligationPairs).values({
       id,
       ...ev,
-      emitter: event.log.address,
+      emitter,
       subject: a.subject,
       obligationRef: a.obligationRef,
       role,
@@ -249,30 +298,36 @@ async function onRecordEntry({ event, context }: RecordEntryArgs) {
     });
   }
 
-  if (COUNTERPARTY_KINDS.has(name)) {
-    await noteCounterparty(context, ev, a.subject, a.counterparty, "record_entry", id);
+  // The derived tables below are about accounts and their address counterparties. A V3 key or set subject (or
+  // counterparty) has no account behind it, so only its raw row is kept.
+  if (!isAddr(a.subject)) return;
+  const subject = a.subject as Address;
+
+  if (COUNTERPARTY_KINDS.has(name) && isAddr(a.counterparty)) {
+    await noteCounterparty(context, ev, subject, a.counterparty as Address, "record_entry", id);
   }
 
-  if (name === "IMPLEMENTATION_CHANGED") {
+  if (name === "IMPLEMENTATION_CHANGED" && isAddr(a.counterparty)) {
     await context.db.insert(implementationHistory).values({
       id,
       ...ev,
-      account: a.subject,
+      account: subject,
       source: "IMPLEMENTATION_CHANGED",
       implementation: a.counterparty,
     });
+    if (!v3) await noteHandoff(context, ev, id, a.subject, a.counterparty);
   }
 
-  if (name === "GRANT_SET") {
-    const gid = `${chainId}-${lc(a.subject)}-${lc(a.writerAuth)}`;
+  if (name === "GRANT_SET" && isAddr(a.counterparty)) {
+    const gid = `${chainId}-${lc(subject)}-${lc(a.writerAuth)}`;
     const agentId = BigInt(a.counterpartyAuth);
     const values = {
       ...ev,
-      subject: a.subject,
+      subject,
       grantId: a.writerAuth,
       grantee: a.counterparty,
       agentId,
-      granteeKey: granteeKeyOf(a.counterparty, agentId),
+      granteeKey: granteeKeyOf(a.counterparty as Address, agentId),
       policyHash: a.policyHash,
       policyVersion: BigInt(a.policyVersion),
     };
@@ -282,11 +337,112 @@ async function onRecordEntry({ event, context }: RecordEntryArgs) {
       .onConflictDoUpdate(values);
   }
 
-  if (name === "PAY_AUTHORIZED") await onPayAuthorized(context, ev, id, event.args);
+  if (name === "PAY_AUTHORIZED" && isAddr(a.counterparty))
+    await onPayAuthorized(context, ev, id, { ...a, subject, counterparty: a.counterparty as Address });
 }
 
 ponder.on("NablaRecord:RecordEntry", onRecordEntry);
 ponder.on("NablaRecordV2:RecordEntry", onRecordEntry);
+
+// ── NablaRecordV3 (record-v3.md §7): the second emitter ─────────────
+
+ponder.on("NablaRecordV3:RecordEntryV3", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const a = event.args;
+  await recordEntry(
+    context,
+    ev,
+    event.log.address,
+    v3Entry(a),
+    event.transaction.from,
+    true,
+  );
+});
+
+// R5: a key or set subject's signers. GENESIS once (its id recomputed from the preimage), then each CHANGED.
+ponder.on("NablaRecordV3:SubjectGenesis", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const { subject, threshold, members } = event.args;
+  await context.db.insert(subjectSigners).values({
+    id: rowId(ev.chainId, ev.txHash, ev.logIndex),
+    ...ev,
+    emitter: event.log.address,
+    event: "GENESIS",
+    subject: idRef(subject),
+    threshold,
+    members: [...members],
+    setHash: setHash(threshold, members),
+    idMatches: lc(genesisId(threshold, members)) === lc(subject),
+  });
+});
+
+ponder.on("NablaRecordV3:SignerSetChanged", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const { subject, seq, threshold, members } = event.args;
+  await context.db.insert(subjectSigners).values({
+    id: rowId(ev.chainId, ev.txHash, ev.logIndex),
+    ...ev,
+    emitter: event.log.address,
+    event: "CHANGED",
+    subject: idRef(subject),
+    seq,
+    threshold,
+    members: [...members],
+    setHash: setHash(threshold, members),
+    idMatches: null,
+  });
+});
+
+ponder.on("NablaRecordV3:VerifierAdded", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const { verifier, keyType, keyLength, codehash } = event.args;
+  await context.db.insert(recordVerifiers).values({
+    id: `${ev.chainId}-${lc(event.log.address)}-${lc(verifier)}`,
+    ...ev,
+    emitter: event.log.address,
+    verifier,
+    keyType,
+    keyLength,
+    codehash,
+  });
+});
+
+// R8: V3's consents have new topic0s and bytes32 parties; a writer may be a key or set id. Same table as V2's,
+// told apart by emitter: a consent is honoured only by the emitter that registered it.
+ponder.on("NablaRecordV3:ConsentRegistered", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const a = event.args;
+  await context.db.insert(consentEvents).values({
+    id: rowId(ev.chainId, ev.txHash, ev.logIndex),
+    ...ev,
+    emitter: event.log.address,
+    event: "REGISTERED",
+    subject: idRef(a.subject),
+    consentId: a.consentId,
+    writer: idRef(a.writer),
+    kinds: [...a.kinds],
+    counterparty: idRef(a.counterparty),
+    scope: a.scope,
+    validAfter: a.validAfter,
+    validUntil: a.validUntil,
+    maxEntries: a.maxEntries,
+  });
+});
+
+ponder.on("NablaRecordV3:ConsentRevoked", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const a = event.args;
+  await context.db.insert(consentEvents).values({
+    id: rowId(ev.chainId, ev.txHash, ev.logIndex),
+    ...ev,
+    emitter: event.log.address,
+    event: "REVOKED",
+    subject: idRef(a.subject),
+    consentId: a.consentId,
+    writer: idRef(a.writer),
+    used: a.used,
+  });
+});
 
 // ── consent_events: NablaRecordV2 consent lifecycle (G1-A) ──────────
 

@@ -48,6 +48,13 @@ export type ChainSources = {
     startBlock: number | null;
     /** NablaRecordV2's deployment block (G1 deploy tx 9, S220), where its source starts. */
     recordV2StartBlock: number | null;
+    /**
+     * NablaRecordV3 (record-v3.md §7, S248): the second emitter beside V2, with bytes32 subjects and evidence fields.
+     * NOT DEPLOYED: see RECORD_V3_PLACEHOLDER.
+     */
+    NablaRecordV3: Address | null;
+    /** Where NablaRecordV3's source starts. A placeholder until the deploy PR pins its deployment block. */
+    recordV3StartBlock: number | null;
   };
   external: {
     SpendPermissionManager: Address | null;
@@ -131,6 +138,19 @@ const SPM: Address = "0xf85210B21cC50302F477BA56686d2019dC9b67Ad";
  */
 const DM: Address = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3";
 
+/**
+ * NablaRecordV3 on Arbitrum One: a PLACEHOLDER. Nothing is deployed there and no transaction was sent (S248).
+ * `address` is the CREATE2 prediction printed by nablaz-protocol docs/architecture/record-v3.md §9 §R3-2 at b459c309
+ * (salt keccak256("NablaZ.NablaRecordV3.v1"), VERIFIER_DELAY 48 h). It moves with any change to src/record, so the
+ * deploy PR replaces it with the manifest address, and `startBlock` with the deployment block. `startBlock` is the
+ * spec's fork pin, 531,718,896: V3 was built against that block, so it cannot have been deployed before it.
+ */
+export const RECORD_V3_PLACEHOLDER = {
+  address: "0x67514a061d7727ccF9F10F513E18A5460E45f495" as Address,
+  startBlock: 531_718_896,
+  deployed: false,
+} as const;
+
 export const CHAINS: Record<number, ChainSources> = {
   42161: {
     chainId: 42161,
@@ -149,6 +169,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: arb.NablaAccountV3_2.address,
       startBlock: Math.min(arb.NablaRecord.deployBlock, arb.NablaAccountFactoryPermanent.deployBlock, arb.AccountRegistryV6.deployBlock),
       recordV2StartBlock: arb.NablaRecordV2.deployBlock,
+      NablaRecordV3: RECORD_V3_PLACEHOLDER.address,
+      recordV3StartBlock: RECORD_V3_PLACEHOLDER.startBlock,
     },
     external: {
       SpendPermissionManager: SPM,
@@ -185,6 +207,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: SPM,
@@ -223,6 +247,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: null,
@@ -261,6 +287,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: SPM,
@@ -299,6 +327,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: null,
@@ -354,6 +384,12 @@ export function recordV2Start(c: ChainSources, env = process.env): number | null
   return env.READER_START_BLOCK ? Number(env.READER_START_BLOCK) : c.nabla.recordV2StartBlock;
 }
 
+/** Where NablaRecordV3 starts indexing: its (placeholder) start block, unless READER_START_BLOCK overrides it. */
+export function recordV3Start(c: ChainSources, env = process.env): number | null {
+  if (c.nabla.recordV3StartBlock === null) return null;
+  return env.READER_START_BLOCK ? Number(env.READER_START_BLOCK) : c.nabla.recordV3StartBlock;
+}
+
 /** Where the NablaZ sources start indexing. */
 export function nablaStart(c: ChainSources, env = process.env): number | null {
   if (c.nabla.startBlock === null) return null;
@@ -366,9 +402,10 @@ export function startBlockOf(c: ChainSources): number {
   return Math.min(...xs);
 }
 
-export type NablaContracts = { [K in Exclude<keyof ChainSources["nabla"], "startBlock" | "recordV2StartBlock">]: Address } & {
+export type NablaContracts = { [K in Exclude<keyof ChainSources["nabla"], "startBlock" | "recordV2StartBlock" | "recordV3StartBlock">]: Address } & {
   startBlock: number;
   recordV2StartBlock: number;
+  recordV3StartBlock: number;
 };
 
 export type EnabledChain = ChainSources;

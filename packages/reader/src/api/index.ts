@@ -20,13 +20,16 @@ import {
   implementationHistory,
   railSettlements,
   recordEntries,
+  recordVerifiers,
+  subjectSigners,
   vaultPayments,
   vaults,
 } from "ponder:schema";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
 import { erc20Abi, getAddress, isAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
-import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, sourcesOn, type EnabledChain } from "../chains";
+import { RECORD_V3_PLACEHOLDER, enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
+import { P256_WEBAUTHN_KEY_TYPE, formOf, parseSubject, verifierOf, webPublicKeyId } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
 import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "../labels";
 import { withUtc } from "./utc";
@@ -76,6 +79,9 @@ import {
   recordFacts,
   redemptionFacts,
   selfDealing,
+  signersView,
+  type CiteResolution,
+  type SignerMember,
   vaultPaymentFacts,
   type ControllerInput,
   type ExposureGrant,
@@ -175,7 +181,7 @@ async function controllerInput(chainId: number, account: Hex, canonicalImpl: boo
   const rotations = await db
     .select()
     .from(recordEntries)
-    .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, account), eq(recordEntries.kindName, "CONTROLLER_ROTATED")));
+    .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, account), eq(recordEntries.kindName, "CONTROLLER_ROTATED"), eq(recordEntries.authorityIgnored, false)));
   const [f] = await db.select().from(factoryAccounts).where(eq(factoryAccounts.id, `${chainId}-${account}`));
   return { rotations, factoryOwner: (f?.owner as Address) ?? null, canonicalImpl };
 }
@@ -433,6 +439,80 @@ app.get("/read/:chainId/tx/:txHash", async (c) => {
   return c.body(json(a.body), a.status, { "content-type": "application/json" });
 });
 
+// ── Record V3 on /read (record-v3.md §7 R5–R7) ─────────────────────
+
+/** The emitters whose cites the record existence-checked at write (R7): NablaRecordV2 and NablaRecordV3. */
+function checkedCiteEmitters(chain: EnabledChain): Set<string> {
+  return new Set([chain.nabla.NablaRecordV2, chain.nabla.NablaRecordV3].filter((x): x is Address => !!x).map(lc));
+}
+
+/** R7: each V3 row's cite, resolved to the cited row by (emitter, subject, seq) when the reader indexed it. */
+async function resolveCites(chainId: number, rows: { id: string; citesRecord: string | null; citesSubject: string | null; citesSeq: bigint | null }[], checked: Set<string>) {
+  const out = new Map<string, CiteResolution>();
+  for (const r of rows) {
+    if (!r.citesRecord || r.citesSubject === null || r.citesSeq === null) continue;
+    const ok = checked.has(lc(r.citesRecord));
+    const [entry] = ok
+      ? await db
+          .select()
+          .from(recordEntries)
+          .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, lc(r.citesSubject)), eq(recordEntries.seq, r.citesSeq), eq(recordEntries.emitter, lc(r.citesRecord))))
+          .limit(1)
+      : [];
+    out.set(r.id, { checkedAtWrite: ok, entry: entry ?? null });
+  }
+  return out;
+}
+
+/** A signer member described for display (R5), with the web sign-in's passkey id for a P-256 WebAuthn key. */
+function signerDescriber(verifiers: { verifier: string; keyType: string; keyLength: number }[]) {
+  const byVerifier = new Map(verifiers.map((v) => [lc(v.verifier), v]));
+  return (member: Hex): SignerMember => {
+    const verifier = verifierOf(member);
+    if (verifier === null) return { member, form: "address" };
+    const v = byVerifier.get(verifier);
+    const webId = v && lc(v.keyType) === lc(P256_WEBAUTHN_KEY_TYPE) ? webPublicKeyId(member) : null;
+    return { member, form: "key", verifier, keyType: (v?.keyType as Hex) ?? null, ...(webId ? { webPublicKeyId: webId } : {}) };
+  };
+}
+
+/** GET /read/:chainId/:id for a V3 key or set id: its signers (R5) and its entries, labelled (e) or (f) only (R6). */
+async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint) {
+  const chainId = chain.chainId;
+  const [records, signerRows, verifiers] = await Promise.all([
+    db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, ref))),
+    db.select().from(subjectSigners).where(and(eq(subjectSigners.chainId, chainId), eq(subjectSigners.subject, ref))),
+    db.select().from(recordVerifiers).where(eq(recordVerifiers.chainId, chainId)),
+  ]);
+  const signers = signersView(signerRows, records, signerDescriber(verifiers));
+  const notes: string[] = [];
+  if (!signers.displayable) {
+    notes.push(`signers: ${signers.reason}`);
+    if (signerRows.length > 0) return { status: 422 as const, body: { error: signers.reason, subject: ref, chainId } };
+  }
+  const cites = await resolveCites(chainId, records, checkedCiteEmitters(chain));
+  const facts = recordFacts(records, null, cites).sort((x, y) =>
+    BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1,
+  );
+  if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(rangeNoteV3(chain, asOfBlock));
+  return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(facts), notes } };
+}
+
+/** The R-S190-5 note for NablaRecordV3 when it holds no entry about a key or set id. */
+function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): string {
+  const v3 = recordSources({
+    NablaRecord: chain.nabla.NablaRecord!,
+    NablaRecordV2: null,
+    v1From: null,
+    v2From: null,
+    to: asOfBlock,
+    NablaRecordV3: chain.nabla.NablaRecordV3,
+    v3From: recordV3Start(chain),
+    v3Placeholder: lc(chain.nabla.NablaRecordV3!) === lc(RECORD_V3_PLACEHOLDER.address) && !RECORD_V3_PLACEHOLDER.deployed,
+  }).filter((x) => x.name === "NablaRecordV3");
+  return recordCoverageNotes([], v3)[0]!.replace("about this address", "about this id");
+}
+
 // P-GTM-4: a read served at a door, counted after the answer when it is a 200 the front tagged (src/api/callers.ts).
 app.use("/read/:chainId/:address", async (c, next) => {
   await next();
@@ -444,8 +524,20 @@ app.get("/read/:chainId/:address", async (c) => {
   const raw = c.req.param("address");
   const chain = enabledChains().find((x) => x.chainId === chainId);
   if (!chain) return c.json({ error: `chain ${c.req.param("chainId")} is not read here` }, 404);
-  if (!isAddress(raw, { strict: false })) return c.json({ error: "not an address" }, 400);
-  const subject = getAddress(raw);
+  // R2: a 20-byte address, or a 32-byte V3 id. An address-form id (top 96 bits zero) is the address it pads.
+  const ref = parseSubject(raw);
+  if (ref === null || (formOf(ref) === "address" && !isAddress(ref, { strict: false }))) return c.json({ error: "not an address or a 32-byte subject id" }, 400);
+  if (formOf(ref) === "key-or-set") {
+    if (!hasNabla(chain)) return c.json({ error: `chain ${chainId} carries no NablaZ record` }, 404);
+    const indexedK = await indexedAt(c.req.url, chain);
+    if (indexedK === null) return c.json({ error: "indexer has no checkpoint for this chain yet" }, 503);
+    const k = await readKeySubject(chain, ref, BigInt(indexedK.number));
+    if (k.status !== 200 || !datedRequested(c.req.header(SERVE_HEADER))) return c.body(json(k.body), k.status, { "content-type": "application/json" });
+    const whenK = servedAsOf([indexedK]);
+    if (whenK === null) return c.json({ ready: false }, 503);
+    return c.body(json(datedBody(k.body, whenK)), 200, { "content-type": "application/json", ...datedHeaders(whenK) });
+  }
+  const subject = getAddress(ref);
   const a = lc(subject);
   const indexed = await indexedAt(c.req.url, chain);
   const asOfBlock = indexed === null ? null : BigInt(indexed.number);
@@ -687,7 +779,7 @@ app.get("/read/:chainId/:address", async (c) => {
   }
 
   const facts: Fact[] = [
-    ...recordFacts(records, nabla),
+    ...recordFacts(records, nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
     ...vaultPaymentFacts(vpay, nabla),
     ...permissionFacts(perms),
     ...paymentFacts(pays, permById),
@@ -710,6 +802,9 @@ app.get("/read/:chainId/:address", async (c) => {
           v1From: nablaStart(chain),
           v2From: recordV2Start(chain),
           to: asOfBlock,
+          NablaRecordV3: chain.nabla.NablaRecordV3,
+          v3From: recordV3Start(chain),
+          v3Placeholder: !!chain.nabla.NablaRecordV3 && lc(chain.nabla.NablaRecordV3) === lc(RECORD_V3_PLACEHOLDER.address) && !RECORD_V3_PLACEHOLDER.deployed,
         }),
       )
     : [];

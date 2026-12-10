@@ -45,6 +45,10 @@ export const KIND_NAMES = [
   // G1-E.
   "DESCRIPTOR_SET",
   "REFUSED",
+  // Record V3 (nablaz-protocol src/record/RecordKinds.sol at b459c309). ACTION_STATEMENT is a writer's kind on any
+  // emitter; KEY_SET_CHANGED is record-managed on NablaRecordV3 only (kindName below).
+  "ACTION_STATEMENT",
+  "KEY_SET_CHANGED",
 ] as const;
 /**
  * Kind 0 (bytes32(0)): written by NablaAccountV3_2 on the controller's delegate branch when no descriptor applies,
@@ -62,10 +66,32 @@ export const KIND: Record<KindName, Hex> = {
 
 const KIND_BY_HASH = new Map<Hex, KindName>([...KIND_NAMES, UNPRICEABLE].map((n) => [KIND[n], n]));
 
-/** The kind's name, or null for a hash that is not a known kind. */
-export function kindName(kind: Hex): KindName | null {
-  return KIND_BY_HASH.get(kind.toLowerCase() as Hex) ?? null;
+/**
+ * The kind's name, or null for a hash that is not a known kind. KEY_SET_CHANGED is named only on NablaRecordV3
+ * (record-v3.md §7 R5): V3 writes it itself, while v1 and V2 do not refuse the name, so there it is any writer's
+ * chosen hash and is read as an unknown kind.
+ */
+export function kindName(kind: Hex, x: { v3: boolean } = { v3: false }): KindName | null {
+  const n = KIND_BY_HASH.get(kind.toLowerCase() as Hex) ?? null;
+  return n === "KEY_SET_CHANGED" && !x.v3 ? null : n;
 }
+
+/** RecordKinds.isAccountAuthority: kinds that state a change to the account's own authority (R4, F11). */
+export const ACCOUNT_AUTHORITY_KINDS = new Set<KindName>([
+  "ACCOUNT_OPENED",
+  "CONTROLLER_ROTATED",
+  "IMPLEMENTATION_CHANGED",
+  "DEPENDENCY_SET",
+  "GRANT_SET",
+  "GRANT_REVOKED",
+  "KILL_SWITCH",
+  "HOOK_SURFACE_SET",
+  "GUARDIAN_SET",
+  "RECOVERY_INITIATED",
+  "RECOVERY_CANCELLED",
+  "RISK_TIER_SET",
+  "DESCRIPTOR_SET",
+]);
 
 export const OBLIGATION_KINDS = new Set<KindName>(["OBLIGATION_OPENED", "REPAY", "OBLIGATION_CLOSED"]);
 

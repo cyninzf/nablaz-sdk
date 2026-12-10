@@ -180,15 +180,62 @@ export function exposure(canonicalMandate: boolean, grants: ExposureGrant[], asO
 
 // ── Facts ───────────────────────────────────────────────────────────
 
+/** True for a NablaRecordV3 row: its V3 fields are present (R1: null on v1 and V2 rows, never on V3). */
+export const isV3Row = (r: Row) => r.evidenceDigest !== null && r.evidenceDigest !== undefined;
+
+/** R6: what a reader that does not hold the evidence octets may say. Never "verified". */
+export const EVIDENCE_NOT_CHECKED = "evidence stated, not checked";
+export const NO_EVIDENCE = "no evidence stated";
+/** R7: a cite into an emitter the record does not check. */
+export const CITE_UNCHECKED = "unresolved pointer, not checked";
+/** R4 / F11: a v1/V2 authority entry after the account handed off to NablaRecordV3. */
+export const AUTHORITY_IGNORED = "authority entry after the account's hand-off to NablaRecordV3: kept, not counted as the account's authority";
+
+/** How the reader resolved one cite (R7), keyed by the citing row's id. */
+export type CiteResolution = {
+  /** The cited emitter is NablaRecordV2 or V3 on this chain: the record checked the entry existed when it was written. */
+  checkedAtWrite: boolean;
+  /** The cited row, when indexed. */
+  entry: Row | null;
+};
+
+/** R6 and R7 terms of a V3 row: evidence, claimed time, cite. Pure. */
+export function v3Terms(r: Row, cite_: CiteResolution | undefined): Record<string, unknown> {
+  const alg = Number(r.digestAlg);
+  const occurred = BigInt(r.occurredAt);
+  const out: Record<string, unknown> = {
+    evidence:
+      alg === 0
+        ? { status: NO_EVIDENCE }
+        : { status: EVIDENCE_NOT_CHECKED, digestAlg: alg, evidenceDigest: r.evidenceDigest },
+    // occurredAt is the writer's claim; `time` (the anchor) is the one that counts.
+    occurredAt: occurred === 0n ? null : { claimed: occurred.toString(), anchorTime: String(r.time), afterAnchor: occurred > BigInt(r.time) },
+  };
+  if (r.citesRecord) {
+    const c = { record: r.citesRecord, subject: r.citesSubject, seq: String(r.citesSeq) };
+    if (cite_?.checkedAtWrite) {
+      out.cites = { ...c, checkedAtWrite: true, entry: cite_.entry ? { ...cite(cite_.entry), kindName: cite_.entry.kindName, writer: cite_.entry.writer } : null, ...(cite_.entry ? {} : { note: "cited entry not indexed in this read" }) };
+    } else {
+      out.cites = { ...c, checkedAtWrite: false, status: CITE_UNCHECKED };
+    }
+  }
+  return out;
+}
+
 /**
  * Record entries: a NablaZ account's own entries carry its NablaZ label; an entry any other subject wrote about
  * itself is a self-statement (f) (S248); an entry another writer placed is that writer's attestation (e).
+ * NablaRecordV3 (record-v3.md §7 R6): no grounded label from V3 at all until P5's gate is answered for V3. A V3 self-
+ * write is (f), whoever the subject is, and evidence presence never moves the label. A v1/V2 authority entry after
+ * the hand-off (R4) is not the account's authority, so it never takes the NablaZ label either.
  */
-export function recordFacts(rows: Row[], nabla: NablaLabel | null): Fact[] {
+export function recordFacts(rows: Row[], nabla: NablaLabel | null, cites: Map<string, CiteResolution> = new Map()): Fact[] {
   return rows.map((r) => {
     const self = same(r.writer, r.subject);
+    const v3 = isV3Row(r);
+    const grounded = nabla !== null && !v3 && !r.authorityIgnored;
     const { label, shape } =
-      self && nabla !== null
+      self && grounded
         ? nabla
         : self
           ? { label: selfStatementLabel(r.writer), shape: "f" }
@@ -197,12 +244,78 @@ export function recordFacts(rows: Row[], nabla: NablaLabel | null): Fact[] {
       source: "nablaz:record",
       label,
       shape,
-      // seq is per record (NablaRecord and NablaRecordV2 each keep their own), so the fact names its emitter.
-      terms: plain(r, ["emitter", "kindName", "kind", "writer", "writerAuth", "counterparty", "counterpartyAuth", "policyHash", "policyVersion", "asset", "amount", "obligationRef", "seq"]),
+      // seq is per record (NablaRecord, NablaRecordV2 and NablaRecordV3 each keep their own), so the fact names its
+      // emitter; an entry's identity is (emitter, subject, seq) (R3).
+      terms: {
+        ...plain(r, ["emitter", "kindName", "kind", "writer", "writerAuth", "counterparty", "counterpartyAuth", "policyHash", "policyVersion", "asset", "amount", "obligationRef", "seq"]),
+        ...(v3 ? v3Terms(r, cites.get(r.id)) : {}),
+        ...(r.authorityIgnored ? { authority: AUTHORITY_IGNORED } : {}),
+      },
       cite: cite(r),
       reproduce: render("1-record-entries", { chainId: r.chainId, subject: r.subject, record: r.emitter }),
     };
   });
+}
+
+// ── Key and set subjects (record-v3.md §7 R5) ──────────────────────
+
+export type SignerMember = {
+  member: Hex;
+  form: "address" | "key";
+  /** Key members: the verifier named in the first 20 bytes, and its keyType if the verifier is listed. */
+  verifier?: Hex;
+  keyType?: Hex | null;
+  /** P-256 WebAuthn key members only: the web sign-in's id for the same passkey, keccak256(0x04 ‖ qx ‖ qy). */
+  webPublicKeyId?: Hex;
+};
+
+export type SignersView =
+  | { displayable: false; reason: string }
+  | {
+      displayable: true;
+      genesis: { threshold: string; members: SignerMember[]; cite: ReturnType<typeof cite> };
+      /** Each SignerSetChanged in order, with whether its KEY_SET_CHANGED entry (same seq, V3) states the same set. */
+      changes: { seq: string; threshold: string; members: SignerMember[]; setHash: Hex; entryMatches: boolean; cite: ReturnType<typeof cite> }[];
+      current: { threshold: string; members: SignerMember[]; setHash: Hex };
+    };
+
+const byPosition = (a: Row, b: Row) => (BigInt(a.blockNumber) === BigInt(b.blockNumber) ? a.logIndex - b.logIndex : BigInt(a.blockNumber) < BigInt(b.blockNumber) ? -1 : 1);
+
+/**
+ * R5: who a key or set subject is. SubjectGenesis (once), then each SignerSetChanged in order; the current set is the
+ * last. Not displayable without a genesis, or when the id recomputed from the genesis preimage differs (idMatches).
+ * KEY_SET_CHANGED counts only from V3 rows (kindName names it nowhere else).
+ */
+export function signersView(
+  rows: Row[],
+  entries: Row[],
+  describe: (member: Hex) => SignerMember,
+): SignersView {
+  const sorted = [...rows].sort(byPosition);
+  const genesis = sorted.filter((r) => r.event === "GENESIS");
+  if (genesis.length === 0) return { displayable: false, reason: "no SubjectGenesis indexed for this id" };
+  if (genesis.length > 1) return { displayable: false, reason: "more than one SubjectGenesis for this id" };
+  const g = genesis[0]!;
+  if (g.idMatches !== true) return { displayable: false, reason: "the genesis preimage does not hash to this id; not displayed (R5)" };
+  const keySetEntries = entries.filter((e) => e.kindName === "KEY_SET_CHANGED" && isV3Row(e) && same(e.emitter, g.emitter));
+  const changes = sorted
+    .filter((r) => r.event === "CHANGED")
+    .map((r) => ({
+      seq: String(r.seq),
+      threshold: String(r.threshold),
+      members: (r.members as Hex[]).map(describe),
+      setHash: r.setHash as Hex,
+      entryMatches: keySetEntries.some((e) => String(e.seq) === String(r.seq) && same(e.counterpartyAuth, r.setHash) && String(e.amount) === String(r.threshold)),
+      cite: cite(r),
+    }));
+  const genesisView = { threshold: String(g.threshold), members: (g.members as Hex[]).map(describe), cite: cite(g) };
+  const last = changes.at(-1);
+  return {
+    displayable: true,
+    genesis: genesisView,
+    changes,
+    current: last ? { threshold: last.threshold, members: last.members, setHash: last.setHash } : { threshold: genesisView.threshold, members: genesisView.members, setHash: g.setHash as Hex },
+  };
 }
 
 /** Vault payment pairs (R-S187-1) with the authorization chain (R-D2B-4). */
