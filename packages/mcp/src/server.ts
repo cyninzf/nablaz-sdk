@@ -20,7 +20,7 @@ export const READ_TOOL_TITLE = "Read indexed facts about an address";
 
 /** Two sentences: the source-and-label model and what a nothing-indexed note means. */
 export const READ_TOOL_DESCRIPTION =
-  "Returns every fact the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON: each fact names its source, carries a permission label of shape (a) to (e), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
+  "Returns every fact the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON: each fact names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
   "A note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain.";
 
 /** How much of a reader error body the server-side log keeps. */

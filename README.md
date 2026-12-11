@@ -119,7 +119,7 @@ is a read over public logs.
   source starts at Y" while the indexer is below the source's start), and every fact that is not
   determinable, stated as text.
 
-Every permission label has one of five shapes:
+Every label has one of six shapes:
 
 | Shape | Label | Where it comes from |
 |---|---|---|
@@ -128,6 +128,7 @@ Every permission label has one of five shapes:
 | (c) | not determinable | an enforcer in no vendor list, terms that do not decode, a non-canonical NablaZ account |
 | (d) | no limit on amount or call | a delegation whose caveats only restrict the call or the redeemer |
 | (e) | third-party attestation, writer named | Agent Credit Lines; record entries another writer placed; ERC-8004 feedback, the rater named |
+| (f) | self-statement — written by `<writer>` about itself | record entries an address that is not a NablaZ account wrote about itself, the writer named. The label says who wrote the entry, not what the entry claims |
 
 The MetaMask enforcer table is generated from the vendor's `Deployments.md` at a pinned commit
 (`scripts/gen-enforcers.ts`, `src/generated/enforcers.json`). A test fails when the vendor's main branch

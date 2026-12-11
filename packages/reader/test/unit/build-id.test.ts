@@ -3,16 +3,19 @@
 // pinned id. S243 moved it on purpose, fe32cfae51 (the S230 five-chain reindex, 79b09b4) to d34ee21008 (the Base
 // EIP-3009 rail vehicle): until that vehicle deploys, the live schema still runs fe32cfae51. A change that moves it on
 // purpose (indexing src, ponder.schema.ts, or the evaluated ponder.config.ts) is a full reindex, and updates this pin
-// in the same PR.
+// in the same PR. S248 moved it on purpose, d34ee21008 to 930d23666f (the (f) self-statement label, src/labels.ts and
+// src/read.ts): a reindex-class vehicle that does not deploy on its own. It rides the record-V3 reader vehicle (two
+// emitters, new decoders, a reindex anyway); #63 (QN head gate, d34ee21008) merges and cuts over first. The pin
+// always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "d34ee21008";
+const PINNED = "930d23666f";
 
 describe("Ponder build id", () => {
-  it(`HEAD still hashes to ${PINNED} (the S243 rail vehicle's id)`, () => {
+  it(`HEAD still hashes to ${PINNED} (the S248 (f) label vehicle's id)`, () => {
     // Every RPC name must be set for ponder.config.ts to evaluate; the values are not hashed.
     const env: Record<string, string> = { PATH: process.env.PATH!, HOME: process.env.HOME ?? "" };
     for (const c of Object.values(CHAINS)) env[c.rpcEnv] = env[c.groundingRpcEnv] = "http://127.0.0.1:1";

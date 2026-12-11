@@ -90,7 +90,7 @@ Each fact has `source`, `label`, `shape`, `terms`, `cite` (`chainId`, `block`, `
 
 | `source` | Row | Label it carries |
 |---|---|---|
-| `nablaz:record` | a `RecordEntry` about the address | the account's NablaZ label if the account wrote it; otherwise (e), naming the writer |
+| `nablaz:record` | a `RecordEntry` about the address | the account's NablaZ label if a NablaZ account wrote it about itself; (f), naming the writer, if any other address wrote it about itself; otherwise (e), naming the writer |
 | `nablaz:vault_payment` | a grantee-vault settlement: USDC `AuthorizationUsed` paired with its `Transfer` | the account's NablaZ label, or (c) when the account has no NablaZ label |
 | `coinbase:spend_permission` | a `SpendPermissionApproved` (status and use count included) | `(a) allowance, per period` |
 | `coinbase:spend_permission_payment` | a `SpendPermissionUsed` | its permission's label |
@@ -108,9 +108,9 @@ transaction. A settlement writes no `NablaRecord` entry (README, "What it writes
 In a vault payment, `terms.submitter` is the address that sent the settlement transaction. It is not the
 counterparty. The counterparty is `terms.payee`, the `Transfer` recipient (README).
 
-## The five label shapes
+## The six label shapes
 
-Every label has one of five shapes (`packages/reader/src/labels.ts`, `LABEL`; R-S189-3 AMENDED 3):
+Every label has one of six shapes (`packages/reader/src/labels.ts`, `LABEL`; R-S189-3 AMENDED 3; (f) S248):
 
 - **(a) allowance.** The amount is bounded. The label lists how: per period, total, per call, per
   execution or streamed, for example `(a) allowance, per period`. A NablaZ account whose implementation is
@@ -127,6 +127,9 @@ Every label has one of five shapes (`packages/reader/src/labels.ts`, `LABEL`; R-
   limit neither the amount nor the call.
 - **(e) third-party attestation, writer named.** Another party wrote the fact, and the label ends with that
   writer's address: a record entry the subject did not write, or an Agent Credit Lines event.
+- **(f) self-statement.** The subject wrote the record entry about itself, and the subject is not a NablaZ
+  account: `(f) self-statement — written by <writer> about itself`, with the writer's address. The label says
+  who wrote the entry, whatever its kind; it does not say the entry's claim holds.
 
 A delegation with a `LogicalOrWrapperEnforcer` takes the weakest group the redeemer can pick: (d) if any
 group is (d), otherwise (c) if any group is (c), otherwise `any of {…}`, with every group listed in
@@ -217,7 +220,7 @@ relay a read:
 - no score, verdict or ranking of an address;
 - no "trust", "reputation" or "credit bureau" wording;
 <!-- banned:end -->
-- no label beyond the five shapes, and no shape inferred where the reader wrote (c);
+- no label beyond the six shapes, and no shape inferred where the reader wrote (c);
 - never "an agent" for a payer;
 - never a claim that nothing happened, only "nothing indexed" in the stated range;
 - never a conclusion that two payees are or are not the same person: chain data cannot show it.

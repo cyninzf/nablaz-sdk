@@ -5,7 +5,7 @@
 // (nothing indexed is reported as such; R-S190-5/6 wording), s3 §6.4a reader note (exposure).
 
 import { getAddress, type Address, type Hex } from "viem";
-import { LABEL, attestationLabel, type NablaLabel } from "./labels.ts";
+import { LABEL, attestationLabel, selfStatementLabel, type NablaLabel } from "./labels.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "./derive.ts";
 import { RPC_VAR, render } from "./oneliners.ts";
 
@@ -180,14 +180,23 @@ export function exposure(canonicalMandate: boolean, grants: ExposureGrant[], asO
 
 // ── Facts ───────────────────────────────────────────────────────────
 
-/** Record entries: the account's own entries carry its NablaZ label; entries another writer placed are that writer's attestation. */
+/**
+ * Record entries: a NablaZ account's own entries carry its NablaZ label; an entry any other subject wrote about
+ * itself is a self-statement (f) (S248); an entry another writer placed is that writer's attestation (e).
+ */
 export function recordFacts(rows: Row[], nabla: NablaLabel | null): Fact[] {
   return rows.map((r) => {
-    const own = same(r.writer, r.subject) && nabla !== null;
+    const self = same(r.writer, r.subject);
+    const { label, shape } =
+      self && nabla !== null
+        ? nabla
+        : self
+          ? { label: selfStatementLabel(r.writer), shape: "f" }
+          : { label: attestationLabel(r.writer), shape: "e" };
     return {
       source: "nablaz:record",
-      label: own ? nabla!.label : attestationLabel(r.writer),
-      shape: own ? nabla!.shape : "e",
+      label,
+      shape,
       // seq is per record (NablaRecord and NablaRecordV2 each keep their own), so the fact names its emitter.
       terms: plain(r, ["emitter", "kindName", "kind", "writer", "writerAuth", "counterparty", "counterpartyAuth", "policyHash", "policyVersion", "asset", "amount", "obligationRef", "seq"]),
       cite: cite(r),
@@ -287,7 +296,7 @@ export function creditLineFacts(rows: Row[]): Fact[] {
 export const RAIL_SOURCE = "eip3009:authorized_transfer";
 /** Ruling 2: the label says exactly what the rail is. "x402" is never asserted per row. */
 export const RAIL_LABEL = "EIP-3009 authorized transfer";
-/** The rail is not a permission object, so it takes no (a)–(e) shape. */
+/** The rail is not a permission object, so it takes no (a)–(f) shape. */
 export const RAIL_SHAPE = "rail";
 
 const pad32 = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}` as Hex;
