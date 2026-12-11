@@ -35,9 +35,10 @@ NablaZ sources, where deployed:
 - `NablaRecordV3` (Arbitrum One only), a second emitter beside V2, not its successor: `RecordEntryV3` into the same
   `record_entries` rows (its own decoder; `bytes32` subjects; the evidence fields below), `SubjectGenesis` and
   `SignerSetChanged` (who a key or set subject is), `AuthorityEpochAdvanced`, `VerifierAdded`, and its own
-  `ConsentRegistered` / `ConsentRevoked`. Until the deploy PR pins the deployed address and block, the configured
-  address is the CREATE2 prediction at nablaz-protocol `b537f8b` (`0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8`), and
-  `/read` notes it as a placeholder. See "Record V3" below.
+  `ConsentRegistered` / `ConsentRevoked`. The address is the CREATE2 address of nablaz-protocol `b537f8b`'s record
+  (`0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8`), indexed from block 531,718,896, before any deployment can exist there.
+  Whether it is deployed at a read's block is read from the chain (its runtime code hash), and a V3 coverage note says
+  so when it is not. See "Record V3" below.
 - `AccountCreated` from `NablaAccountFactoryPermanent` and `AccountRegistryV6`, to discover accounts.
 - ERC-1967 `Upgraded` on every discovered account proxy.
 - USDC `AuthorizationUsed` and `Transfer` where the authorizer or sender is a grantee vault. Vaults are

@@ -123,6 +123,10 @@ transaction. A settlement writes no `NablaRecord` entry (README, "What it writes
 `NablaRecordV3`. Say which one each entry came from (`terms.emitter`). `seq` is per record: V2's seq 0 and V3's seq 0
 are two entries. Order across records by block and log index, never by seq.
 
+The `NablaRecordV3` coverage note can carry what the chain shows at the read's block: `(no code at this address at
+this block: not deployed)`, `(the code at this address at this block is not NablaRecordV3's)`, or `(deployment not
+determined: the code read failed)`. Relay it as written. Without one, the record is deployed at that block.
+
 A V3 entry's `terms` add:
 
 - `evidence`: `no evidence stated`, or `evidence stated, not checked` with `digestAlg` and `evidenceDigest`. The
