@@ -1,6 +1,6 @@
-# Proposal: frozen-index watchdog (S249, SE). Written, not built, not deployed
+# Frozen-index watchdog (S249 proposal, RULED S249; replay done S250). Not built, not deployed
 
-**Status:** proposal for a CTO ruling. Nothing here runs anywhere. It ships with the R-S232-6 reopen pin (`packages/reader/test/unit/head.test.ts`, "R-S232-6 reopen pin (S249)"), which measures the problem it answers: a frozen Linea index reads current for 0-12 s after each observed head advance (13 samples at 1 s), then 503 until the index moves.
+**Status:** ruled by the CTO in S249 (§6). The replay came first, as ruled, and is done (S250, §5). The in-reader wiring is a separate PR, after the CTO reads the replay. Nothing here runs anywhere yet. It ships with the R-S232-6 reopen pin (`packages/reader/test/unit/head.test.ts`, "R-S232-6 reopen pin (S249)"), which measures the problem it answers: a frozen Linea index reads current for 0-12 s after each observed head advance (13 samples at 1 s), then 503 until the index moves.
 
 ## 1. The gap it closes
 
@@ -35,8 +35,8 @@ Clear the alarm when C's indexed number moves again. It is edge-triggered: one a
 ## 3. Where it would run (the S249 ruling applies)
 
 - **Not in a Codespace.** S249 standing rule: no soak or watch runs in a Codespace (idle auto-stop at 45 min killed the S249 soak twice).
-- **Preferred: inside the reader, on the background head refresh** that already reads every chain's head every 10 s (`headCache().start`, S246). It already holds both inputs (indexed checkpoints and heads). The alarm would be a log line and a Sentry event (`captureMessage`, fingerprint per chain), plus a read-only field on `/ready/head`. It would not be a `/ready` status change. The gate stays the gate.
-- **Alternative:** a Sentry cron or metric monitor fed by that log line. A second always-on host is not needed for this one.
+- **RULED (S249): inside the reader, on the background head refresh** that already reads every chain's head every 10 s (`headCache().start`, S246). It already holds both inputs (indexed checkpoints and heads). The alarm would be a log line and a Sentry event (`captureMessage`, fingerprint per chain), plus a read-only field on `/ready/head`. It would not be a `/ready` status change. The gate stays the gate.
+- The rejected alternative, a Sentry cron or metric monitor fed by that log line, is not used.
 
 ## 4. What it is not
 
@@ -44,7 +44,7 @@ Clear the alarm when C's indexed number moves again. It is edge-triggered: one a
 - Not a fix for the R-S232-6 reopen. That instant stays unreadable gate-side (S248). The watchdog bounds how long a freeze can hide to 180 s plus one refresh.
 - No automatic action: it never restarts, stops or redeploys anything.
 
-## 5. Tests to write when ruled (not in this PR)
+## 5. Tests and replay (S250: written and run)
 
 A pure function `frozenIndexWatch(prev, sample, nowMs)` → `{state, alarms}`, unit-tested on:
 - a 200 s freeze with the chain's head advancing → one alarm at 180 s, one clear when the index moves;
@@ -53,8 +53,24 @@ A pure function `frozenIndexWatch(prev, sample, nowMs)` → `{state, alarms}`, u
 - a stalled head (stall detector territory) → no watchdog alarm;
 - replay over the S247/S248 captures (`/workspaces/s247-capture`, `/workspaces/s248-capture/exact`) → alarm count on the known Dec 8 live Linea freeze and zero elsewhere.
 
-## 6. For the ruling
+**S250, done.**
+- **Function:** `packages/reader/src/api/frozen-index-watch.ts`, pure and not imported by anything that runs.
+- **Tests:** `packages/reader/test/unit/frozen-index-watch.test.ts`, covering every case above, plus:
+  - a CONDITION-2 GUARD that fails if "head advanced inside the window" is dropped;
+  - a CONSEQUENCE PIN: a held wait past 180 s pages the held chains.
+- **Replay:** `docs/measurements/s250-watchdog-replay.mjs`, with its output in `docs/measurements/s250-watchdog-replay.md`.
+- **Results:**
+  - **0 alarms in all six windows.** The longest held wait was 110 s, and the longest Linea wait 50 s.
+  - **The expectation above was wrong.** The "known Dec 8 live Linea freeze" (01:27–01:28Z, and the 04:03Z case) is an ~18–19 s wait after a ~116–120 s Linea gap, not a freeze over 180 s. A 180 s rule cannot fire on it by design. That instant is the R-S232-6 reopen (§4).
+  - **Reported, not tuned:** the threshold stays 180 s.
 
-- The threshold (180 s) and the "head > indexed" form of condition 2.
-- Where it runs (§3; in-reader recommended).
-- Whether the replay in §5 is required before it is built, or after.
+## 6. Rulings (CTO, S249)
+
+- **Rule:** adopted as written in §2:
+  - 180 s threshold;
+  - condition 2 in its "head > indexed AND head advanced at least once inside the window" form;
+  - edge-triggered, one alarm and one clear per freeze.
+- **Placement:** inside the reader, on the existing 10 s background head refresh (`headCache().start`). Output is a log line, a Sentry `captureMessage` (fingerprint per chain), and a read-only field on `/ready/head`. It never changes `/ready`'s answer, the 15 s tolerance, the 12 s grace, holdGate or the stall detector.
+- **Order:**
+  1. Replay over the S247/S248 captures first, and report every firing. Done in S250 (§5): no firing.
+  2. Wire it into the reader, in a separate PR, after the CTO reads the replay.
