@@ -6,11 +6,18 @@
 //   G (another) writes one entry about itself on V3 only.
 // The indexer runs from scratch over the window and serves; GET /read for H and G must name each entry's emitter
 // distinctly, and a record source holding nothing (v1 for H; v1 and V2 for G) is noted for that source only: an
-// address with entries on V2 or V3 never reads as having nothing on the record. No mainnet transaction.
+// address with entries on V2 or V3 never reads as having nothing on the record.
+// S250 RESERVED_CONSENT_ID (#385): K (a key-held EOA) signs two consents with the sdk's builder, identical but for the
+// id. The one under OPENER_CLOSE is refused by the real contract (RESERVED_CONSENT_ID), a correctly signed control
+// under another id lands, and the reader indexes the control only: no entry it serves carries the marker as a consent
+// id, so OPENER_CLOSE_NOTE never meets one. No mainnet transaction.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { concat, createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, stringToHex, type Abi, type Address, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, concat, createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, stringToHex, type Abi, type Address, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { addressId, buildConsentV3, type ConsentV3 } from "@nablaz/sdk/record-v3";
+import { OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
 import { arbitrum } from "viem/chains";
 import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
 import { CHAINS, RECORD_V3_PLACEHOLDER } from "../../src/chains";
@@ -33,6 +40,10 @@ const V3 = getAddress(RECORD_V3_PLACEHOLDER.address);
 const H = getAddress("0x00000000000000000000000000000000005250a1");
 const G = getAddress("0x00000000000000000000000000000000005250b2");
 const lc = (a: string) => a.toLowerCase();
+// K signs, so it is a key-held EOA (a test key, never funded on any chain).
+const K_KEY = keccak256(stringToHex("nablaz-sdk S250 fork test K"));
+const K = privateKeyToAccount(K_KEY);
+const CONTROL_ID = keccak256(stringToHex("S250 control consent"));
 
 const entry = (subject: Address, policyVersion: number) => ({
   subject,
@@ -49,12 +60,25 @@ const entry = (subject: Address, policyVersion: number) => ({
   source: ZERO32,
 });
 
+const consent = (consentId: Hex, validUntil: bigint): ConsentV3 => ({
+  subject: addressId(K.address),
+  writer: addressId(H),
+  kinds: [ACTION_STATEMENT],
+  counterparty: ZERO32,
+  scope: ZERO32,
+  validAfter: 0n,
+  validUntil,
+  maxEntries: 1n,
+  consentId,
+});
+
 type Read = { facts: { source: string; label: string; shape: string; terms: Record<string, any> }[]; notes: string[]; authorityEpoch?: { epoch: string; meaning: string; advances: unknown[] } };
 
 let anvil: Anvil;
 let served: Served;
 const reads: Record<string, Read> = {};
 const preDeployCode: Record<string, Hex | undefined> = {};
+const reserved = { errorName: "" as string | undefined, controlLanded: false };
 
 beforeAll(async () => {
   anvil = await startAnvil(FORK_BLOCK);
@@ -68,6 +92,8 @@ beforeAll(async () => {
     if (r.status !== "success") throw new Error(`tx reverted: ${hash}`);
     return r;
   };
+  preDeployCode[K.address] = await pub.getCode({ address: K.address });
+  await test.setBalance({ address: K.address, value: 10n ** 20n });
   for (const a of [H, G]) {
     preDeployCode[a] = await pub.getCode({ address: a });
     await test.impersonateAccount({ address: a });
@@ -80,6 +106,25 @@ beforeAll(async () => {
   await send(H, V3, encodeFunctionData({ abi: built.abi, functionName: "write", args: [entry(H, 3)] }));
   await send(G, V3, encodeFunctionData({ abi: built.abi, functionName: "write", args: [entry(G, 3)] }));
   await send(H, V3, encodeFunctionData({ abi: built.abi, functionName: "advanceEpoch", args: [] }));
+
+  // RESERVED_CONSENT_ID: both consents signed by K at its current epoch (0), the only difference the id.
+  const where = { chainId: 42161, record: V3 };
+  const until = (await pub.getBlock()).timestamp + 86_400n;
+  const signed = async (id: Hex) => {
+    const c = consent(id, until);
+    const epoch = (await pub.readContract({ address: V3, abi: built.abi, functionName: "authorityEpoch", args: [c.subject] })) as bigint;
+    const sig = await K.signTypedData(buildConsentV3(where, c, { subjectEpoch: epoch }) as Parameters<typeof K.signTypedData>[0]);
+    return [c, { threshold: 1n, members: [K.address], sigs: [sig] }] as const;
+  };
+  try {
+    await pub.simulateContract({ account: K.address, address: V3, abi: built.abi, functionName: "registerConsent", args: await signed(OPENER_CLOSE) });
+    reserved.errorName = "(no revert)";
+  } catch (e) {
+    const r = e instanceof BaseError ? e.walk((x) => x instanceof ContractFunctionRevertedError) : null;
+    reserved.errorName = r instanceof ContractFunctionRevertedError ? r.data?.errorName : `(other: ${String(e).split("\n")[0]})`;
+  }
+  const control = await wallet.sendTransaction({ account: K, to: V3, data: encodeFunctionData({ abi: built.abi, functionName: "registerConsent", args: await signed(CONTROL_ID) }), chain: arbitrum });
+  reserved.controlLanded = (await pub.waitForTransactionReceipt({ hash: control })).status === "success";
   // eth_blockNumber directly: viem caches getBlockNumber.
   const endBlock = Number(await pub.request({ method: "eth_blockNumber" }));
   // Ponder treats blocks within 180 s of head as unfinalized; one block an hour later puts the window behind it.
@@ -88,7 +133,7 @@ beforeAll(async () => {
 
   served = await indexOnce({ rpcUrl: anvil.url, startBlock: FORK_BLOCK + 1, endBlock, serve: true });
   try {
-    for (const a of [H, G]) {
+    for (const a of [H, G, K.address]) {
       const r = await fetch(`${served.url}/read/42161/${a}`);
       if (r.status !== 200) throw new Error(`/read ${a}: ${r.status} ${await r.text()}`);
       reads[a] = (await r.json()) as Read;
@@ -169,5 +214,26 @@ describe("GET /read: an address v1 and V2 hold nothing for, V3 holds an entry", 
   });
   it("G advanced no epoch: none is stated", () => {
     expect(reads[G]!.authorityEpoch).toBeUndefined();
+  });
+});
+
+describe("RESERVED_CONSENT_ID (#385) on the real contract, and what the reader then serves", () => {
+  it("K is code-free at the pin", () => {
+    expect(preDeployCode[K.address] ?? "0x").toBe("0x");
+  });
+  it("a correctly signed consent under OPENER_CLOSE is refused RESERVED_CONSENT_ID", () => {
+    expect(reserved.errorName).toBe("RESERVED_CONSENT_ID");
+  });
+  it("the control, signed the same way under another id, lands", () => {
+    expect(reserved.controlLanded).toBe(true);
+  });
+  it("K's read carries the control's CONSENT_GRANTED, and no entry carries the marker", () => {
+    const facts = recordFacts(K.address);
+    const granted = facts.filter((f) => f.terms.kindName === "CONSENT_GRANTED");
+    expect(granted.map((f) => lc(f.terms.writerAuth))).toEqual([lc(CONTROL_ID)]);
+    for (const f of facts) {
+      expect(lc(f.terms.writerAuth)).not.toBe(lc(OPENER_CLOSE));
+      expect(f.terms.writerAuthNote).toBeUndefined();
+    }
   });
 });
