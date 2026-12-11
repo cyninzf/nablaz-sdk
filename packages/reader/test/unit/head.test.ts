@@ -596,3 +596,67 @@ describe("nextBlockCache (S248 QN)", () => {
     expect(await p).toBeNull();
   });
 });
+
+describe("R-S232-6 reopen pin (S249): a FROZEN index on the pre-advance head, the open row in head.ts", () => {
+  // The open row (head.ts, "Open row, not fixed here"; S248, live 2026-12-08 01:28:00): right after a head advance the
+  // grace calls a FROZEN chain current while its index sits exactly on the pre-advance head. At that instant nothing
+  // the gate reads tells it from a batch that has not yet logged the block. These tests PIN that behaviour and its
+  // bound. If a change makes the gate catch the freeze, they fail: update them deliberately, with the ruling.
+  const T = T0 + 2_000;
+  const LINEA_PRE = 32718635;
+  const others = (w: number): ChainHead[] => [at("base", [62637000, w - 2], [62637040, w]), at("arbitrum", [527799000, w - 2], [527799030, w])];
+
+  it("PIN: frozen at the pre-advance head is READ CURRENT inside the grace (identical inputs to GRACE PIN)", () => {
+    const frozen: ChainHead = { chain: "linea", indexed: { number: LINEA_PRE, timestamp: T - 16 }, head: { ...head(LINEA_PRE + 1, T), advance: { fromNumber: BigInt(LINEA_PRE), sinceMs: 2_000 } } };
+    const lags = frontierLags([frozen, ...others(T + 2)], (T + 2) * 1000);
+    expect(lags[0]).toEqual({ chain: "linea", current: true, lagSeconds: 16 });
+    expect(ready(lags)).toBe(true);
+  });
+
+  it("BOUND: the grace ends it, and the NEXT advance gives a frozen index no new grace (it is behind the new pre-advance head)", () => {
+    const frozenAt = (headNumber: number, headTs: number, fromNumber: number, sinceMs: number): ChainHead => ({
+      chain: "linea",
+      indexed: { number: LINEA_PRE, timestamp: T - 16 },
+      head: { ...head(headNumber, headTs), advance: { fromNumber: BigInt(fromNumber), sinceMs } },
+    });
+    // Grace spent, no further advance: 503.
+    expect(frontierLags([frozenAt(LINEA_PRE + 1, T, LINEA_PRE, 12_001), ...others(T + 12)], (T + 12) * 1000)[0]).toMatchObject({ current: false });
+    // Linea's next block seen by the next refresh: the advance is from LINEA_PRE + 1, which the frozen index never
+    // reached, so the proviso fails at once: 503 with no second window.
+    expect(frontierLags([frozenAt(LINEA_PRE + 2, T + 10, LINEA_PRE + 1, 0), ...others(T + 10)], (T + 10) * 1000)[0]).toMatchObject({ current: false });
+  });
+
+  it("END TO END through headCache, 1 s samples: one reopen window, at most the grace long, then 503 until the index moves", async () => {
+    // Linea: block LINEA_PRE at T-16, the next at T, the one after at T+25 (a 25 s gap). The index froze on LINEA_PRE.
+    // Base and Arbitrum advance every second and their index keeps up. The head cache refreshes every 10 s as hosted.
+    let t = (T - 30) * 1000;
+    const lineaHead = (w: number): HeadBlock => (w < T ? { number: BigInt(LINEA_PRE), timestamp: BigInt(T - 16) } : w < T + 25 ? { number: BigInt(LINEA_PRE + 1), timestamp: BigInt(T) } : { number: BigInt(LINEA_PRE + 2), timestamp: BigInt(T + 25) });
+    const cache = headCache(async (chain) => {
+      const w = Math.floor(t / 1000);
+      return chain === "linea" ? lineaHead(w) : { number: BigInt(1_000_000 + w), timestamp: BigInt(w) };
+    }, () => t);
+    const currentAt: number[] = [];
+    for (let w = T - 30; w <= T + 60; w++) {
+      t = w * 1000;
+      const [l, b, a] = await Promise.all([cache.head("linea"), cache.head("base"), cache.head("arbitrum")]);
+      const lags = frontierLags(
+        [
+          { chain: "linea", indexed: { number: LINEA_PRE, timestamp: T - 16 }, head: l },
+          { chain: "base", indexed: { number: 1_000_000 + w - 1, timestamp: w - 1 }, head: b },
+          { chain: "arbitrum", indexed: { number: 1_000_000 + w - 1, timestamp: w - 1 }, head: a },
+        ],
+        t,
+      );
+      if (lags[0]!.current && w >= T) currentAt.push(w - T);
+    }
+    // Measured S249: samples 0..12 s after the advance is observed (13 samples, the 12 s grace inclusive).
+    // The pinned defect: some samples after Linea's block T read current although the index is frozen...
+    expect(currentAt.length).toBeGreaterThan(0);
+    // ...all inside ONE window that starts at the observed advance and lasts at most the grace...
+    const first = currentAt[0]!;
+    expect(currentAt).toEqual(Array.from({ length: currentAt.length }, (_, i) => first + i));
+    expect(currentAt.length).toBeLessThanOrEqual(HEAD_ADVANCE_GRACE_SECONDS + 1);
+    // ...and nothing after it, through the next Linea block and 35 s beyond.
+    expect(Math.max(...currentAt)).toBeLessThanOrEqual(first + HEAD_ADVANCE_GRACE_SECONDS);
+  });
+});
