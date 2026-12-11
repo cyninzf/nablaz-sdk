@@ -11,7 +11,9 @@
     ".": "./src/index.ts",
     "./abis": "./src/generated/abis.ts",
     "./addresses": "./src/generated/addresses.ts",
-    "./vault": "./src/vault.ts"
+    "./vault": "./src/vault.ts",
+    "./record-v3": "./src/record-v3.ts",
+    "./record-v3-rules": "./src/record-v3-rules.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
