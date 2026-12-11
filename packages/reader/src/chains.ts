@@ -50,10 +50,10 @@ export type ChainSources = {
     recordV2StartBlock: number | null;
     /**
      * NablaRecordV3 (record-v3.md §7, S248): the second emitter beside V2, with bytes32 subjects and evidence fields.
-     * NOT DEPLOYED: see RECORD_V3_PLACEHOLDER.
+     * Arbitrum only: see RECORD_V3_ARBITRUM.
      */
     NablaRecordV3: Address | null;
-    /** Where NablaRecordV3's source starts. A placeholder until the deploy PR pins its deployment block. */
+    /** Where NablaRecordV3's source starts: a block before any deployment can exist (RECORD_V3_ARBITRUM). */
     recordV3StartBlock: number | null;
   };
   external: {
@@ -139,19 +139,19 @@ const SPM: Address = "0xf85210B21cC50302F477BA56686d2019dC9b67Ad";
 const DM: Address = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3";
 
 /**
- * NablaRecordV3 on Arbitrum One: a PLACEHOLDER. Nothing is deployed there and no transaction was sent (S248).
- * `address` is the CREATE2 prediction printed by nablaz-protocol docs/architecture/record-v3.md §9 §R3-2 at b537f8b
- * (#385; salt keccak256("NablaZ.NablaRecordV3.v1"), VERIFIER_DELAY 48 h, init-code hash 0xc51e980f…e1f0e28d). S250:
- * moved from the b459c309 prediction 0x67514a06…0E45f495; the record's bytecode changed since (#381's two passes and
- * #385, record-v3.md §R3-2 "what moved"). Reproduced from a local build of b537f8b (test/fixtures/record-v3/PROVENANCE.md). It moves with
- * any change to src/record, so the deploy PR replaces it with the manifest address, and `startBlock` with the
- * deployment block. `startBlock` is the
- * spec's fork pin, 531,718,896: V3 was built against that block, so it cannot have been deployed before it.
+ * NablaRecordV3 on Arbitrum One. `address` is the CREATE2 address of nablaz-protocol b537f8b's record (record-v3.md
+ * §9 §R3-2, deploy sheet s249 §3; salt keccak256("NablaZ.NablaRecordV3.v1"), VERIFIER_DELAY 48 h, init-code hash
+ * 0xc51e980f…e1f0e28d), reproduced from a local build (test/fixtures/record-v3/PROVENANCE.md). It moves with any change
+ * to proto src/record.
+ *
+ * S250 Path A (CTO): `startBlock` is the spec's fork pin, 531,718,896, and stays there after the deploy. Only code
+ * whose init code hashes to this address can ever sit at it, so no log can exist there before the deploy, and indexing
+ * from an earlier block is exact. Nothing here depends on the deploy, so the deploy does not move the build id.
+ * Whether the record is deployed at a read's block is read from the chain by the API (src/api/record-v3-deployment.ts).
  */
-export const RECORD_V3_PLACEHOLDER = {
+export const RECORD_V3_ARBITRUM = {
   address: "0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8" as Address,
   startBlock: 531_718_896,
-  deployed: false,
 } as const;
 
 export const CHAINS: Record<number, ChainSources> = {
@@ -172,8 +172,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: arb.NablaAccountV3_2.address,
       startBlock: Math.min(arb.NablaRecord.deployBlock, arb.NablaAccountFactoryPermanent.deployBlock, arb.AccountRegistryV6.deployBlock),
       recordV2StartBlock: arb.NablaRecordV2.deployBlock,
-      NablaRecordV3: RECORD_V3_PLACEHOLDER.address,
-      recordV3StartBlock: RECORD_V3_PLACEHOLDER.startBlock,
+      NablaRecordV3: RECORD_V3_ARBITRUM.address,
+      recordV3StartBlock: RECORD_V3_ARBITRUM.startBlock,
     },
     external: {
       SpendPermissionManager: SPM,
@@ -387,7 +387,7 @@ export function recordV2Start(c: ChainSources, env = process.env): number | null
   return env.READER_START_BLOCK ? Number(env.READER_START_BLOCK) : c.nabla.recordV2StartBlock;
 }
 
-/** Where NablaRecordV3 starts indexing: its (placeholder) start block, unless READER_START_BLOCK overrides it. */
+/** Where NablaRecordV3 starts indexing: its configured start block, unless READER_START_BLOCK overrides it. */
 export function recordV3Start(c: ChainSources, env = process.env): number | null {
   if (c.nabla.recordV3StartBlock === null) return null;
   return env.READER_START_BLOCK ? Number(env.READER_START_BLOCK) : c.nabla.recordV3StartBlock;

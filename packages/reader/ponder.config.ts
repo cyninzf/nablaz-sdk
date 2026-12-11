@@ -58,7 +58,7 @@ const nablaOn = (c: EnabledChain) => sources.has("nabla") && hasNabla(c);
  */
 const recordV2On = (c: EnabledChain) =>
   nablaOn(c) && (endOverride === undefined || (startOverride ?? recordV2Start(c)!) <= endOverride);
-/** NablaRecordV3 (record-v3.md §7 R1), the same window rule as V2. Its Arbitrum address is a placeholder (src/chains.ts). */
+/** NablaRecordV3 (record-v3.md §7 R1), the same window rule as V2. Arbitrum only (src/chains.ts, RECORD_V3_ARBITRUM). */
 const recordV3On = (c: EnabledChain) =>
   nablaOn(c) && (endOverride === undefined || (startOverride ?? recordV3Start(c)!) <= endOverride);
 const externalOn = () => sources.has("external");

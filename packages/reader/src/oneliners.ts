@@ -5,7 +5,7 @@
 // test/fixtures/s3-6.4b-oneliners.txt. NablaRecordV3's line (S248) is the one renderer §6.4b does not print yet. The `reproduce` column of the external tables and the `reproduce`
 // field of every /read fact come from this module. RPC URLs stay as shell variables, never values.
 
-import { RECORD_V3_PLACEHOLDER } from "./chains.ts";
+import { RECORD_V3_ARBITRUM } from "./chains.ts";
 
 const RECORD = "0x80E937f9DEf48060308Ee00EC279d8448d4775b0";
 /**
@@ -33,10 +33,10 @@ const CONTROLLER_ROTATED = "0x9ff442701a7d3d6cc2fbf267a38248c62a68a4d4a432a3ee00
 
 /**
  * NablaRecordV3 (S248, record-v3.md §7): not in §6.4b, which predates it. A V3 row renders its own line with V3's event
- * and its 32-byte subject topic. The address and from-block are the placeholder's (src/chains.ts), until the deploy PR.
+ * and its 32-byte subject topic. The address and from-block are RECORD_V3_ARBITRUM's (src/chains.ts).
  */
-const RECORD_V3 = RECORD_V3_PLACEHOLDER.address;
-const RECORD_V3_FROM = String(RECORD_V3_PLACEHOLDER.startBlock);
+const RECORD_V3 = RECORD_V3_ARBITRUM.address;
+const RECORD_V3_FROM = String(RECORD_V3_ARBITRUM.startBlock);
 const RECORD_ENTRY_V3_SIG =
   "RecordEntryV3(bytes32 indexed subject,bytes32 indexed kind,bytes32 indexed writer,bytes32 writerAuth,bytes32 counterparty,bytes32 counterpartyAuth,bytes32 policyHash,uint32 policyVersion,address asset,uint256 amount,bytes32 amountCommitment,bytes32 obligationRef,bytes32 source,uint64 occurredAt,int32 digestAlg,bytes32 evidenceDigest,address citesRecord,bytes32 citesSubject,uint64 citesSeq,uint64 time,uint64 seq)";
 /** A subject as V3's topic1: an address left-padded to 32 bytes, a key or set id as is. */

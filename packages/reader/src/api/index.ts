@@ -29,9 +29,10 @@ import {
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
 import { erc20Abi, getAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
-import { RECORD_V3_PLACEHOLDER, enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
+import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
 import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
+import { recordV3Deployment, type RecordV3Deployment } from "./record-v3-deployment";
 import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "../labels";
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
@@ -537,12 +538,18 @@ async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint) 
   const facts = recordFacts(records, null, cites).sort((x, y) =>
     BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1,
   );
-  if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(rangeNoteV3(chain, asOfBlock));
+  if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(await rangeNoteV3(chain, asOfBlock));
   return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(facts), notes } };
 }
 
+/** Whether NablaRecordV3 is deployed at the read's block (S250 Path A: read from the chain, outside the build id). */
+async function v3DeploymentAt(chain: EnabledChain, asOfBlock: bigint): Promise<RecordV3Deployment | undefined> {
+  if (!chain.nabla.NablaRecordV3) return undefined;
+  return recordV3Deployment((publicClients as Record<string, PublicClient>)[chain.name]!, chain.chainId, chain.nabla.NablaRecordV3, asOfBlock);
+}
+
 /** The R-S190-5 note for NablaRecordV3 when it holds no entry about a key or set id. */
-function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): string {
+async function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): Promise<string> {
   const v3 = recordSources({
     NablaRecord: chain.nabla.NablaRecord!,
     NablaRecordV2: null,
@@ -551,7 +558,7 @@ function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): string {
     to: asOfBlock,
     NablaRecordV3: chain.nabla.NablaRecordV3,
     v3From: recordV3Start(chain),
-    v3Placeholder: lc(chain.nabla.NablaRecordV3!) === lc(RECORD_V3_PLACEHOLDER.address) && !RECORD_V3_PLACEHOLDER.deployed,
+    v3Deployment: await v3DeploymentAt(chain, asOfBlock),
   }).filter((x) => x.name === "NablaRecordV3");
   return recordCoverageNotes([], v3)[0]!.replace("about this address", "about this id");
 }
@@ -839,6 +846,8 @@ app.get("/read/:chainId/:address", async (c) => {
   // S240: the record sources are noted one per source (./record-coverage), so the merged "record" note below is
   // suppressed and the per-source notes take its place, first among the NablaZ notes.
   const nablaIndexed = hasNabla(chain) && sourcesOn().has("nabla");
+  // Read only when a V3 note can be written: the subject has no V3 entry (one eth_getCode, cached per bound).
+  const v3Deployment = nablaIndexed && chain.nabla.NablaRecordV3 && !records.some((r) => lc(r.emitter) === lc(chain.nabla.NablaRecordV3!)) ? await v3DeploymentAt(chain, asOfBlock) : undefined;
   const recordNotes = nablaIndexed
     ? recordCoverageNotes(
         records,
@@ -850,7 +859,7 @@ app.get("/read/:chainId/:address", async (c) => {
           to: asOfBlock,
           NablaRecordV3: chain.nabla.NablaRecordV3,
           v3From: recordV3Start(chain),
-          v3Placeholder: !!chain.nabla.NablaRecordV3 && lc(chain.nabla.NablaRecordV3) === lc(RECORD_V3_PLACEHOLDER.address) && !RECORD_V3_PLACEHOLDER.deployed,
+          v3Deployment: v3Deployment,
         }),
       )
     : [];

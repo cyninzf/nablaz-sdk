@@ -1,7 +1,8 @@
 // S250: the reader serves both record contracts in one GET /read. On an anvil fork of Arbitrum One, NablaRecordV3 as
 // compiled at nablaz-protocol b537f8b (test/fixtures/record-v3/NablaRecordV3.b537f8b.json) is deployed through the
-// CREATE2 deployer with the runbook's salt, so it lands at the placeholder address the reader is configured with
-// (src/chains.ts). Then, on the live NablaRecordV2 and on V3:
+// CREATE2 deployer with the runbook's salt, so it lands at the address the reader is configured with (src/chains.ts,
+// RECORD_V3_ARBITRUM). S250 Path A: its runtime code hash there is the deploy sheet's, and the API's chain read
+// (src/api/record-v3-deployment.ts) says absent at the pin and deployed after it. Then, on the live NablaRecordV2 and on V3:
 //   H (a fresh code-free address) writes one entry about itself on V2 and one on V3, then advances its epoch on V3;
 //   G (another) writes one entry about itself on V3 only.
 // The indexer runs from scratch over the window and serves; GET /read for H and G must name each entry's emitter
@@ -20,8 +21,9 @@ import { addressId, buildConsentV3, type ConsentV3 } from "@nablaz/sdk/record-v3
 import { OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
 import { arbitrum } from "viem/chains";
 import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
-import { CHAINS, RECORD_V3_PLACEHOLDER } from "../../src/chains";
+import { CHAINS, RECORD_V3_ARBITRUM } from "../../src/chains";
 import { OPENER_CLOSE_NOTE } from "../../src/record-v3";
+import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, type RecordV3Deployment } from "../../src/api/record-v3-deployment";
 import { indexOnce, startAnvil, type Anvil, type Served } from "./harness";
 
 // After V3's start block (531,718,896, the spec's pin) so its source is in the window; the block the spec's own
@@ -36,7 +38,7 @@ const ACTION_STATEMENT = keccak256(stringToHex("ACTION_STATEMENT"));
 const built = JSON.parse(readFileSync(new URL("../fixtures/record-v3/NablaRecordV3.b537f8b.json", import.meta.url), "utf8")) as { abi: Abi; initCode: Hex; create2: { address: Address } };
 const V1 = getAddress(CHAINS[42161]!.nabla.NablaRecord!);
 const V2 = getAddress(CHAINS[42161]!.nabla.NablaRecordV2!);
-const V3 = getAddress(RECORD_V3_PLACEHOLDER.address);
+const V3 = getAddress(RECORD_V3_ARBITRUM.address);
 const H = getAddress("0x00000000000000000000000000000000005250a1");
 const G = getAddress("0x00000000000000000000000000000000005250b2");
 const lc = (a: string) => a.toLowerCase();
@@ -78,6 +80,9 @@ let anvil: Anvil;
 let served: Served;
 const reads: Record<string, Read> = {};
 const preDeployCode: Record<string, Hex | undefined> = {};
+/** E: an address nothing was written about; its read carries the V3 coverage note as the served API words it. */
+const E = getAddress(keccak256(stringToHex("nablaz-sdk S250 fork test E")).slice(0, 42));
+const deployment: { codeHash?: Hex; atPin?: RecordV3Deployment; after?: RecordV3Deployment } = {};
 const reserved = { errorName: "" as string | undefined, controlLanded: false };
 
 beforeAll(async () => {
@@ -102,6 +107,10 @@ beforeAll(async () => {
   preDeployCode[V3] = await pub.getCode({ address: V3 });
 
   await send(H, CREATE2_DEPLOYER, concat([SALT, built.initCode]));
+  const deployedCode = await pub.getCode({ address: V3 });
+  deployment.codeHash = deployedCode ? keccak256(deployedCode) : undefined;
+  deployment.atPin = await recordV3Deployment(pub, 42161, V3, BigInt(FORK_BLOCK));
+  deployment.after = await recordV3Deployment(pub, 42161, V3, await pub.getBlockNumber({ cacheTime: 0 }));
   await send(H, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [entry(H, 2)] }));
   await send(H, V3, encodeFunctionData({ abi: built.abi, functionName: "write", args: [entry(H, 3)] }));
   await send(G, V3, encodeFunctionData({ abi: built.abi, functionName: "write", args: [entry(G, 3)] }));
@@ -133,7 +142,7 @@ beforeAll(async () => {
 
   served = await indexOnce({ rpcUrl: anvil.url, startBlock: FORK_BLOCK + 1, endBlock, serve: true });
   try {
-    for (const a of [H, G, K.address]) {
+    for (const a of [H, G, K.address, E]) {
       const r = await fetch(`${served.url}/read/42161/${a}`);
       if (r.status !== 200) throw new Error(`/read ${a}: ${r.status} ${await r.text()}`);
       reads[a] = (await r.json()) as Read;
@@ -150,9 +159,14 @@ afterAll(async () => {
 const recordFacts = (a: Address) => reads[a]!.facts.filter((f) => f.source === "nablaz:record");
 
 describe("setup", () => {
-  it("the compiled b537f8b record lands at the reader's placeholder address; nothing was there before", () => {
+  it("the compiled b537f8b record lands at the reader's configured address; nothing was there before", () => {
     expect(built.create2.address).toBe(V3);
     expect(preDeployCode[V3] ?? "0x").toBe("0x");
+  });
+  it("S250 Path A: its runtime code hash is the deploy sheet's, and the chain read says absent at the pin, deployed after", () => {
+    expect(deployment.codeHash).toBe(RECORD_V3_RUNTIME_CODEHASH);
+    expect(deployment.atPin).toBe("absent");
+    expect(deployment.after).toBe("deployed");
   });
   it("both holders are code-free at the pin", () => {
     expect(preDeployCode[H] ?? "0x").toBe("0x");
@@ -214,6 +228,14 @@ describe("GET /read: an address v1 and V2 hold nothing for, V3 holds an entry", 
   });
   it("G advanced no epoch: none is stated", () => {
     expect(reads[G]!.authorityEpoch).toBeUndefined();
+  });
+});
+
+describe("S250 Path A: the served V3 coverage note after the deploy", () => {
+  it("E, with nothing on any record, gets V3's note with no deployment qualifier: the record is deployed at the read's block", () => {
+    const notes = reads[E]!.notes.filter((n) => n.startsWith("NablaRecordV3 "));
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(new RegExp(`^NablaRecordV3 ${V3} entries about this address: nothing indexed \\(blocks \\d+\\.\\.\\d+\\)$`));
   });
 });
 

@@ -7,12 +7,13 @@
 
 import { readFileSync } from "node:fs";
 import { createECDH } from "node:crypto";
-import { concat, decodeEventLog, getContractAddress, keccak256, size, toEventSelector, type AbiEvent, type Hex } from "viem";
+import { concat, decodeEventLog, getContractAddress, keccak256, size, toEventSelector, type AbiEvent, type Address, type Hex } from "viem";
 import { addressId, kindId } from "@nablaz/sdk/record-v3";
 import { AUTHORITY_EPOCH_ADVANCED_MEANING as SDK_EPOCH_MEANING, KIND_OBLIGATION_CLOSED, KIND_OBLIGATION_OPENED, KIND_REPAY, OPENER_CLOSE as SDK_OPENER_CLOSE, obligationRefFor } from "@nablaz/sdk/record-v3-rules";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
-import { CHAINS, RECORD_V3_PLACEHOLDER } from "../../src/chains";
+import { CHAINS, RECORD_V3_ARBITRUM } from "../../src/chains";
+import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, resetRecordV3DeploymentCache, type RecordV3Deployment } from "../../src/api/record-v3-deployment";
 import { kindName, KIND } from "../../src/derive";
 import { LABEL, type NablaLabel } from "../../src/labels";
 import {
@@ -56,7 +57,7 @@ const decodeV3 = (l: CapLog) => decodeEventLog({ abi: NablaRecordV3Abi, topics: 
 const decodeV2 = (l: CapLog) => decodeEventLog({ abi: NablaRecordV2Abi, topics: l.topics as [Hex, ...Hex[]], data: l.data, strict: true });
 
 /** The captured record's local-EVM address stands for the configured V3 address (the placeholder) in stored rows. */
-const CONFIGURED_V3 = RECORD_V3_PLACEHOLDER.address.toLowerCase() as Hex;
+const CONFIGURED_V3 = RECORD_V3_ARBITRUM.address.toLowerCase() as Hex;
 const asConfigured = (a: Hex | null) => (a !== null && a.toLowerCase() === V3 ? CONFIGURED_V3 : a);
 
 /** One stored row, as the handlers in src/index.ts build it: v3Entry for V3, the raw args plus null V3 fields for V2. */
@@ -90,6 +91,7 @@ const built = JSON.parse(readFileSync(new URL("../fixtures/record-v3/NablaRecord
   abi: { type: string; name?: string }[];
   initCode: Hex;
   initCodeHash: Hex;
+  runtimeCodeChain42161: Hex;
   create2: { deployer: Hex; salt: Hex; address: Hex };
 };
 
@@ -318,7 +320,7 @@ describe("reproduce: a V3 fact's one-liner reads V3 with its 32-byte topic", () 
     const [eoa] = recordFacts(byName("eoa.write.evidence"), null);
     const [pk] = recordFacts(byName("passkey.write.next"), null);
     const [v2] = recordFacts(byName("v2.write"), null);
-    expect(eoa!.reproduce).toContain(`--address ${RECORD_V3_PLACEHOLDER.address} "RecordEntryV3(bytes32 indexed subject,`);
+    expect(eoa!.reproduce).toContain(`--address ${RECORD_V3_ARBITRUM.address} "RecordEntryV3(bytes32 indexed subject,`);
     expect(eoa!.reproduce).toContain(`--from-block 531718896`);
     expect(eoa!.reproduce.endsWith(` ${at("eoa.write.evidence")[0]!.topics[1]}`)).toBe(true);
     expect(pk!.reproduce.endsWith(` ${meta.passkeySubject!.toLowerCase()}`)).toBe(true);
@@ -379,24 +381,76 @@ describe("R9: obligations are emitter-scoped", () => {
   });
 });
 
-describe("config: V3 is a placeholder, Arbitrum only", () => {
-  it("Arbitrum carries the b537f8b CREATE2 prediction (S250), marked not deployed; no other chain carries V3", () => {
-    expect(CHAINS[42161]!.nabla.NablaRecordV3).toBe(RECORD_V3_PLACEHOLDER.address);
-    expect(RECORD_V3_PLACEHOLDER.address).toBe("0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8");
+describe("config: V3 on Arbitrum only, nothing in the build id depends on its deploy (S250 Path A)", () => {
+  it("Arbitrum carries the b537f8b CREATE2 address and the fixed start block; no deployed flag; no other chain carries V3", () => {
+    expect(CHAINS[42161]!.nabla.NablaRecordV3).toBe(RECORD_V3_ARBITRUM.address);
+    expect(RECORD_V3_ARBITRUM.address).toBe("0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8");
     // Recomputed from the compiled init code, not copied: CREATE2 deployer, salt, keccak256(init code).
     expect(keccak256(built.initCode)).toBe(built.initCodeHash);
     expect(built.initCodeHash).toBe("0xc51e980f189f9d331c67ab73bcd4513ca8bef383878d410e269a9020e1f0e28d");
-    expect(getContractAddress({ opcode: "CREATE2", from: built.create2.deployer, salt: built.create2.salt, bytecodeHash: keccak256(built.initCode) })).toBe(RECORD_V3_PLACEHOLDER.address);
-    expect(RECORD_V3_PLACEHOLDER.deployed).toBe(false);
+    expect(getContractAddress({ opcode: "CREATE2", from: built.create2.deployer, salt: built.create2.salt, bytecodeHash: keccak256(built.initCode) })).toBe(RECORD_V3_ARBITRUM.address);
+    expect(Object.keys(RECORD_V3_ARBITRUM).sort()).toEqual(["address", "startBlock"]);
     expect(CHAINS[42161]!.nabla.recordV3StartBlock).toBe(531_718_896);
     for (const c of Object.values(CHAINS).filter((x) => x.chainId !== 42161)) expect(c.nabla.NablaRecordV3).toBeNull();
   });
 
-  it("/read notes V3 as its own source and says its address is a placeholder", () => {
-    const sources = recordSources({ NablaRecord: CHAINS[42161]!.nabla.NablaRecord!, NablaRecordV2: CHAINS[42161]!.nabla.NablaRecordV2, v1From: 1, v2From: 2, to: 600_000_000n, NablaRecordV3: RECORD_V3_PLACEHOLDER.address, v3From: 531_718_896, v3Placeholder: true });
-    const notes = recordCoverageNotes([], sources);
-    expect(notes).toHaveLength(3);
-    expect(notes[2]).toBe(`NablaRecordV3 ${RECORD_V3_PLACEHOLDER.address} (placeholder address, not deployed) entries about this address: nothing indexed (blocks 531718896..600000000)`);
+  it("/read notes V3 as its own source, saying what the chain shows at the read's block", () => {
+    const note = (d?: RecordV3Deployment) =>
+      recordCoverageNotes([], recordSources({ NablaRecord: CHAINS[42161]!.nabla.NablaRecord!, NablaRecordV2: CHAINS[42161]!.nabla.NablaRecordV2, v1From: 1, v2From: 2, to: 600_000_000n, NablaRecordV3: RECORD_V3_ARBITRUM.address, v3From: 531_718_896, ...(d ? { v3Deployment: d } : {}) }));
+    expect(note("absent")).toHaveLength(3);
+    const tail = "entries about this address: nothing indexed (blocks 531718896..600000000)";
+    expect(note("absent")[2]).toBe(`NablaRecordV3 ${RECORD_V3_ARBITRUM.address} (no code at this address at this block: not deployed) ${tail}`);
+    expect(note("other-code")[2]).toBe(`NablaRecordV3 ${RECORD_V3_ARBITRUM.address} (the code at this address at this block is not NablaRecordV3's) ${tail}`);
+    expect(note("unknown")[2]).toBe(`NablaRecordV3 ${RECORD_V3_ARBITRUM.address} (deployment not determined: the code read failed) ${tail}`);
+    expect(note("deployed")[2]).toBe(`NablaRecordV3 ${RECORD_V3_ARBITRUM.address} ${tail}`);
+    expect(note(undefined)[2]).toBe(`NablaRecordV3 ${RECORD_V3_ARBITRUM.address} ${tail}`);
+  });
+});
+
+describe("S250 Path A: V3's deployment is read from the chain at the read's block, outside the build id", () => {
+  const A = RECORD_V3_ARBITRUM.address;
+  const fake = (deployedAt: bigint | null, code: Hex, opts: { fail?: boolean } = {}) => {
+    const calls: bigint[] = [];
+    return {
+      calls,
+      getCode: async ({ blockNumber }: { address: Address; blockNumber: bigint }) => {
+        calls.push(blockNumber);
+        if (opts.fail) throw new Error("rpc down");
+        return deployedAt !== null && blockNumber >= deployedAt ? code : undefined;
+      },
+    };
+  };
+  beforeEach(() => resetRecordV3DeploymentCache());
+
+  it("the pinned runtime code hash is the deploy sheet's (s249 §4)", () => {
+    expect(RECORD_V3_RUNTIME_CODEHASH).toBe("0x242d6c0277f504a37b6509b34f6d0f9dc729a44bbcd89b192910b21eb4dcbf6e");
+  });
+  it("absent before the deploy, deployed from it; each bound cached, never across it", async () => {
+    // A stand-in whose keccak256 is not the pin: it reads as other-code, so the pin is what makes "deployed".
+    const c = fake(100n, "0x6001");
+    expect(await recordV3Deployment(c, 42161, A, 99n)).toBe("absent");
+    expect(await recordV3Deployment(c, 42161, A, 50n)).toBe("absent");
+    expect(c.calls).toEqual([99n]);
+    expect(await recordV3Deployment(c, 42161, A, 100n)).toBe("other-code");
+    expect(await recordV3Deployment(c, 42161, A, 101n)).toBe("other-code");
+    expect(c.calls).toEqual([99n, 100n, 101n]);
+  });
+  it("the b537f8b runtime code (deployed at chain id 42161) reads deployed; later blocks come from the cache", async () => {
+    expect(keccak256(built.runtimeCodeChain42161)).toBe(RECORD_V3_RUNTIME_CODEHASH);
+    const c = fake(10n, built.runtimeCodeChain42161);
+    expect(await recordV3Deployment(c, 42161, A, 9n)).toBe("absent");
+    expect(await recordV3Deployment(c, 42161, A, 12n)).toBe("deployed");
+    expect(await recordV3Deployment(c, 42161, A, 10n)).toBe("deployed");
+    expect(await recordV3Deployment(c, 42161, A, 500n)).toBe("deployed");
+    expect(c.calls).toEqual([9n, 12n, 10n]);
+    expect(await recordV3Deployment(c, 42161, A, 8n)).toBe("absent");
+    expect(c.calls).toEqual([9n, 12n, 10n]);
+  });
+  it("a failed code read is unknown and is not cached", async () => {
+    const c = fake(null, "0x", { fail: true });
+    expect(await recordV3Deployment(c, 42161, A, 5n)).toBe("unknown");
+    expect(await recordV3Deployment(c, 42161, A, 5n)).toBe("unknown");
+    expect(c.calls).toEqual([5n, 5n]);
   });
 });
 
@@ -498,7 +552,7 @@ describe("S250 R5: an address subject's authority epoch (AuthorityEpochAdvanced,
 describe("S250: a V2 entry and a V3 entry about one holder, read together", () => {
   const holder = meta.holder!.toLowerCase();
   const held = rows.filter((r) => r.subject === holder);
-  const sources = recordSources({ NablaRecord: CHAINS[42161]!.nabla.NablaRecord!, NablaRecordV2: CHAINS[42161]!.nabla.NablaRecordV2, v1From: 1, v2From: 2, to: 600_000_000n, NablaRecordV3: RECORD_V3_PLACEHOLDER.address, v3From: 3, v3Placeholder: true });
+  const sources = recordSources({ NablaRecord: CHAINS[42161]!.nabla.NablaRecord!, NablaRecordV2: CHAINS[42161]!.nabla.NablaRecordV2, v1From: 1, v2From: 2, to: 600_000_000n, NablaRecordV3: RECORD_V3_ARBITRUM.address, v3From: 3, v3Deployment: "deployed" });
   it("both emitters' facts are in one read, each naming its own emitter", () => {
     const facts = recordFacts(held, null);
     const emitters = new Set(facts.map((f) => f.terms.emitter));
