@@ -11,13 +11,15 @@
 // 93bfd12ea5 with the CTO rulings on #65 (subjectParam in src/record-v3.ts); then (S250) 93bfd12ea5 to cc5e732db6,
 // reconciled with proto b537f8b: the placeholder's b537f8b CREATE2 address and AuthorityEpochAdvanced in the ABI
 // (ponder.config.ts), the authority_epochs table, its handler, and COUNTERPARTY_CONFIRMATION named. The same vehicle,
-// still reindex-class, not deployed. The pin always equals scripts/bid.mjs at the PR's head.
+// still reindex-class, not deployed. Then (S250 Path A, CTO) cc5e732db6 to d227a3fe62: the deployed flag left
+// src/chains.ts (the API reads deployment from the chain, src/api/record-v3-deployment.ts), so the V3 deploy changes
+// no hashed file and this id is the one the V3 build runs at. The pin always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "cc5e732db6";
+const PINNED = "d227a3fe62";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S250 reconcile)`, () => {
