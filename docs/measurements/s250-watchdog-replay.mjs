@@ -1,4 +1,4 @@
-// S250 replay: the frozen-index watchdog (packages/reader/src/api/frozen-index-watch.ts, ruled S249) over the captured
+// S250 replay: the frozen-index watchdog (packages/reader/src/api/frozen-index-watch.ts, ruled S249; FROZEN and HELD classes ruled S250) over the captured
 // windows the S247/S248 head-gate replays used, sampled at the reader's 10 s background head refresh. Read-only: no
 // network, no live reads. Run with node --experimental-strip-types (it imports the watchdog's .ts source).
 //
@@ -10,8 +10,8 @@
 // Linea, the newest recorded block with timestamp <= r - visibility, and for the other chains the block at r - 1 s
 // (number placed by the anchors, refined by --exact blocks). The index at r is each chain's last captured Ponder
 // "Indexed block" line at or before r. The log poller drops lines, so the capture can show an index standing still that
-// was not: every alarm is printed with the evidence that tells the two apart (whether the next captured block is
-// frozenAt + 1, and the longest silence of the whole log, all chains, inside the run).
+// was not: every event is printed with the evidence that tells the two apart (whether the next captured block is
+// its index + 1, and the longest silence of the whole log, all chains, inside the run).
 import { readFileSync } from "node:fs";
 import { FROZEN_INDEX_ALARM_MS, frozenIndexWatch } from "../../packages/reader/src/api/frozen-index-watch.ts";
 
@@ -65,8 +65,16 @@ function replayWindow(label, file, fromMs, toMs) {
   const { IDX, anyT } = loadLog(file);
   let state = null;
   const events = [];
-  const runs = {}; // chain -> [{start, end, maxLen, alarmed, lineaGapAtStart}]
-  const open = {};
+  // Per chain, three kinds of run, each as [{start, end, fired}]: the function's own FROZEN window and HELD run, and the
+  // class-blind wait (index unchanged AND head > indexed, whatever other chains do), the S250 first-pass measure.
+  const runs = { frozen: {}, held: {}, wait: {} };
+  const open = { frozen: {}, held: {}, wait: {} };
+  const track = (kind, c, start, t, fired) => {
+    const cur = open[kind][c];
+    if (cur && cur.start !== start) { (runs[kind][c] ??= []).push(cur); delete open[kind][c]; }
+    if (start !== null) { open[kind][c] ??= { start, end: t, fired: false }; open[kind][c].end = t; if (fired) open[kind][c].fired = true; }
+  };
+  const waitStart = {}, waitIdx = {};
   let ticks = 0, headless = 0;
   for (let t = fromMs; t <= toMs; t += TICK_MS) {
     ticks++;
@@ -75,20 +83,18 @@ function replayWindow(label, file, fromMs, toMs) {
     const res = frozenIndexWatch(state, sample, t);
     state = res.state;
     for (const e of res.alarms) events.push({ ...e, label });
-    const lineaS = sample.find((x) => x.chain === "linea");
-    const lineaInGap = lineaS.indexed !== null && lineaS.head !== null && lineaS.head <= lineaS.indexed;
-    for (const c of CHAINS) {
-      const st = state.chains[c]; const start = st?.runStartMs ?? null;
-      const cur = open[c];
-      if (cur && cur.start !== start) { (runs[c] ??= []).push(cur); delete open[c]; }
-      if (start !== null) {
-        open[c] ??= { start, end: t, alarmed: false, lineaGapAtStart: lineaInGap };
-        open[c].end = t;
-        if (st.alarmedRunStartMs === start) open[c].alarmed = true;
-      }
+    for (const x of sample) {
+      const c = x.chain, st = state.chains[c];
+      if (x.indexed === null || x.head === null) continue;
+      if (waitIdx[c] !== x.indexed || !(x.head > x.indexed)) waitStart[c] = null;
+      if (x.head > x.indexed && waitStart[c] == null) waitStart[c] = t;
+      waitIdx[c] = x.indexed;
+      track("wait", c, waitStart[c], t, false);
+      track("frozen", c, st?.frozenStartMs ?? null, t, st?.frozenRunStartMs === st?.frozenStartMs && st?.frozenAtMs != null);
+      track("held", c, st?.heldStartMs ?? null, t, st?.heldAtMs != null);
     }
   }
-  for (const c of CHAINS) if (open[c]) (runs[c] ??= []).push(open[c]);
+  for (const k of Object.keys(open)) for (const c of CHAINS) if (open[k][c]) (runs[k][c] ??= []).push(open[k][c]);
   return { label, file, fromMs, toMs, ticks, headless, events, runs, IDX, anyT };
 }
 
@@ -98,30 +104,33 @@ console.log(`# S250 frozen-index watchdog replay (threshold ${FROZEN_INDEX_ALARM
 console.log("## Windows\n\n| Window | Ponder log | From | To | Samples | Samples with a head unknown |\n|---|---|---|---|---|---|");
 for (const w of windows) console.log(`| ${w.label} | \`${w.file}\` | ${iso(w.fromMs)} | ${iso(w.toMs)} | ${w.ticks} | ${w.headless} |`);
 
-console.log("\n## Alarms\n\n| Window | Chain | Run start | Alarm | Clear | Frozen for | Frozen at | Next captured block | Longest log silence in run (all chains) |\n|---|---|---|---|---|---|---|---|---|");
+console.log("\n## Events (FROZEN = the alarm; HELD = a notice)\n\n| Window | Chain | Class | Run start | Fired | Cleared | Duration | Index at | Quiet chain(s) | Next captured block | Longest log silence in run (all chains) |\n|---|---|---|---|---|---|---|---|---|---|---|");
 let n = 0;
 for (const w of windows) {
-  const al = w.events.filter((e) => e.kind === "alarm");
-  for (const a of al) {
+  for (const a of w.events.filter((e) => e.kind === "frozen" || e.kind === "held")) {
     n++;
-    const clr = w.events.find((e) => e.kind === "clear" && e.chain === a.chain && e.runStartMs === a.runStartMs);
+    const clrKind = a.kind === "frozen" ? "frozen-clear" : "held-clear";
+    const clr = w.events.find((e) => e.kind === clrKind && e.chain === a.chain && e.runStartMs === a.runStartMs && e.atMs > a.atMs);
     const end = clr ? clr.atMs : w.toMs;
     const s = w.IDX[a.chain] ?? []; const r = lastAtOrBefore(s, end);
-    const nextN = r >= 0 ? s[r][1] : null; const frozen = Number(a.indexed);
-    const nextTxt = clr ? `${nextN} (${nextN === frozen + 1 ? "consecutive: the index really stood still" : `skips ${nextN - frozen - 1}: capture dropped lines`})` : "none in window";
-    console.log(`| ${w.label} | ${a.chain} | ${iso(a.runStartMs)} | ${iso(a.atMs)} | ${clr ? iso(clr.atMs) : "open at window end"} | ${Math.round((end - a.runStartMs) / 1000)} s | ${frozen} | ${nextTxt} | ${maxSilence(w.anyT, a.runStartMs, end)} s |`);
+    const nextN = r >= 0 ? s[r][1] : null; const at = Number(a.indexed);
+    const nextTxt = nextN === at ? "unchanged" : `${nextN} (${nextN === at + 1 ? "consecutive" : `skips ${nextN - at - 1}: capture dropped lines`})`;
+    console.log(`| ${w.label} | ${a.chain} | ${a.kind.toUpperCase()} | ${iso(a.runStartMs)} | ${iso(a.atMs)} | ${clr ? iso(clr.atMs) : "open at window end"} | ${Math.round((end - a.runStartMs) / 1000)} s | ${at} | ${a.quiet ? a.quiet.join(", ") : "-"} | ${nextTxt} | ${maxSilence(w.anyT, a.runStartMs, end)} s |`);
   }
 }
-if (n === 0) console.log("| (none) | | | | | | | | |");
+if (n === 0) console.log("| (none) | | | | | | | | | | |");
 
-console.log("\n## Per chain: longest wait that did NOT alarm, and held waits\n");
-console.log("A wait is a run of samples with the index unchanged and head > indexed. \"Held\" = a non-Linea wait that began while Linea had nothing to index (Linea head = indexed): the omnichain hold behind a Linea gap.\n");
-console.log("| Window | Chain | Alarms | Longest non-alarming wait | at | Longest held wait (non-Linea) | at |\n|---|---|---|---|---|---|---|");
+console.log("\n## Per chain: longest runs that did NOT fire\n");
+console.log("Frozen window: index unchanged, head > indexed, no chain quiet (reset by any quiet sample). Held run: index unchanged, head > indexed, some other chain quiet. Wait: index unchanged and head > indexed, class-blind (the first-pass measure; held waits then were 110 s at most).\n");
+console.log("| Window | Chain | Frozen | Held | Longest frozen window | at | Longest held run | at | quiet | Longest wait (class-blind) | at |\n|---|---|---|---|---|---|---|---|---|---|---|");
+const len = (r) => Math.round((r.end - r.start) / 1000);
+const longest = (rs) => (rs ?? []).filter((r) => !r.fired).sort((a, b) => len(b) - len(a))[0];
 for (const w of windows) for (const c of CHAINS) {
-  const rs = w.runs[c] ?? [];
-  const len = (r) => Math.round((r.end - r.start) / 1000);
-  const quiet = rs.filter((r) => !r.alarmed).sort((a, b) => len(b) - len(a))[0];
-  const held = c === "linea" ? null : rs.filter((r) => r.lineaGapAtStart).sort((a, b) => len(b) - len(a))[0];
-  const alarms = w.events.filter((e) => e.kind === "alarm" && e.chain === c).length;
-  console.log(`| ${w.label} | ${c} | ${alarms} | ${quiet ? `${len(quiet)} s` : "-"} | ${quiet ? iso(quiet.start) : ""} | ${c === "linea" ? "n/a" : held ? `${len(held)} s` : "-"} | ${held ? iso(held.start) : ""} |`);
+  const f = longest(w.runs.frozen[c]), h = longest(w.runs.held[c]), x = longest(w.runs.wait[c]);
+  const nf = w.events.filter((e) => e.kind === "frozen" && e.chain === c).length, nh = w.events.filter((e) => e.kind === "held" && e.chain === c).length;
+  const fmt = (r) => (r ? [`${len(r)} s`, iso(r.start)] : ["-", ""]);
+  // The quiet chain(s) over the longest held run: every chain quiet at some sample of it.
+  let q = "";
+  if (h) { const set = new Set(); for (let t = h.start; t <= h.end; t += TICK_MS) for (const d of CHAINS) { if (d === c) continue; const s = w.IDX[d] ?? []; const r = lastAtOrBefore(s, t); const hd = headAt(d, t); if (r >= 0 && hd !== null && hd === s[r][1]) set.add(d); } q = [...set].sort().join(", "); }
+  console.log(`| ${w.label} | ${c} | ${nf} | ${nh} | ${fmt(f).join(" | ")} | ${fmt(h).join(" | ")} | ${q} | ${fmt(x).join(" | ")} |`);
 }

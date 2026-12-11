@@ -1,21 +1,22 @@
-// Frozen-index watchdog (S249 ruling, docs/reader/s249-frozen-index-watchdog.md §2). PURE and NOT WIRED: nothing in the
-// running reader imports this file (S250: replay first, the in-reader wiring is a separate PR after the CTO reads it).
+// Frozen-index watchdog (docs/reader/s249-frozen-index-watchdog.md §2; ruled S249, two classes ruled S250). PURE and
+// NOT WIRED: nothing in the running reader imports this file (replay first; the in-reader wiring is a separate PR).
 //
-// The rule, per chain C, read at each sample (the reader will sample on its 10 s background head refresh):
-//   1. C's indexed block number is unchanged, AND
-//   2. C's head number is greater than C's indexed number at every sample, and has advanced at least once inside the
-//      window,
-// for MORE THAN 180 s of wall time -> ONE alarm. Cleared when C's indexed number moves again (edge-triggered: one alarm,
-// one clear per freeze).
+// A chain Q is QUIET at a sample when head_Q == indexed_Q (nothing to index). Quiet is decided per sample, over every
+// chain in it, before any chain's windows move. For each chain C, at each sample (the reader will sample on its 10 s
+// background head refresh), two classes are told apart:
 //
-// The window is the current run of samples over which both hold continuously: it starts at the first sample where C's
-// indexed number is the current one AND head > indexed, and resets when either fails. "Advanced inside the window"
-// means some head number later in the run exceeds the head number at the run's first sample. A chain whose head does
-// not move (a Linea gap: head = indexed; a stalled head: the stall detector's case) never fires.
+//   FROZEN (the alarm): for MORE THAN 180 s continuously, C's indexed number is unchanged, head > indexed, the head has
+//     advanced at least once inside the window, AND no chain is quiet at any sample of the window. A sample where any
+//     chain is quiet RESETS C's frozen window. One "frozen" event per freeze; one "frozen-clear" when C's indexed
+//     number moves again.
+//   HELD (a notice, never a page): for MORE THAN 180 s continuously, C's indexed number is unchanged, head > indexed,
+//     AND some other chain is quiet. One "held" event per run naming the quiet chain(s) seen in the run, one
+//     "held-clear" when the run ends (the index moves, head <= indexed, or no chain is quiet).
 //
-// It never changes /ready, the 15 s tolerance, the 12 s grace, holdGate or the stall detector. It only reports.
+// A chain whose head does not move never reaches FROZEN (a stalled head is the 300 s stall detector's case). It never
+// changes /ready, the 15 s tolerance, the 12 s grace, holdGate or the stall detector. It only reports.
 
-/** Wall time, in ms, the index may stand still with work waiting before the alarm (ruled S249). Strictly more than. */
+/** Wall time, in ms, a window must exceed before its event (ruled S249, kept S250). Strictly more than. */
 export const FROZEN_INDEX_ALARM_MS = 180_000;
 
 /** One chain at one instant: its indexed block number (Ponder checkpoint) and its cached head number. */
@@ -24,66 +25,102 @@ export type WatchSample = { chain: string; indexed: number | bigint | null | und
 type ChainState = {
   /** The indexed number the current state is about. */
   indexed: bigint;
-  /** Start of the current run (index unchanged AND head > indexed at every sample), or null when not in a run. */
-  runStartMs: number | null;
-  /** Head number at the run's first sample. */
-  runStartHead: bigint | null;
-  /** Whether some head number inside the run exceeded runStartHead. */
-  headAdvanced: boolean;
-  /** Set once the run has fired; cleared only when the indexed number moves. */
-  alarmedAtMs: number | null;
-  /** Start of the run that fired (kept for the clear's duration). */
-  alarmedRunStartMs: number | null;
+  /** FROZEN window: start, head at its first sample, whether the head advanced inside it. Null when not in one. */
+  frozenStartMs: number | null;
+  frozenStartHead: bigint | null;
+  frozenHeadAdvanced: boolean;
+  /** Set once FROZEN fired (and the window it fired on); cleared only when the indexed number moves. */
+  frozenAtMs: number | null;
+  frozenRunStartMs: number | null;
+  /** HELD run: start and the quiet chains seen in it. Null when not in one. */
+  heldStartMs: number | null;
+  heldQuiet: string[];
+  /** Set once HELD fired on the current run. */
+  heldAtMs: number | null;
 };
 
 export type WatchState = { chains: Record<string, ChainState> };
 
 export type WatchEvent =
-  | { kind: "alarm"; chain: string; atMs: number; runStartMs: number; indexed: bigint; head: bigint }
-  | { kind: "clear"; chain: string; atMs: number; runStartMs: number; alarmedAtMs: number; indexed: bigint; frozenAt: bigint };
+  | { kind: "frozen"; chain: string; atMs: number; runStartMs: number; indexed: bigint; head: bigint }
+  | { kind: "frozen-clear"; chain: string; atMs: number; runStartMs: number; frozenAtMs: number; indexed: bigint; frozenAt: bigint }
+  | { kind: "held"; chain: string; atMs: number; runStartMs: number; indexed: bigint; head: bigint; quiet: string[] }
+  | { kind: "held-clear"; chain: string; atMs: number; runStartMs: number; heldAtMs: number; quiet: string[] };
 
 const big = (v: number | bigint): bigint => (typeof v === "bigint" ? v : BigInt(v));
+const known = (s: WatchSample): s is WatchSample & { indexed: number | bigint; head: number | bigint } =>
+  s.indexed !== null && s.indexed !== undefined && s.head !== null && s.head !== undefined;
 
 /**
  * Advance the watch by one sample. `prev` null starts fresh. A chain whose indexed or head number is missing in this
- * sample keeps its state unchanged (no information is not progress, and not a freeze either).
+ * sample keeps its state unchanged and is not quiet (no information is not progress, and not a freeze either).
  */
 export function frozenIndexWatch(prev: WatchState | null, sample: readonly WatchSample[], nowMs: number): { state: WatchState; alarms: WatchEvent[] } {
   const chains: Record<string, ChainState> = { ...(prev?.chains ?? {}) };
   const alarms: WatchEvent[] = [];
+  const quietNow = sample.filter(known).filter((s) => big(s.head) === big(s.indexed)).map((s) => s.chain);
+
   for (const s of sample) {
-    if (s.indexed === null || s.indexed === undefined || s.head === null || s.head === undefined) continue;
+    if (!known(s)) continue;
     const indexed = big(s.indexed);
     const head = big(s.head);
-    let c = chains[s.chain] ? { ...chains[s.chain]! } : null;
+    const was = chains[s.chain];
+    let c: ChainState | null = was ? { ...was, heldQuiet: [...was.heldQuiet] } : null;
+
+    const endHeld = (cs: ChainState) => {
+      if (cs.heldAtMs !== null) alarms.push({ kind: "held-clear", chain: s.chain, atMs: nowMs, runStartMs: cs.heldStartMs!, heldAtMs: cs.heldAtMs, quiet: cs.heldQuiet });
+      cs.heldStartMs = null;
+      cs.heldQuiet = [];
+      cs.heldAtMs = null;
+    };
+    const endFrozenWindow = (cs: ChainState) => {
+      cs.frozenStartMs = null;
+      cs.frozenStartHead = null;
+      cs.frozenHeadAdvanced = false;
+    };
 
     if (!c || c.indexed !== indexed) {
-      // The index moved (or first sight): clear a raised alarm, then start over from this sample.
-      if (c && c.alarmedAtMs !== null) {
-        alarms.push({ kind: "clear", chain: s.chain, atMs: nowMs, runStartMs: c.alarmedRunStartMs!, alarmedAtMs: c.alarmedAtMs, indexed, frozenAt: c.indexed });
+      // The index moved (or first sight): clear what was raised, then start over from this sample.
+      if (c) {
+        endHeld(c);
+        if (c.frozenAtMs !== null) {
+          alarms.push({ kind: "frozen-clear", chain: s.chain, atMs: nowMs, runStartMs: c.frozenRunStartMs!, frozenAtMs: c.frozenAtMs, indexed, frozenAt: c.indexed });
+        }
       }
-      c = { indexed, runStartMs: null, runStartHead: null, headAdvanced: false, alarmedAtMs: null, alarmedRunStartMs: null };
+      c = { indexed, frozenStartMs: null, frozenStartHead: null, frozenHeadAdvanced: false, frozenAtMs: null, frozenRunStartMs: null, heldStartMs: null, heldQuiet: [], heldAtMs: null };
     }
 
-    if (head > indexed) {
-      if (c.runStartMs === null) {
-        c.runStartMs = nowMs;
-        c.runStartHead = head;
-        c.headAdvanced = false;
-      } else if (head > c.runStartHead!) {
-        c.headAdvanced = true;
+    const quietOthers = quietNow.filter((q) => q !== s.chain);
+    if (head > indexed && quietOthers.length > 0) {
+      // HELD class: some other chain has nothing to index. This sample resets the FROZEN window.
+      endFrozenWindow(c);
+      if (c.heldStartMs === null) c.heldStartMs = nowMs;
+      for (const q of quietOthers) if (!c.heldQuiet.includes(q)) c.heldQuiet.push(q);
+      c.heldQuiet.sort();
+      if (c.heldAtMs === null && nowMs - c.heldStartMs > FROZEN_INDEX_ALARM_MS) {
+        c.heldAtMs = nowMs;
+        alarms.push({ kind: "held", chain: s.chain, atMs: nowMs, runStartMs: c.heldStartMs, indexed, head, quiet: [...c.heldQuiet] });
       }
-      if (c.alarmedAtMs === null && c.headAdvanced && nowMs - c.runStartMs > FROZEN_INDEX_ALARM_MS) {
-        c.alarmedAtMs = nowMs;
-        c.alarmedRunStartMs = c.runStartMs;
-        alarms.push({ kind: "alarm", chain: s.chain, atMs: nowMs, runStartMs: c.runStartMs, indexed, head });
+    } else if (head > indexed) {
+      // FROZEN class: work waiting and no chain quiet. The HELD run, if any, ends here.
+      endHeld(c);
+      if (c.frozenStartMs === null) {
+        c.frozenStartMs = nowMs;
+        c.frozenStartHead = head;
+        c.frozenHeadAdvanced = false;
+      } else if (head > c.frozenStartHead!) {
+        c.frozenHeadAdvanced = true;
+      }
+      if (c.frozenAtMs === null && c.frozenHeadAdvanced && nowMs - c.frozenStartMs > FROZEN_INDEX_ALARM_MS) {
+        c.frozenAtMs = nowMs;
+        c.frozenRunStartMs = c.frozenStartMs;
+        alarms.push({ kind: "frozen", chain: s.chain, atMs: nowMs, runStartMs: c.frozenStartMs, indexed, head });
       }
     } else {
-      // Nothing to index (a quiet chain, or the head cache behind): the run ends. A raised alarm stays raised until
+      // Nothing to index for C (quiet, or the head cache behind): both windows end. A raised FROZEN stays raised until
       // the index moves, as ruled.
-      c.runStartMs = null;
-      c.runStartHead = null;
-      c.headAdvanced = false;
+      endHeld(c);
+      endFrozenWindow(c);
     }
     chains[s.chain] = c;
   }
