@@ -8,17 +8,19 @@
 // emitters, new decoders, a reindex anyway); #63 (QN head gate, d34ee21008) merges and cuts over first. S248 record V3
 // (this PR, stacked on the (f) label's) moved it again, 930d23666f to 8bf1e3df07: NablaRecordV3 as a second emitter
 // (placeholder address, ponder.config.ts), its schema columns and tables, and its handlers; then 8bf1e3df07 to
-// 93bfd12ea5 with the CTO rulings on #65 (subjectParam in src/record-v3.ts). The same vehicle, still reindex-class, not
-// deployed. The pin always equals scripts/bid.mjs at the PR's head.
+// 93bfd12ea5 with the CTO rulings on #65 (subjectParam in src/record-v3.ts); then (S250) 93bfd12ea5 to cc5e732db6,
+// reconciled with proto b537f8b: the placeholder's b537f8b CREATE2 address and AuthorityEpochAdvanced in the ABI
+// (ponder.config.ts), the authority_epochs table, its handler, and COUNTERPARTY_CONFIRMATION named. The same vehicle,
+// still reindex-class, not deployed. The pin always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "93bfd12ea5";
+const PINNED = "cc5e732db6";
 
 describe("Ponder build id", () => {
-  it(`HEAD still hashes to ${PINNED} (the S248 record-V3 vehicle's id)`, () => {
+  it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S250 reconcile)`, () => {
     // Every RPC name must be set for ponder.config.ts to evaluate; the values are not hashed.
     const env: Record<string, string> = { PATH: process.env.PATH!, HOME: process.env.HOME ?? "" };
     for (const c of Object.values(CHAINS)) env[c.rpcEnv] = env[c.groundingRpcEnv] = "http://127.0.0.1:1";
