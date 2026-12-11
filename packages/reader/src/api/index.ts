@@ -8,6 +8,7 @@ import { Hono } from "hono";
 import { db, publicClients } from "ponder:api";
 import {
   accounts,
+  authorityEpochs,
   agentOwners,
   agentWallets,
   creditLineEvents,
@@ -76,6 +77,7 @@ import {
   paymentFacts,
   permissionFacts,
   railFacts,
+  authorityEpochView,
   recordFacts,
   redemptionFacts,
   selfDealing,
@@ -589,6 +591,8 @@ app.get("/read/:chainId/:address", async (c) => {
 
   // Indexed rows.
   const records = await db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a)));
+  // R5 (#381): NablaRecordV3 AuthorityEpochAdvanced about this address, if any (a V3 chain only).
+  const epochRows = chain.nabla.NablaRecordV3 ? await db.select().from(authorityEpochs).where(and(eq(authorityEpochs.chainId, chainId), eq(authorityEpochs.subject, a))) : [];
   const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a)));
   const perms = await db
     .select()
@@ -896,7 +900,8 @@ app.get("/read/:chainId/:address", async (c) => {
 
   // R-S190-3: per token, the payment facts in this read labelled (c), over all payment facts.
   const cShareOut = { chainId, asOfBlock: asOfBlock.toString(), byToken: cShare(facts) };
-  const out = { subject, chainId, asOfBlock, facts: withUtc(facts), selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, notes };
+  const epochOut = authorityEpochView(epochRows);
+  const out = { subject, chainId, asOfBlock, facts: withUtc(facts), selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, ...(epochOut ? { authorityEpoch: epochOut } : {}), notes };
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated by the indexed block this whole read was taken at (asOfBlock's own timestamp), never the clock.
     const when = servedAsOf([indexed!]);

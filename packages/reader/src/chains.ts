@@ -140,13 +140,16 @@ const DM: Address = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3";
 
 /**
  * NablaRecordV3 on Arbitrum One: a PLACEHOLDER. Nothing is deployed there and no transaction was sent (S248).
- * `address` is the CREATE2 prediction printed by nablaz-protocol docs/architecture/record-v3.md §9 §R3-2 at b459c309
- * (salt keccak256("NablaZ.NablaRecordV3.v1"), VERIFIER_DELAY 48 h). It moves with any change to src/record, so the
- * deploy PR replaces it with the manifest address, and `startBlock` with the deployment block. `startBlock` is the
+ * `address` is the CREATE2 prediction printed by nablaz-protocol docs/architecture/record-v3.md §9 §R3-2 at b537f8b
+ * (#385; salt keccak256("NablaZ.NablaRecordV3.v1"), VERIFIER_DELAY 48 h, init-code hash 0xc51e980f…e1f0e28d). S250:
+ * moved from the b459c309 prediction 0x67514a06…0E45f495; the record's bytecode changed since (#381's two passes and
+ * #385, record-v3.md §R3-2 "what moved"). Reproduced from a local build of b537f8b (test/fixtures/record-v3/PROVENANCE.md). It moves with
+ * any change to src/record, so the deploy PR replaces it with the manifest address, and `startBlock` with the
+ * deployment block. `startBlock` is the
  * spec's fork pin, 531,718,896: V3 was built against that block, so it cannot have been deployed before it.
  */
 export const RECORD_V3_PLACEHOLDER = {
-  address: "0x67514a061d7727ccF9F10F513E18A5460E45f495" as Address,
+  address: "0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8" as Address,
   startBlock: 531_718_896,
   deployed: false,
 } as const;

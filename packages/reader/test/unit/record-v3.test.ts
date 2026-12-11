@@ -1,11 +1,15 @@
 // Record V3 reader rules (nablaz-protocol docs/architecture/record-v3.md §7 R1–R9, at b459c309), against logs the
 // contract itself emitted: test/fixtures/record-v3/capture.jsonl, produced by ReaderCapture.t.sol.txt beside it
-// (NablaRecordV3 at b459c309 on forge's local EVM, the fork suite's scenarios). Nothing here re-encodes an event: every
-// log is decoded from the contract's own bytes.
+// (NablaRecordV3 at b459c309 on forge's local EVM, the fork suite's scenarios; re-captured byte-identical at b537f8b,
+// S250). Nothing here re-encodes an event: every log is decoded from the contract's own bytes. The S250 blocks at the
+// end reconcile the reader with proto b537f8b (the compiled ABI and init code in NablaRecordV3.b537f8b.json) and with
+// the sdk's V3 client rules (#66).
 
 import { readFileSync } from "node:fs";
 import { createECDH } from "node:crypto";
-import { concat, decodeEventLog, keccak256, size, type Hex } from "viem";
+import { concat, decodeEventLog, getContractAddress, keccak256, size, toEventSelector, type AbiEvent, type Hex } from "viem";
+import { addressId, kindId } from "@nablaz/sdk/record-v3";
+import { AUTHORITY_EPOCH_ADVANCED_MEANING as SDK_EPOCH_MEANING, KIND_OBLIGATION_CLOSED, KIND_OBLIGATION_OPENED, KIND_REPAY, OPENER_CLOSE as SDK_OPENER_CLOSE, obligationRefFor } from "@nablaz/sdk/record-v3-rules";
 import { describe, expect, it } from "vitest";
 import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
 import { CHAINS, RECORD_V3_PLACEHOLDER } from "../../src/chains";
@@ -13,8 +17,11 @@ import { kindName, KIND } from "../../src/derive";
 import { LABEL, type NablaLabel } from "../../src/labels";
 import {
   NablaRecordV3Abi,
+  OPENER_CLOSE,
+  OPENER_CLOSE_NOTE,
   P256_WEBAUTHN_KEY_TYPE,
   RECORD_ENTRY_V3_TOPIC,
+  SET_DOMAIN,
   genesisId,
   idRef,
   isAddressId,
@@ -27,7 +34,7 @@ import {
   verifierOf,
   webPublicKeyId,
 } from "../../src/record-v3";
-import { AUTHORITY_IGNORED, CITE_UNCHECKED, EVIDENCE_NOT_CHECKED, NO_EVIDENCE, isV3Row, recordFacts, signersView, type CiteResolution } from "../../src/read";
+import { AUTHORITY_IGNORED, CITE_UNCHECKED, EVIDENCE_NOT_CHECKED, NO_EVIDENCE, authorityEpochView, isV3Row, recordFacts, signersView, v3Terms, type CiteResolution } from "../../src/read";
 import { recordCoverageNotes, recordSources } from "../../src/api/record-coverage";
 
 /** The uncompressed P-256 public key 0x04 ‖ qx ‖ qy of a private key (Node's own curve code, no dependency). */
@@ -77,6 +84,14 @@ function signerRowOf(l: CapLog): Record<string, any> {
     return { ...base, event: "CHANGED", subject: idRef(d.args.subject), seq: d.args.seq, threshold: d.args.threshold, members: [...d.args.members], setHash: setHash(d.args.threshold, d.args.members), idMatches: null };
   throw new Error(d.eventName);
 }
+
+/** NablaRecordV3 compiled at proto b537f8b (test/fixtures/record-v3/PROVENANCE.md). */
+const built = JSON.parse(readFileSync(new URL("../fixtures/record-v3/NablaRecordV3.b537f8b.json", import.meta.url), "utf8")) as {
+  abi: { type: string; name?: string }[];
+  initCode: Hex;
+  initCodeHash: Hex;
+  create2: { deployer: Hex; salt: Hex; address: Hex };
+};
 
 const entryLogs = logs.filter((l) => l.topics[0] === RECORD_ENTRY_V3_TOPIC || l.address.toLowerCase() === V2);
 const rows = entryLogs.map(rowOf);
@@ -227,6 +242,8 @@ describe("R5: key and set subjects", () => {
     expect(v.current.setHash).not.toBe(meta.businessSubject!.toLowerCase());
     expect(v.genesis.threshold).toBe("2");
     expect(v.genesis.members).toHaveLength(3);
+    // R5 (#381): one SignerSetChanged, so authorityEpoch(id) is 1.
+    expect(v.authorityEpoch).toBe("1");
     const ksc = entries.find((e) => e.kindName === "KEY_SET_CHANGED")!;
     expect(ksc.writer).toBe(meta.businessSubject!.toLowerCase());
     expect(String(ksc.seq)).toBe(v.changes[0]!.seq);
@@ -363,9 +380,13 @@ describe("R9: obligations are emitter-scoped", () => {
 });
 
 describe("config: V3 is a placeholder, Arbitrum only", () => {
-  it("Arbitrum carries the b459c309 CREATE2 prediction, marked not deployed; no other chain carries V3", () => {
+  it("Arbitrum carries the b537f8b CREATE2 prediction (S250), marked not deployed; no other chain carries V3", () => {
     expect(CHAINS[42161]!.nabla.NablaRecordV3).toBe(RECORD_V3_PLACEHOLDER.address);
-    expect(RECORD_V3_PLACEHOLDER.address).toBe("0x67514a061d7727ccF9F10F513E18A5460E45f495");
+    expect(RECORD_V3_PLACEHOLDER.address).toBe("0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8");
+    // Recomputed from the compiled init code, not copied: CREATE2 deployer, salt, keccak256(init code).
+    expect(keccak256(built.initCode)).toBe(built.initCodeHash);
+    expect(built.initCodeHash).toBe("0xc51e980f189f9d331c67ab73bcd4513ca8bef383878d410e269a9020e1f0e28d");
+    expect(getContractAddress({ opcode: "CREATE2", from: built.create2.deployer, salt: built.create2.salt, bytecodeHash: keccak256(built.initCode) })).toBe(RECORD_V3_PLACEHOLDER.address);
     expect(RECORD_V3_PLACEHOLDER.deployed).toBe(false);
     expect(CHAINS[42161]!.nabla.recordV3StartBlock).toBe(531_718_896);
     for (const c of Object.values(CHAINS).filter((x) => x.chainId !== 42161)) expect(c.nabla.NablaRecordV3).toBeNull();
@@ -394,5 +415,109 @@ describe("alignment: web sign-in publicKeyId vs the V3 key subject id (test key 
     expect(signerId(member)).toBe("0xc1e98742f59ba72b7d44d7c97970963073af24d4839fa2c868dd908ee652445e");
     expect(webPublicKeyId(member)).toBe("0x86875f853c4c290866a591949f44a8a2690797f87d1310e0b6d95c1ee93849ad");
     expect(P256_WEBAUTHN_KEY_TYPE).toBe(keccak256(new TextEncoder().encode("P-256/WebAuthn")));
+  });
+});
+
+// ── S250: reconciled with proto b537f8b and the sdk's V3 rules (#66) ──
+
+describe("S250: the reader's V3 ABI against NablaRecordV3 compiled at b537f8b", () => {
+  const compiled = new Map(built.abi.filter((x) => x.type === "event").map((e) => [e.name!, toEventSelector(e as AbiEvent)]));
+  it("every event the reader decodes has the compiled contract's topic0", () => {
+    const ours = NablaRecordV3Abi.filter((x) => x.type === "event");
+    expect(ours.map((e) => e.name).sort()).toEqual(["AuthorityEpochAdvanced", "ConsentRegistered", "ConsentRevoked", "RecordEntryV3", "SignerSetChanged", "SubjectGenesis", "VerifierAdded"]);
+    for (const e of ours) expect(toEventSelector(e), e.name).toBe(compiled.get(e.name));
+    expect(RECORD_ENTRY_V3_TOPIC).toBe(compiled.get("RecordEntryV3"));
+  });
+  it("the compiled events the reader does not decode are governance only, none about a subject's record", () => {
+    const ours = new Set<string>(NablaRecordV3Abi.filter((x) => x.type === "event").map((e) => e.name));
+    expect([...compiled.keys()].filter((n) => !ours.has(n)).sort()).toEqual(["EIP712DomainChanged", "GateSet", "OwnershipTransferred", "VerifierCancelled", "VerifierProposed"]);
+  });
+});
+
+describe("S250: one implementation with the sdk (#66)", () => {
+  it("OPENER_CLOSE is the sdk's, keccak256(\"OPENER_CLOSE\")", () => {
+    expect(OPENER_CLOSE).toBe(SDK_OPENER_CLOSE);
+    expect(OPENER_CLOSE).toBe(kindId("OPENER_CLOSE"));
+  });
+  it("an address id is the sdk's addressId; a set id hashes the contract's SET_DOMAIN", () => {
+    const a = meta.holder!;
+    expect(signerId(a)).toBe(addressId(a));
+    expect(topicOf(a.toLowerCase() as Hex)).toBe(addressId(a));
+    expect(SET_DOMAIN).toBe(kindId("NablaZ.RecordV3.SignerSet"));
+  });
+  it("a non-address signer's subject is keccak256(verifier ‖ key): the captured passkey subject", () => {
+    const g = at("passkey.write.first").map(decodeV3).find((d) => d.eventName === "SubjectGenesis")!;
+    if (g.eventName !== "SubjectGenesis") throw new Error(g.eventName);
+    const member = g.args.members[0]!;
+    expect(size(member)).toBe(84);
+    expect(signerId(member)).toBe(keccak256(member));
+    expect(signerId(member)).toBe(meta.passkeySubject!.toLowerCase());
+  });
+  it("obligation kinds hash the same in reader and sdk", () => {
+    expect([KIND.OBLIGATION_OPENED, KIND.REPAY, KIND.OBLIGATION_CLOSED]).toEqual([KIND_OBLIGATION_OPENED, KIND_REPAY, KIND_OBLIGATION_CLOSED]);
+  });
+  it("R9: V3's ref is the sdk's obligationRefFor(emitter, subject, seq); V2's differs", () => {
+    const subject = addressId(meta.holder!);
+    const ref = obligationRefFor(meta.v3!, subject, 0n);
+    expect(ref).not.toBe(obligationRefFor(meta.v2!, subject, 0n));
+  });
+  it("COUNTERPARTY_CONFIRMATION is named on every emitter; the name alone grounds nothing", () => {
+    expect(kindName(kindId("COUNTERPARTY_CONFIRMATION"))).toBe("COUNTERPARTY_CONFIRMATION");
+    expect(kindName(kindId("COUNTERPARTY_CONFIRMATION"), { v3: true })).toBe("COUNTERPARTY_CONFIRMATION");
+  });
+});
+
+describe("S250 R9: the OPENER_CLOSE marker is named, never read as a path", () => {
+  const base = byName("eoa.write.noEvidence")[0]!;
+  it("a V3 row whose writerAuth is OPENER_CLOSE carries the note; any other writerAuth does not", () => {
+    expect(v3Terms({ ...base, writerAuth: OPENER_CLOSE }, undefined).writerAuthNote).toBe(OPENER_CLOSE_NOTE);
+    expect(v3Terms(base, undefined).writerAuthNote).toBeUndefined();
+    expect(OPENER_CLOSE_NOTE).toMatch(/not evidence of the path/);
+  });
+  it("the marker never moves the label: the opener's close is labelled by writer and subject as any entry", () => {
+    const [plain] = recordFacts([base], null);
+    const [marked] = recordFacts([{ ...base, writerAuth: OPENER_CLOSE }], null);
+    expect([marked!.shape, marked!.label]).toEqual([plain!.shape, plain!.label]);
+  });
+});
+
+describe("S250 R5: an address subject's authority epoch (AuthorityEpochAdvanced, #381)", () => {
+  const ev = (block: number, logIndex: number, epoch: number) => ({ chainId: 42161, blockNumber: BigInt(block), logIndex, txHash: `0x${"cd".repeat(32)}`, emitter: CONFIGURED_V3, subject: meta.holder!.toLowerCase(), epoch: BigInt(epoch) });
+  it("none indexed: no epoch is stated (an absence is not epoch 0)", () => {
+    expect(authorityEpochView([])).toBeNull();
+  });
+  it("the last advance by (block, logIndex) is the epoch, whatever order the rows come in; the meaning is the sdk's", () => {
+    const v = authorityEpochView([ev(20, 1, 2), ev(10, 4, 1)])!;
+    expect(v.epoch).toBe("2");
+    expect(v.advances.map((a) => a.epoch)).toEqual(["1", "2"]);
+    expect(v.meaning).toBe(SDK_EPOCH_MEANING);
+    expect(v.meaning).toMatch(/Nothing on the record changed/);
+  });
+});
+
+describe("S250: a V2 entry and a V3 entry about one holder, read together", () => {
+  const holder = meta.holder!.toLowerCase();
+  const held = rows.filter((r) => r.subject === holder);
+  const sources = recordSources({ NablaRecord: CHAINS[42161]!.nabla.NablaRecord!, NablaRecordV2: CHAINS[42161]!.nabla.NablaRecordV2, v1From: 1, v2From: 2, to: 600_000_000n, NablaRecordV3: RECORD_V3_PLACEHOLDER.address, v3From: 3, v3Placeholder: true });
+  it("both emitters' facts are in one read, each naming its own emitter", () => {
+    const facts = recordFacts(held, null);
+    const emitters = new Set(facts.map((f) => f.terms.emitter));
+    expect(emitters).toEqual(new Set([V2, CONFIGURED_V3]));
+    for (const f of facts) expect(f.reproduce.toLowerCase()).toContain(String(f.terms.emitter));
+    // seq is per emitter: the holder's V2 seq 0 and V3 seq 0 are both present, as different entries.
+    expect(facts.filter((f) => String(f.terms.seq) === "0").map((f) => f.terms.emitter).sort()).toEqual([V2, CONFIGURED_V3].sort());
+  });
+  it("v1 holding nothing is noted for v1 only: never as an empty record when V2 and V3 hold entries", () => {
+    const notes = recordCoverageNotes(held as { emitter: string }[], sources);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatch(/^NablaRecord 0x[0-9a-fA-F]{40} entries about this address: nothing indexed/);
+    expect(notes.join(" ")).not.toMatch(/NablaRecordV2|NablaRecordV3/);
+  });
+  it("V3 only: v1 and V2 are noted, V3 is not, and the facts are there", () => {
+    const v3Only = held.filter((r) => isV3Row(r));
+    const notes = recordCoverageNotes(v3Only as { emitter: string }[], sources);
+    expect(notes.map((n) => n.split(" ")[0])).toEqual(["NablaRecord", "NablaRecordV2"]);
+    expect(recordFacts(v3Only, null).length).toBe(v3Only.length);
+    expect(v3Only.length).toBeGreaterThan(0);
   });
 });

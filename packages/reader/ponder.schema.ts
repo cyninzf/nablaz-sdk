@@ -162,6 +162,24 @@ export const recordVerifiers = onchainTable("record_verifiers", (t) => ({
 }));
 
 /**
+ * NablaRecordV3 AuthorityEpochAdvanced (record-v3.md §7 R5, #381): an address subject advanced its own authority epoch
+ * (advanceEpoch). Not a record entry: no seq moves, nothing on the record changes. A key or set subject's epoch is the
+ * count of its SignerSetChanged rows (subject_signers), never a row here.
+ */
+export const authorityEpochs = onchainTable(
+  "authority_epochs",
+  (t) => ({
+    id: t.text().primaryKey(),
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    /** The address subject, in the reader's 20-byte form. */
+    subject: t.hex().notNull(),
+    epoch: t.bigint().notNull(),
+  }),
+  (t) => ({ bySubject: index().on(t.chainId, t.subject) }),
+);
+
+/**
  * R4 hand-off: a v1/V2 IMPLEMENTATION_CHANGED naming an implementation whose RECORD() is the chain's NablaRecordV3 at
  * that block. From the entry after it, the account's authority entries continue on V3 only.
  */

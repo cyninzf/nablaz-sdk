@@ -1,5 +1,9 @@
-// NablaRecordV3, the second emitter (nablaz-protocol docs/architecture/record-v3.md §7 R1–R10, at b459c309). Its ABI
-// and the pure rules the reader applies to it. No I/O.
+// NablaRecordV3, the second emitter (nablaz-protocol docs/architecture/record-v3.md §7 R1–R10). Its ABI and the pure
+// rules the reader applies to it. No I/O. Written at b459c309; reconciled S250 with proto b537f8b (#381 review fixes,
+// #385 initialize lock and RESERVED_CONSENT_ID) and with the sdk's V3 client rules (#66): every event the reader
+// decodes is byte-identical at b537f8b (test/unit/record-v3.test.ts checks each topic0 against the compiled ABI), plus
+// AuthorityEpochAdvanced (#381). OPENER_CLOSE and the authority-epoch rule come from @nablaz/sdk/record-v3-rules, one
+// implementation for client and reader.
 //
 // Ids. A V3 subject (and writer, counterparty, cited subject) is bytes32 in one of three forms (§2):
 // - an address: bytes32(uint256(uint160(addr))), top 96 bits zero; byte-identical to V2's topic1 for the address;
@@ -10,11 +14,26 @@
 // existing (chain_id, subject) key, and stores a key or set id as the 32-byte id.
 
 import { concat, encodeAbiParameters, keccak256, parseAbi, size, slice, stringToHex, type Hex } from "viem";
+import { OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
+
+export { AUTHORITY_EPOCH_ADVANCED_MEANING, authorityEpochFromLogs, OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
+
+/**
+ * R9 (S249 second pass, S250): the writerAuth the dedicated close functions emit. Since S250 no consent can carry this
+ * id (RESERVED_CONSENT_ID), so the marker is not reachable through a consent; a direct writer may still choose it.
+ * Shown as what it is, never as evidence of the path an entry took.
+ */
+export const OPENER_CLOSE_NOTE =
+  "writerAuth is OPENER_CLOSE: the marker the record's own close functions emit (no consent used; no consent can carry this id). A direct writer may also choose it, so it is not evidence of the path";
+
+/** True when a V3 row's writerAuth is the OPENER_CLOSE marker. */
+export const isOpenerCloseMarker = (writerAuth: Hex): boolean => writerAuth.toLowerCase() === OPENER_CLOSE.toLowerCase();
 
 export const NablaRecordV3Abi = parseAbi([
   "event RecordEntryV3(bytes32 indexed subject, bytes32 indexed kind, bytes32 indexed writer, bytes32 writerAuth, bytes32 counterparty, bytes32 counterpartyAuth, bytes32 policyHash, uint32 policyVersion, address asset, uint256 amount, bytes32 amountCommitment, bytes32 obligationRef, bytes32 source, uint64 occurredAt, int32 digestAlg, bytes32 evidenceDigest, address citesRecord, bytes32 citesSubject, uint64 citesSeq, uint64 time, uint64 seq)",
   "event SubjectGenesis(bytes32 indexed subject, uint64 threshold, bytes[] members)",
   "event SignerSetChanged(bytes32 indexed subject, uint64 indexed seq, uint64 threshold, bytes[] members)",
+  "event AuthorityEpochAdvanced(bytes32 indexed subject, uint64 epoch)",
   "event VerifierAdded(address indexed verifier, bytes32 indexed keyType, uint16 keyLength, bytes32 codehash)",
   "event ConsentRegistered(bytes32 indexed subject, bytes32 indexed consentId, bytes32 indexed writer, bytes32[] kinds, bytes32 counterparty, bytes32 scope, uint64 validAfter, uint64 validUntil, uint64 maxEntries)",
   "event ConsentRevoked(bytes32 indexed subject, bytes32 indexed consentId, bytes32 indexed writer, uint64 used)",
@@ -70,7 +89,10 @@ export function topicOf(ref: Hex): Hex {
   return size(ref) === 20 ? (`0x${"0".repeat(24)}${ref.slice(2).toLowerCase()}` as Hex) : (ref.toLowerCase() as Hex);
 }
 
-/** subjectOf(signer) (NablaRecordV3.sol): an address names itself; a key `verifier ‖ key` names keccak256 of it. */
+/**
+ * subjectOf(signer) (NablaRecordV3.sol): an address names itself (left-padded); a non-address signer `verifier ‖ key`
+ * names keccak256(verifier ‖ key), the id OZ SignatureChecker uses. Unchanged at b537f8b.
+ */
 export function signerId(member: Hex): Hex {
   if (size(member) === 20) return topicOf(member);
   return keccak256(member);

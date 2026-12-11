@@ -2,6 +2,7 @@ import { and, asc, desc, eq } from "ponder";
 import { ponder, type Context } from "ponder:registry";
 import {
   accounts,
+  authorityEpochs,
   counterparties,
   factoryAccounts,
   grants,
@@ -390,6 +391,18 @@ ponder.on("NablaRecordV3:SignerSetChanged", async ({ event, context }) => {
     members: [...members],
     setHash: setHash(threshold, members),
     idMatches: null,
+  });
+});
+
+// R5 (#381): an address subject's authority epoch. The event names only address subjects (advanceEpoch is msg.sender's).
+ponder.on("NablaRecordV3:AuthorityEpochAdvanced", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  await context.db.insert(authorityEpochs).values({
+    id: rowId(ev.chainId, ev.txHash, ev.logIndex),
+    ...ev,
+    emitter: event.log.address,
+    subject: idRef(event.args.subject),
+    epoch: event.args.epoch,
   });
 });
 

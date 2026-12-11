@@ -8,6 +8,7 @@ import { getAddress, type Address, type Hex } from "viem";
 import { LABEL, attestationLabel, selfStatementLabel, type NablaLabel } from "./labels.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "./derive.ts";
 import { RPC_VAR, render } from "./oneliners.ts";
+import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "./record-v3.ts";
 
 /** R-S189-4: the fixed sentence, verbatim (s3 §6.4a). */
 export const SELF_DEALING_SENTENCE = "A payee controlled by the same person under another key cannot be detected from chain data.";
@@ -211,6 +212,8 @@ export function v3Terms(r: Row, cite_: CiteResolution | undefined): Record<strin
     // occurredAt is the writer's claim; `time` (the anchor) is the one that counts.
     occurredAt: occurred === 0n ? null : { claimed: occurred.toString(), anchorTime: String(r.time), afterAnchor: occurred > BigInt(r.time) },
   };
+  // R9 (S250): the OPENER_CLOSE marker is named for what it is, never read as the path the entry took.
+  if (isOpenerCloseMarker(r.writerAuth)) out.writerAuthNote = OPENER_CLOSE_NOTE;
   if (r.citesRecord) {
     const c = { record: r.citesRecord, subject: r.citesSubject, seq: String(r.citesSeq) };
     if (cite_?.checkedAtWrite) {
@@ -257,6 +260,31 @@ export function recordFacts(rows: Row[], nabla: NablaLabel | null, cites: Map<st
   });
 }
 
+// ── Authority epoch (record-v3.md §7 R5, #381) ─────────────────────
+
+export type AuthorityEpochView = {
+  /** The subject's current epoch, from logs alone (sdk authorityEpochFromLogs). */
+  epoch: string;
+  /** C8: what an advance means. Never a revocation, a key change or a record entry. */
+  meaning: string;
+  /** Each AuthorityEpochAdvanced, in log order. */
+  advances: { epoch: string; cite: ReturnType<typeof cite> }[];
+};
+
+/**
+ * R5: an address subject's authority epoch, from its AuthorityEpochAdvanced rows on one emitter. Null when it has none
+ * (epoch 0 is not stated from an absence). A key or set subject's epoch is its SignerSetChanged count (signersView).
+ */
+export function authorityEpochView(rows: Row[]): AuthorityEpochView | null {
+  if (rows.length === 0) return null;
+  const sorted = [...rows].sort(byPosition);
+  const epoch = authorityEpochFromLogs({
+    form: "address",
+    epochAdvances: sorted.map((r) => ({ blockNumber: BigInt(r.blockNumber), logIndex: r.logIndex, epoch: BigInt(r.epoch) })),
+  });
+  return { epoch: epoch.toString(), meaning: AUTHORITY_EPOCH_ADVANCED_MEANING, advances: sorted.map((r) => ({ epoch: String(r.epoch), cite: cite(r) })) };
+}
+
 // ── Key and set subjects (record-v3.md §7 R5) ──────────────────────
 
 export type SignerMember = {
@@ -277,6 +305,8 @@ export type SignersView =
       /** Each SignerSetChanged in order, with whether its KEY_SET_CHANGED entry (same seq, V3) states the same set. */
       changes: { seq: string; threshold: string; members: SignerMember[]; setHash: Hex; entryMatches: boolean; cite: ReturnType<typeof cite> }[];
       current: { threshold: string; members: SignerMember[]; setHash: Hex };
+      /** R5 (#381): the count of SignerSetChanged events; what authorityEpoch(id) returns. */
+      authorityEpoch: string;
     };
 
 const byPosition = (a: Row, b: Row) => (BigInt(a.blockNumber) === BigInt(b.blockNumber) ? a.logIndex - b.logIndex : BigInt(a.blockNumber) < BigInt(b.blockNumber) ? -1 : 1);
@@ -315,6 +345,8 @@ export function signersView(
     genesis: genesisView,
     changes,
     current: last ? { threshold: last.threshold, members: last.members, setHash: last.setHash } : { threshold: genesisView.threshold, members: genesisView.members, setHash: g.setHash as Hex },
+    // R5 (#381): a key or set subject's epoch is the number of its SignerSetChanged events (sdk authorityEpochFromLogs).
+    authorityEpoch: authorityEpochFromLogs({ form: "key-or-set", signerSetChanges: changes.length }).toString(),
   };
 }
 

@@ -49,6 +49,9 @@ export const KIND_NAMES = [
   // emitter; KEY_SET_CHANGED is record-managed on NablaRecordV3 only (kindName below).
   "ACTION_STATEMENT",
   "KEY_SET_CHANGED",
+  // At b537f8b (S250 reconcile; in RecordKinds.sol since #378). A writer's kind on any emitter. Named only: the kind
+  // alone grounds nothing (R6), and no grounded label comes from V3 until P5's gate is answered.
+  "COUNTERPARTY_CONFIRMATION",
 ] as const;
 /**
  * Kind 0 (bytes32(0)): written by NablaAccountV3_2 on the controller's delegate branch when no descriptor applies,
