@@ -56,6 +56,7 @@ import {
 import { railAuthorizers, readTx, txEnabled, type TxDeps } from "./tx";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { labelRaterPayments, raterPermissionIds } from "./rater-payments";
+import { vaultSettlementPayments } from "./self-dealing-input";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
@@ -573,10 +574,11 @@ app.get("/read/:chainId/:address", async (c) => {
     if (nabla.shape === "c") notes.push(`NablaZ label for ${subject}: ${nabla.label} (${nabla.reason})`);
 
     // Payments from the account: vault settlements (one per authorization, R-D2B-6) and its own PAY entries.
+    // S251 (finding 8): a settlement with no paired Transfer is left out, and the read says how many.
+    const vaultSettled = vaultSettlementPayments(chainId, vpay);
+    notes.push(...vaultSettled.notes);
     const payments: Payment[] = [
-      ...vpay
-        .filter((p) => p.payee !== null && p.value !== null)
-        .map((p) => ({ payee: p.payee as Address, token: p.token as Address, value: p.value as bigint, block: p.blockNumber, cite: { chainId, block: String(p.blockNumber), tx: p.txHash, logIndex: p.logIndex } })),
+      ...vaultSettled.payments,
       ...records
         .filter((r) => r.kindName === "PAY" && lc(r.writer) === a)
         .map((r) => ({ payee: r.counterparty as Address, token: r.asset as Address, value: r.amount, block: r.blockNumber, cite: { chainId, block: String(r.blockNumber), tx: r.txHash, logIndex: r.logIndex } })),
