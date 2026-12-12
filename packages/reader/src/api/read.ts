@@ -639,6 +639,22 @@ export const NATIVE_NOT_READ = "native-token transfers not read";
 export const IDENTITY_DID_NOT_EXIST = "identity did not exist at the payment block";
 
 /** A grounding transfer: rater → the address bound at the transfer's block (R-S191-16), with its label. */
+/**
+ * The Transfer a payment row settled with, among the rater's transfers. A delegation payment row is its Transfer log;
+ * an SPM payment row is SpendPermissionUsed, so its Transfer is the one in the same tx to the same payee with the same
+ * amount.
+ */
+export function paymentTransferOf(p: Row, transfers: readonly RaterTransfer[]): RaterTransfer | undefined {
+  return p.source === "spm"
+    ? transfers.find((x) => lc(x.tx) === lc(p.txHash) && lc(x.to) === lc(p.payee) && x.amount === p.amount)
+    : transfers.find((x) => lc(x.tx) === lc(p.txHash) && x.logIndex === p.logIndex);
+}
+
+/** A chain read in grounding that failed: the answer carries the error's first line only (groundingFact words it). */
+export function readFailed(_where: string, e: unknown): { error: string } {
+  return { error: String((e as Error)?.message ?? e).split("\n")[0]! };
+}
+
 export type GroundingPayment = { fact: Fact; payer: Address; payee: Address; block: bigint; logIndex: number; binding: "agentWallet" | "owner" };
 
 /**

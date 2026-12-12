@@ -79,7 +79,9 @@ import {
   notDeterminableNotes,
   paymentFacts,
   paymentTokensOf,
+  paymentTransferOf,
   permissionEventFacts,
+  readFailed,
   permissionFacts,
   railFacts,
   authorityEpochView,
@@ -822,17 +824,12 @@ app.get("/read/:chainId/:address", async (c) => {
               const out = await db.select().from(externalPayments).where(and(eq(externalPayments.chainId, chainId), eq(externalPayments.payer, rater)));
               const facts = paymentFacts(out, permById);
               out.forEach((p, i) => {
-                // A delegation payment row is its Transfer log; an SPM payment row is SpendPermissionUsed, so its
-                // Transfer is the one in the same tx to the same payee with the same amount.
-                const t =
-                  p.source === "spm"
-                    ? transfers.find((x) => lc(x.tx) === lc(p.txHash) && lc(x.to) === lc(p.payee) && x.amount === p.amount)
-                    : transfers.find((x) => lc(x.tx) === lc(p.txHash) && x.logIndex === p.logIndex);
+                const t = paymentTransferOf(p, transfers);
                 if (t) labelled.push({ fact: facts[i]!, tx: p.txHash, transferLogIndex: t.logIndex });
               });
               return { transfers, labelled };
             } catch (e) {
-              return { error: String((e as Error).message ?? e).split("\n")[0]! };
+              return readFailed(`grounding: rater ${rater} transfers on ${chain.name}`, e);
             }
           })(),
         );
@@ -855,10 +852,10 @@ app.get("/read/:chainId/:address", async (c) => {
           const { bound: candidates, mintBlock } = await boundHistoryAndMint(grounding, registry, f.agentId, BigInt(transfersFromBlock), f.blockNumber);
           payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled, paymentTokensOf(chain.usdc));
         } catch (e) {
-          payments = { error: String((e as Error).message ?? e).split("\n")[0]! };
+          payments = readFailed(`grounding: identity ${f.agentId} bindings on ${chain.name}`, e);
         }
       }
-      const walletAtFeedback = await walletAt(grounding, registry, f.agentId, f.blockNumber).catch((e) => ({ error: String((e as Error).message ?? e).split("\n")[0]! }));
+      const walletAtFeedback = await walletAt(grounding, registry, f.agentId, f.blockNumber).catch((e) => readFailed(`grounding: identity ${f.agentId} wallet at ${f.blockNumber} on ${chain.name}`, e));
       groundingFacts.push(
         groundingFact({
           subject,
