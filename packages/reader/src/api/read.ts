@@ -638,7 +638,8 @@ export const PAYMENT_SOURCES = ["nablaz:vault_payment", "coinbase:spend_permissi
  * from one of the rater's own grantee vaults counts as from the rater (the reader's payer for a vault
  * payment is the account, src/api/read.ts vaultPaymentFacts).
  */
-export type RaterTransfer = { chainId: number; token: Address; from: Address; to: Address; amount: bigint; block: bigint; tx: Hex; logIndex: number };
+/** `time` (S251 B6): the block's timestamp, epoch seconds, when the log or a block read gave it. */
+export type RaterTransfer = { chainId: number; token: Address; from: Address; to: Address; amount: bigint; block: bigint; tx: Hex; logIndex: number; time?: bigint };
 
 /** A labelled payment fact, matched to a Transfer by transaction and the Transfer's log index. */
 export type LabelledPayment = { fact: Fact; tx: Hex; transferLogIndex: number };
@@ -715,7 +716,7 @@ export function groundingTransfers(
           label: LABEL.c,
           shape: "c",
           terms: { payer: getAddress(t.from), payee: getAddress(t.to), token: getAddress(t.token), amount: t.amount.toString(), reason: DIRECT_TRANSFER },
-          cite: { chainId: t.chainId, block: t.block.toString(), tx: t.tx, logIndex: t.logIndex },
+          cite: { chainId: t.chainId, block: t.block.toString(), ...(t.time === undefined ? {} : { time: t.time.toString() }), tx: t.tx, logIndex: t.logIndex },
           // s3 §6.4b (5)'s receipt line: the Transfers sent by an address in one transaction.
           reproduce: render("5-delegator-transfer", { chainId: t.chainId, tx: t.tx, rootDelegator: t.from }),
         },

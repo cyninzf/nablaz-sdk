@@ -261,7 +261,9 @@ export function parseFeedInclude(include: string | undefined): { settledValue: b
  * - Spend-permission payment: SpendPermissionUsed's periodSpend.spend, the item's own settlement log.
  * - Delegation payment: the ERC-20 Transfer from the delegator, the item's own settlement log.
  */
-export type SettledValue = { token: Hex; value: string; citation: { role: "transfer" | "settlement"; block: string; tx: Hex; logIndex: number } };
+export type SettledValue = { token: Hex; value: string; citation: { role: "transfer" | "settlement"; block: string; time?: string; tx: Hex; logIndex: number } };
+/** S251 B6: the settlement block's time (the Transfer is in the same block). */
+const timeOf = (r: Row) => (r.blockTimestamp === null || r.blockTimestamp === undefined ? {} : { time: String(r.blockTimestamp) });
 
 const settlementKey = (chainId: number, block: string, logIndex: number) => `${chainId}:${block}:${logIndex}`;
 
@@ -273,7 +275,7 @@ export function settledValues(vaultPaymentRows: Row[], externalPaymentRows: Row[
     out.set(settlementKey(r.chainId, String(r.blockNumber), r.logIndex), {
       token: String(r.token).toLowerCase() as Hex,
       value: String(r.value),
-      citation: { role: "transfer", block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: r.transferLogIndex },
+      citation: { role: "transfer", block: String(r.blockNumber), ...timeOf(r), tx: r.txHash as Hex, logIndex: r.transferLogIndex },
     });
   }
   for (const r of externalPaymentRows) {
@@ -281,7 +283,7 @@ export function settledValues(vaultPaymentRows: Row[], externalPaymentRows: Row[
     out.set(settlementKey(r.chainId, String(r.blockNumber), r.logIndex), {
       token: String(r.token).toLowerCase() as Hex,
       value: String(r.amount),
-      citation: { role: "settlement", block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: r.logIndex },
+      citation: { role: "settlement", block: String(r.blockNumber), ...timeOf(r), tx: r.txHash as Hex, logIndex: r.logIndex },
     });
   }
   return out;

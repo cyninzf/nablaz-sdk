@@ -12,7 +12,7 @@ import { getAddress, hexToBigInt, parseAbi, type Address, type Hex, type PublicC
 import { IdentityRegistryAbi } from "../external-abis.ts";
 import { AGENT_WALLET_KEY_TOPIC } from "../oneliners.ts";
 import { TRANSFER_TOPIC } from "../delegation.ts";
-import type { Binding, RaterTransfer } from "./read.ts";
+import type { Binding, GroundingPayment, RaterTransfer } from "./read.ts";
 
 const ownerOfAbi = parseAbi(["function ownerOf(uint256 tokenId) view returns (address)"]);
 
@@ -20,7 +20,7 @@ const METADATA_SET_TOPIC: Hex = "0x2c149ed548c6d2993cd73efe187df6eccabe4538091b3
 const ZERO = "0x0000000000000000000000000000000000000000";
 const pad32 = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}` as Hex;
 
-type RawLog = { address: Address; topics: Hex[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex };
+type RawLog = { address: Address; topics: Hex[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex; blockTimestamp?: Hex };
 
 /** Every error in a cause chain (viem nests the RPC's answer as `cause`), at most 8 deep. */
 function causeChain(e: unknown): Record<string, unknown>[] {
@@ -82,7 +82,25 @@ export async function transfersFrom(client: PublicClient, chainId: number, from:
       block: hexToBigInt(l.blockNumber),
       tx: l.transactionHash,
       logIndex: Number(hexToBigInt(l.logIndex)),
+      // S251 B6: the block's time when the RPC includes it in the log (newer nodes do); else the caller reads it.
+      ...(typeof l.blockTimestamp === "string" ? { time: hexToBigInt(l.blockTimestamp) } : {}),
     }));
+}
+
+/**
+ * S251 B6: a qualifying payment's citation with its block's time. Only the payments groundingTransfers kept are timed
+ * (never every transfer of the rater); a block is read only when the log did not carry its time, once per block
+ * through `cache` (shared across one request).
+ */
+export async function withPaymentTimes(client: PublicClient, payments: GroundingPayment[], cache: Map<bigint, Promise<bigint>>): Promise<GroundingPayment[]> {
+  return Promise.all(
+    payments.map(async (p) => {
+      if (p.fact.cite.time !== undefined) return p;
+      if (!cache.has(p.block)) cache.set(p.block, client.getBlock({ blockNumber: p.block }).then((b) => b.timestamp));
+      const time = (await cache.get(p.block)!).toString();
+      return { ...p, fact: { ...p.fact, cite: { ...p.fact.cite, time } } };
+    }),
+  );
 }
 
 /** Every address `agentId`'s agentWallet has held up to `toBlock` (MetadataSet with the agentWallet key). */

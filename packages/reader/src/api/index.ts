@@ -63,7 +63,7 @@ import {
 import { readTx, txEnabled, type TxDeps } from "./tx";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
-import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "./grounding-rpc";
+import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt, withPaymentTimes } from "./grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
 import {
   FEEDBACK_URI_NOT_READ,
@@ -835,6 +835,7 @@ app.get("/read/:chainId/:address", async (c) => {
         );
       return raters.get(rater)!;
     };
+    const blockTimes = new Map<bigint, Promise<bigint>>();
     const lastFeedback = new Map<string, bigint>();
     for (const f of fbs) {
       const r = lc(f.client);
@@ -850,7 +851,9 @@ app.get("/read/:chainId/:address", async (c) => {
           const prior = data.transfers.filter((t) => t.block <= f.blockNumber);
           // R-S214-5: the mint block skips the ownerOf calls that can only revert (src/api/grounding-rpc.ts bindingAt).
           const { bound: candidates, mintBlock } = await boundHistoryAndMint(grounding, registry, f.agentId, BigInt(transfersFromBlock), f.blockNumber);
-          payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled, paymentTokensOf(chain.usdc));
+          const found = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled, paymentTokensOf(chain.usdc));
+          // S251 B6: a direct transfer's citation carries its block's time, like every indexed one.
+          payments = { ...found, payments: await withPaymentTimes(grounding, found.payments, blockTimes) };
         } catch (e) {
           payments = readFailed(`grounding: identity ${f.agentId} bindings on ${chain.name}`, e);
         }
