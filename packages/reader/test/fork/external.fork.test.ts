@@ -306,7 +306,7 @@ describe.each([42161, 8453] as const)("GET /feed and GET /ready/head, chain %i (
       expect(p.asOfBlock).toEqual({ [String(chainId)]: String(WINDOWS[chainId].to) });
       expect(p.items.length).toBeLessThanOrEqual(37);
     }
-    const key = (i: any) => [BigInt(i.timestamp), i.chainId, BigInt(i.block), i.logIndex, ["account", "grant", "payment"].indexOf(i.kind)];
+    const key = (i: any) => [BigInt(i.timestamp), i.chainId, BigInt(i.block), i.logIndex, ["account", "grant", "payment", "grant-seen-at-use", "revocation"].indexOf(i.kind)];
     const all = items();
     for (let k = 1; k < all.length; k++) {
       const a = key(all[k - 1]);
@@ -337,7 +337,7 @@ describe.each([42161, 8453] as const)("GET /feed and GET /ready/head, chain %i (
       expect(p.subject).toBe(lc(row.payer));
       expect(p.citations.map((c: any) => c.role)).toEqual(["authorization", "settlement"]);
       const perm = perms.get(`${chainId}-${row.source === "spm" ? "spm" : "dm"}-${lc(row.permission_id)}`);
-      if (perm) expect(p.citations[0]).toEqual({ role: "authorization", block: String(perm.block_number), tx: perm.tx_hash, logIndex: Number(perm.log_index) });
+      if (perm) expect(p.citations[0]).toEqual({ role: "authorization", block: String(perm.block_number), time: String(perm.block_timestamp), tx: perm.tx_hash, logIndex: Number(perm.log_index) });
       else expect(p.citations[0]).toEqual({ role: "authorization", notDeterminable: "not determinable: authorization not indexed" });
     }
     for (const g of grants) expect(["coinbase:spend_permission", "metamask:delegation"]).toContain(g.source);
