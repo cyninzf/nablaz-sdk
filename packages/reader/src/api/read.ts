@@ -403,7 +403,8 @@ export function vaultPaymentFacts(rows: Row[], nablaFor: LabelFor): Fact[] {
     terms: {
       ...plain(r, ["vault", "payee", "value", "token", "nonce", "submitter", "transferLogIndex"]),
       authorization: {
-        ...plain(r, ["grantIdFromLogs", "fundingEntryId", "policyHash", "policyVersion", "envelopeStatus", "envelopeGrantId", "envelopeExpiry", "grantMatchesEnvelope"]),
+        // S251 A5: the mandate the indexer selected for this settlement (after a hand-off to V3, never a later V2 one).
+        ...plain(r, ["grantIdFromLogs", "fundingEntryId", "policyHash", "policyVersion", "envelopeMandate", "envelopeStatus", "envelopeGrantId", "envelopeExpiry", "grantMatchesEnvelope"]),
         funding: fundingOf(r),
       },
       counts: { settlements: r.settlements, settlementOrdinalInTx: r.settlementOrdinalInTx, settlementsInTx: r.settlementsInTx, calls: str(r.calls), callsStatus: r.callsStatus },

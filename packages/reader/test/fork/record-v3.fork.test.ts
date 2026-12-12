@@ -15,7 +15,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { BaseError, ContractFunctionRevertedError, concat, createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseAbi, stringToHex, type Abi, type Address, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, concat, createPublicClient, createTestClient, createWalletClient, encodeAbiParameters, encodeFunctionData, getAddress, http, keccak256, pad, parseAbi, parseSignature, stringToHex, toHex, type Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { addressId, buildConsentV3, type ConsentV3 } from "@nablaz/sdk/record-v3";
 import { OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
@@ -26,7 +26,7 @@ import { OPENER_CLOSE_NOTE } from "../../src/record-v3";
 import { KIND } from "../../src/derive";
 import { AUTHORITY_IGNORED } from "../../src/api/read";
 import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, type RecordV3Deployment } from "../../src/api/record-v3-deployment";
-import { indexOnce, startAnvil, type Anvil, type Served } from "./harness";
+import { indexOnce, startAnvil, stopAndDump, type Anvil, type Served } from "./harness";
 
 // After V3's start block (531,718,896, the spec's pin) so its source is in the window; the block the spec's own
 // re-pin read used (record-v3.md §R3-2).
@@ -94,6 +94,19 @@ const E = getAddress(keccak256(stringToHex("nablaz-sdk S250 fork test E")).slice
 const deployment: { codeHash?: Hex; atPin?: RecordV3Deployment; after?: RecordV3Deployment } = {};
 const reserved = { errorName: "" as string | undefined, controlLanded: false };
 const handoff = { implRecord: null as Address | null };
+// S251 A5: the hand-off is one-way. Account M (code that reverts every call, as VAULT_IMPL may) sets mandate A on V2,
+// funds a vault (PAY_AUTHORIZED), hands off to V3, then writes a V2 DEPENDENCY_SET naming mandate B. Its vault (VK, a
+// test key, USDC dealt on the fork) then settles by EIP-3009 transferWithAuthorization. The indexer must select A.
+const M = getAddress("0x00000000000000000000000000000000005251e1");
+const VK = privateKeyToAccount(keccak256(stringToHex("nablaz-sdk S251 A5 vault key")));
+const MANDATE_A = getAddress("0x00000000000000000000000000000000005251a0");
+const MANDATE_B = getAddress("0x00000000000000000000000000000000005251b0");
+const GRANTEE = getAddress("0x00000000000000000000000000000000005251f1");
+const PAYEE = getAddress("0x00000000000000000000000000000000005251f2");
+const GRANT_ID = keccak256(stringToHex("S251 A5 grant"));
+const USDC = getAddress(CHAINS[42161]!.usdc!);
+const REVERT_RUNTIME: Hex = "0x60006000fd";
+const settle = { tx: null as Hex | null, vaultPayments: [] as Record<string, unknown>[] };
 
 beforeAll(async () => {
   anvil = await startAnvil(FORK_BLOCK);
@@ -109,7 +122,7 @@ beforeAll(async () => {
   };
   preDeployCode[K.address] = await pub.getCode({ address: K.address });
   await test.setBalance({ address: K.address, value: 10n ** 20n });
-  for (const a of [H, G, J]) {
+  for (const a of [H, G, J, M]) {
     preDeployCode[a] = await pub.getCode({ address: a });
     await test.impersonateAccount({ address: a });
     await test.setBalance({ address: a, value: 10n ** 20n });
@@ -133,6 +146,33 @@ beforeAll(async () => {
   await send(J, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [authorityEntry(KIND.IMPLEMENTATION_CHANGED, IMPL, 2)] }));
   await send(J, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [authorityEntry(KIND.GRANT_SET, MANDATE_X, 3)] }));
   await send(J, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [{ ...authorityEntry(KIND.DEPENDENCY_SET, MANDATE_X, 4), writerAuth: ZERO32 }] }));
+
+  // S251 A5: before the hand-off, mandate A and the vault's funding; the hand-off; after it, a V2 DEPENDENCY_SET naming
+  // B; then the vault settles. M carries code that reverts every call (an account's VAULT_IMPL() may revert).
+  await test.setCode({ address: M, bytecode: REVERT_RUNTIME });
+  const mEntry = (kind: Hex, counterparty: Address, policyVersion: number, extra: Record<string, unknown> = {}) => ({ ...entry(M, policyVersion), kind, counterparty, ...extra });
+  await send(M, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [mEntry(KIND.DEPENDENCY_SET, MANDATE_A, 1)] }));
+  await send(M, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [mEntry(KIND.PAY_AUTHORIZED, GRANTEE, 2, { writerAuth: GRANT_ID, counterpartyAuth: pad(VK.address, { size: 32 }), asset: USDC, amount: 1_000_000n })] }));
+  await send(M, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [mEntry(KIND.IMPLEMENTATION_CHANGED, IMPL, 3)] }));
+  await send(M, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [mEntry(KIND.DEPENDENCY_SET, MANDATE_B, 4)] }));
+  // USDC (FiatTokenV2_2) keeps balances in slot 9; deal VK 1 USDC, then read it back.
+  await test.setStorageAt({ address: USDC, index: keccak256(encodeAbiParameters([{ type: "address" }, { type: "uint256" }], [VK.address, 9n])), value: pad(toHex(1_000_000n), { size: 32 }) });
+  const dealt = (await pub.readContract({ address: USDC, abi: parseAbi(["function balanceOf(address) view returns (uint256)"]), functionName: "balanceOf", args: [VK.address] })) as bigint;
+  if (dealt !== 1_000_000n) throw new Error(`USDC deal: balance ${dealt}`);
+  const auth = { from: VK.address, to: PAYEE, value: 250_000n, validAfter: 0n, validBefore: 2n ** 48n, nonce: keccak256(stringToHex("S251 A5 nonce")) };
+  const sig = await VK.signTypedData({
+    domain: { name: "USD Coin", version: "2", chainId: 42161, verifyingContract: USDC },
+    types: { TransferWithAuthorization: [{ name: "from", type: "address" }, { name: "to", type: "address" }, { name: "value", type: "uint256" }, { name: "validAfter", type: "uint256" }, { name: "validBefore", type: "uint256" }, { name: "nonce", type: "bytes32" }] },
+    primaryType: "TransferWithAuthorization",
+    message: auth,
+  });
+  const { r, s: sv, v } = parseSignature(sig);
+  const settled = await send(H, USDC, encodeFunctionData({
+    abi: parseAbi(["function transferWithAuthorization(address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce, uint8 v, bytes32 r, bytes32 s)"]),
+    functionName: "transferWithAuthorization",
+    args: [auth.from, auth.to, auth.value, auth.validAfter, auth.validBefore, auth.nonce, Number(v), r, sv],
+  }));
+  settle.tx = settled.transactionHash;
 
   // RESERVED_CONSENT_ID: both consents signed by K at its current epoch (0), the only difference the id.
   const where = { chainId: 42161, record: V3 };
@@ -160,13 +200,13 @@ beforeAll(async () => {
 
   served = await indexOnce({ rpcUrl: anvil.url, startBlock: FORK_BLOCK + 1, endBlock, serve: true });
   try {
-    for (const a of [H, G, K.address, E, J]) {
+    for (const a of [H, G, K.address, E, J, M]) {
       const r = await fetch(`${served.url}/read/42161/${a}`);
       if (r.status !== 200) throw new Error(`/read ${a}: ${r.status} ${await r.text()}`);
       reads[a] = (await r.json()) as Read;
     }
   } finally {
-    await served.stop();
+    settle.vaultPayments = (await stopAndDump(served)).tables.vault_payments;
   }
 }, 30 * 60_000);
 
@@ -294,5 +334,29 @@ describe("R4 / F11 (S251): V2 authority after the hand-off to NablaRecordV3, thr
     expect(byVersion.get("3")!.terms.authority).toBe(AUTHORITY_IGNORED);
     expect(byVersion.get("4")!.terms.kindName).toBe("DEPENDENCY_SET");
     expect(byVersion.get("4")!.terms.authority).toBe(AUTHORITY_IGNORED);
+  });
+});
+
+describe("S251 A5: the hand-off is one-way; a settlement after it uses the mandate counted before it", () => {
+  it("M is code-free at the pin; its vault settled after the hand-off", () => {
+    expect(preDeployCode[M] ?? "0x").toBe("0x");
+    expect(settle.tx).toMatch(/^0x[0-9a-f]{64}$/);
+  });
+
+  it("the V2 DEPENDENCY_SET after the hand-off is kept and flagged; the one before it counts", () => {
+    const deps = recordFacts(M).filter((f) => f.terms.kindName === "DEPENDENCY_SET");
+    const byMandate = new Map(deps.map((f) => [lc(f.terms.counterparty), f]));
+    expect(byMandate.get(lc(MANDATE_A))!.terms.authority).toBeUndefined();
+    expect(byMandate.get(lc(MANDATE_B))!.terms.authority).toBe(AUTHORITY_IGNORED);
+  });
+
+  it("the indexer selects mandate A for the settlement, never B: in the stored row and on the read", () => {
+    const rows = settle.vaultPayments.filter((r) => r.tx_hash === settle.tx);
+    expect(rows).toHaveLength(1);
+    expect(lc(String(rows[0]!.envelope_mandate))).toBe(lc(MANDATE_A));
+    const pay = reads[M]!.facts.filter((f) => f.source === "nablaz:vault_payment");
+    expect(pay).toHaveLength(1);
+    expect(lc(pay[0]!.terms.authorization.envelopeMandate)).toBe(lc(MANDATE_A));
+    expect(lc(pay[0]!.terms.payee)).toBe(lc(PAYEE));
   });
 });

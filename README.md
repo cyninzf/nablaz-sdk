@@ -55,7 +55,9 @@ NablaZ sources, where deployed:
 | `subject_signers` | `NablaRecordV3` `SubjectGenesis` (once per key or set subject, with whether its preimage hashes to the id) and each `SignerSetChanged` |
 | `authority_epochs` | `NablaRecordV3` `AuthorityEpochAdvanced`: an address subject advanced its own authority epoch |
 | `record_verifiers` | `NablaRecordV3` `VerifierAdded`: the append-only verifier list |
-| `record_handoffs` | a v1/V2 `IMPLEMENTATION_CHANGED` naming an implementation whose `RECORD()` is V3: that account's authority entries continue on V3 |
+| `record_handoffs` | a v1/V2 `IMPLEMENTATION_CHANGED` naming an implementation whose `RECORD()` is V3: that account's authority entries continue on V3. The hand-off is one-way: a return from V3 to V2 is not supported, and a later v1/V2 authority entry is kept but never counted (`authority` on its fact says so) |
+| `record_verifier_proposals` | `NablaRecordV3` `VerifierProposed` (with its `eta`) and `VerifierCancelled` |
+| `signer_members` | one member of a `subject_signers` row, with its `signerId` and, for a P-256/WebAuthn key, its `webPublicKeyId` (indexed: a passkey's subjects can be found from it) |
 | `vault_payments` | settlement: a vault's `AuthorizationUsed` paired with its `Transfer`, and the grant and envelope it drew against |
 | `implementation_history` | `Upgraded` log or `IMPLEMENTATION_CHANGED` entry, per account |
 | `counterparties` | distinct (subject, counterparty) pair, with first evidence and counts |

@@ -123,6 +123,13 @@ transaction. A settlement writes no `NablaRecord` entry (README, "What it writes
 `NablaRecordV3`. Say which one each entry came from (`terms.emitter`). `seq` is per record: V2's seq 0 and V3's seq 0
 are two entries. Order across records by block and log index, never by seq.
 
+**The hand-off to `NablaRecordV3` is one-way.** Once an account's v1/V2 `IMPLEMENTATION_CHANGED` names an
+implementation whose `RECORD()` is V3, its authority continues on V3 only. A return from V3 to V2 is not supported:
+a later v1/V2 authority entry (a `DEPENDENCY_SET`, a `GRANT_SET`, and so on) is served with `terms.authority` saying it
+is kept and not counted, and it never chooses the account's mandate. A vault payment names the mandate the indexer
+used in `terms.authorization.envelopeMandate`. Relay both as written; never present a V2 authority entry after the
+hand-off as the account's current authority.
+
 The `NablaRecordV3` coverage note can carry what the chain shows at the read's block: `(no code at this address at
 this block: not deployed)`, `(the code at this address at this block is not NablaRecordV3's)`, or `(deployment not
 determined: the code read failed)`. Relay it as written. Without one, the record is deployed at that block.
