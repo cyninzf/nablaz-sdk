@@ -655,14 +655,18 @@ export const IDENTITY_DID_NOT_EXIST = "identity did not exist at the payment blo
 
 /** A grounding transfer: rater → the address bound at the transfer's block (R-S191-16), with its label. */
 /**
- * The Transfer a payment row settled with, among the rater's transfers. A delegation payment row is its Transfer log;
- * an SPM payment row is SpendPermissionUsed, so its Transfer is the one in the same tx to the same payee with the same
- * amount.
+ * The Transfer a payment row settled with, among the rater's transfers. A delegation payment row is its Transfer log
+ * (same tx, log index and token). An SPM payment row is SpendPermissionUsed, so its Transfer is the one in the same tx
+ * of the same token to the same payee with the same amount, and only when exactly one Transfer is that (S251 B4): two
+ * candidates, or one of another token, label nothing, and the transfer stays a plain one.
  */
 export function paymentTransferOf(p: Row, transfers: readonly RaterTransfer[]): RaterTransfer | undefined {
-  return p.source === "spm"
-    ? transfers.find((x) => lc(x.tx) === lc(p.txHash) && lc(x.to) === lc(p.payee) && x.amount === p.amount)
-    : transfers.find((x) => lc(x.tx) === lc(p.txHash) && x.logIndex === p.logIndex);
+  const sameToken = (x: RaterTransfer) => p.token !== null && p.token !== undefined && lc(x.token) === lc(String(p.token));
+  const candidates =
+    p.source === "spm"
+      ? transfers.filter((x) => lc(x.tx) === lc(p.txHash) && sameToken(x) && lc(x.to) === lc(p.payee) && x.amount === p.amount)
+      : transfers.filter((x) => lc(x.tx) === lc(p.txHash) && x.logIndex === p.logIndex && sameToken(x));
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 /** A chain read in grounding that failed: the answer carries the error's first line only (groundingFact words it). */
