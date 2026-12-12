@@ -8,7 +8,7 @@ description: Read what an address was allowed to spend, what it spent and under 
 The reader rebuilds, from public logs, the permission and payment facts about one address on one chain.
 `GET /read/:chainId/:address` returns them (`packages/reader/src/api/index.ts`). Every fact names its
 source, carries a permission label, and cites the block, transaction and log index of its evidence with a
-command that returns the same log from any RPC (`packages/reader/src/read.ts`, `Fact`). The reader holds no
+command that returns the same log from any RPC (`packages/reader/src/api/read.ts`, `Fact`). The reader holds no
 key and writes nothing. The MCP server has one tool, and it only reads (`packages/mcp/src/server.ts`).
 
 Use the facts as evidence and state them with their source and label. Do not turn them into a judgement
@@ -100,7 +100,7 @@ on the record changed: no entry, no consent, no open obligation. Never call it a
 ## Reading a fact
 
 Each fact has `source`, `label`, `shape`, `terms`, `cite` (`chainId`, `block`, `tx`, `logIndex`) and
-`reproduce` (`packages/reader/src/read.ts`). The `source` values:
+`reproduce` (`packages/reader/src/api/read.ts`). The `source` values:
 
 | `source` | Row | Label it carries |
 |---|---|---|
@@ -193,13 +193,13 @@ before the range's first block are not indexed: an instance can start the third-
 (`READER_EXTERNAL_FROM`, README). While the indexer is still below a source's start block, the note reads
 `indexed up to <asOfBlock>; source starts at <block>`. A note that a source is `not indexed by this
 instance` means this instance does not read that source at all. `no Agent Credit Lines lender registered on
-this chain` means no lender is configured (`packages/reader/src/read.ts`, `rangeNote`, `emptySourceNotes`).
+this chain` means no lender is configured (`packages/reader/src/api/read.ts`, `rangeNote`, `emptySourceNotes`).
 Say "nothing indexed" and give the range. A redemption with no same-transaction Transfer says so:
 `terms.payment` reads `no ERC-20 Transfer from the delegator in this tx; not a payment (R-S189-5)`.
 
 **Feedback grounding (R-D2B-2, R-S191-11, R-S191-16).** When the subject has been the agentWallet or the
 owner of an ERC-8004 agentId, every `NewFeedback` about that agentId becomes an `erc8004:feedback_grounding`
-fact, cited at the feedback log (`packages/reader/src/read.ts`, `groundingFact`). The ERC-8004
+fact, cited at the feedback log (`packages/reader/src/api/read.ts`, `groundingFact`). The ERC-8004
 "Reputation Registry" emits the feedback; the Identity Registry holds the agentWallet and the owner.
 `terms.grounding` is one of:
 
@@ -224,7 +224,7 @@ Native-token transfers are not read for grounding: `terms.nativeTransfers` is `n
 `wallet at feedback: <address>` or `wallet at feedback: cleared`. It is never the grounding test: the
 registry clears the agentWallet when the identity is transferred. The rater's transfers are read with
 `eth_getLogs` (topic1 = the rater, any token) from the Identity Registry's start block, or the instance's
-start, to the feedback block (`packages/reader/src/grounding-rpc.ts`).
+start, to the feedback block (`packages/reader/src/api/grounding-rpc.ts`).
 
 `terms.raterIsSubject` says whether the rater is the subject. `terms.sameController` compares the rater's
 and the subject's controllers when both are NablaZ accounts on the chain, and is not determinable
@@ -244,7 +244,7 @@ the share of value paid to accounts under the same controller and the share paid
 no record, per token. It always carries the sentence "A payee controlled by the same person under another
 key cannot be detected from chain data." `exposure` gives, per grant and token, the least remaining
 allowance across windows, plus the vault balance. It always carries the limit that unsettled
-authorizations are not observable onchain (`packages/reader/src/read.ts`).
+authorizations are not observable onchain (`packages/reader/src/api/read.ts`).
 
 ## What the reader never says
 

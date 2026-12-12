@@ -39,7 +39,7 @@ import { NablaAccountFactoryPermanentAbi, NablaAccountV3_1Abi, NablaRecordAbi } 
 import { TRANSFER_WITH_AUTHORIZATION_TYPES, granteeVaultSigner } from "@nablaz/sdk";
 import { CHAINS } from "../../src/chains";
 import { utcOf } from "../../src/api/utc";
-import { FUNDING_BASIS } from "../../src/read";
+import { FUNDING_BASIS } from "../../src/api/read";
 import { indexOnce, startAnvil, type Anvil, type Served } from "./harness";
 
 const C = ARBITRUM_ONE.contracts;

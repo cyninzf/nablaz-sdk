@@ -2,12 +2,12 @@
 // fails the start, naming the leg by its env name; every other failure keeps warn-and-start. An unauthenticated leg
 // can never heal by waiting. Kept outside src/ so the rule does not move Ponder's build id (scripts/bid.mjs).
 
-import type { LegCheck } from "../src/rpc-check.ts";
+import type { LegCheck } from "../src/api/rpc-check.ts";
 
 /** HTTP statuses that mean the provider refused the leg's credentials. */
 export const AUTH_STATUSES = [401, 403] as const;
 
-// src/rpc-check.ts reports a non-2xx answer as `<method>: HTTP <status>`; test/unit/rpc-auth.test.ts pins that shape.
+// src/api/rpc-check.ts reports a non-2xx answer as `<method>: HTTP <status>`; test/unit/rpc-auth.test.ts pins that shape.
 const AUTH_DETAIL = new RegExp(`^eth_\\w+: HTTP (${AUTH_STATUSES.join("|")})$`);
 
 /** The HTTP status when the leg failed with an auth-class refusal, else null. */

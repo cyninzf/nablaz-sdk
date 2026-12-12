@@ -1,6 +1,6 @@
 // This reader's grounding (R-D2B-2 as corrected by R-S191-11/12/16) on every row of AFG's grounded-feedback fixture
 // (Base, CC BY 4.0; test/fixtures/afg/README.md). Per row, read-only against Base, with the reader's own code
-// (src/grounding-rpc.ts, src/read.ts): the NewFeedback log at the row's transaction and log index; every ERC-20
+// (src/api/grounding-rpc.ts, src/api/read.ts): the NewFeedback log at the row's transaction and log index; every ERC-20
 // Transfer from the rater (eth_getLogs, topic1 = rater, any token) over blocks IDENTITY_START..feedback block; the
 // binding at each candidate transfer's block (agentWallet, else owner; candidates from the agentWallet and owner
 // histories); the wallet at the feedback block, reported beside it. Labels
@@ -8,7 +8,7 @@
 // RedeemedDelegation); any other transfer is (c), direct transfer. The comparison is checked against
 // docs/reader/afg-agreement-2026-10-20.csv and must equal it (AFG_WRITE=1 also writes the run's result to
 // afg-agreement-2026-10-20.proposed.csv, never over the expected file).
-// R-S214-5 (S213 A2): binding reads before the identity's mint block skip ownerOf (src/grounding-rpc.ts bindingAt).
+// R-S214-5 (S213 A2): binding reads before the identity's mint block skip ownerOf (src/api/grounding-rpc.ts bindingAt).
 // The CSV equality above shows the skip changes no result; the second test re-reads skipped (agentId, block) pairs
 // without the mint block, the pre-S214 path, and requires the same binding, "none" (a spread sample; every pair with
 // AFG_VERIFY_SKIP=all).
@@ -19,9 +19,9 @@ import { createPublicClient, decodeEventLog, getAddress, http, type Address, typ
 import { CHAINS } from "../../src/chains";
 import { assignBatchTransfers, decodeRedeemedDelegation, delegationHash, type Delegation, type ReceiptLogLike } from "../../src/delegation";
 import { ReputationRegistryAbi, SpendPermissionManagerAbi } from "../../src/external-abis";
-import { bindingAt, bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../../src/grounding-rpc";
+import { bindingAt, bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../../src/api/grounding-rpc";
 import { SPM_LABEL, shapeOfDelegation } from "../../src/labels";
-import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type GroundingPayment, type LabelledPayment, type RaterTransfer } from "../../src/read";
+import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type GroundingPayment, type LabelledPayment, type RaterTransfer } from "../../src/api/read";
 import { UPSTREAM_BASE } from "./harness";
 
 // The reader's four RPC env names come from their one home, src/chains.ts (CI's env-names guard).

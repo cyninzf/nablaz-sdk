@@ -4,7 +4,7 @@
 import type { Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { spmApprovalOrRevocation } from "../../src/derive";
-import { permissionEventFacts } from "../../src/read";
+import { permissionEventFacts } from "../../src/api/read";
 
 const TX_A = "0x00000000000000000000000000000000000000000000000000000000000000aa" as Hex;
 const TX_R = "0x00000000000000000000000000000000000000000000000000000000000000bb" as Hex;

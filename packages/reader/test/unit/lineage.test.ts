@@ -11,7 +11,8 @@ import { describe, expect, it } from "vitest";
 import type { Address } from "viem";
 import lineage from "../../src/generated/account-lineage.json" with { type: "json" };
 import * as chains from "../../src/chains";
-import { CURRENT_ACCOUNT_IMPL_LINEAGE, NABLA_ACCOUNT_BOOTSTRAP, PROTOCOL_CONFIG, canonicalLineage, nablaLabel } from "../../src/labels";
+import { CURRENT_ACCOUNT_IMPL_LINEAGE, NABLA_ACCOUNT_BOOTSTRAP, PROTOCOL_CONFIG } from "../../src/labels";
+import { canonicalLineage, nablaLabel } from "../../src/api/nabla-label";
 
 const PINNED = "1ab54ecd37a3609d2f7de1e94e57c944498bbc19";
 const source = readFileSync(new URL("../fixtures/permanent-arbitrum.txt", import.meta.url));

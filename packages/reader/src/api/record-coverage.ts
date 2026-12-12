@@ -6,7 +6,7 @@
 // the subject, split by emitter in memory, so no new query path.
 
 import { getAddress, type Address } from "viem";
-import { rangeNote, type IndexedRange } from "../read";
+import { rangeNote, type IndexedRange } from "./read";
 import { deploymentQualifier, type RecordV3Deployment } from "./record-v3-deployment";
 
 export type RecordSource = { name: "NablaRecord" | "NablaRecordV2" | "NablaRecordV3"; address: Address; range: IndexedRange; deployment?: RecordV3Deployment };

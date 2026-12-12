@@ -15,7 +15,8 @@ import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
 import { CHAINS, RECORD_V3_ARBITRUM } from "../../src/chains";
 import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, resetRecordV3DeploymentCache, type RecordV3Deployment } from "../../src/api/record-v3-deployment";
 import { kindName, KIND, latestMandateDependency } from "../../src/derive";
-import { LABEL, type NablaLabel } from "../../src/labels";
+import { LABEL } from "../../src/labels";
+import type { NablaLabel } from "../../src/api/nabla-label";
 import {
   NablaRecordV3Abi,
   OPENER_CLOSE,
@@ -35,7 +36,7 @@ import {
   verifierOf,
   webPublicKeyId,
 } from "../../src/record-v3";
-import { AUTHORITY_IGNORED, CITE_UNCHECKED, EVIDENCE_NOT_CHECKED, NO_EVIDENCE, authorityEpochView, isV3Row, recordFacts, signersView, v3Terms, type CiteResolution } from "../../src/read";
+import { AUTHORITY_IGNORED, CITE_UNCHECKED, EVIDENCE_NOT_CHECKED, NO_EVIDENCE, authorityEpochView, isV3Row, recordFacts, signersView, v3Terms, type CiteResolution } from "../../src/api/read";
 import { recordCoverageNotes, recordSources } from "../../src/api/record-coverage";
 
 /** The uncompressed P-256 public key 0x04 ‖ qx ‖ qy of a private key (Node's own curve code, no dependency). */

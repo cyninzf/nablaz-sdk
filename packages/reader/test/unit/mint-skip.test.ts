@@ -1,7 +1,7 @@
 // R-S214-5 (S213 A2): bindingAt skips ownerOf strictly before a known mint block and nowhere else.
 import { describe, expect, it } from "vitest";
 import { getAddress, type PublicClient } from "viem";
-import { bindingAt } from "../../src/grounding-rpc";
+import { bindingAt } from "../../src/api/grounding-rpc";
 
 const REGISTRY = "0x8004A169FB4a3325136EB29fA0ceB6D2e539a432";
 const OWNER = getAddress("0x00000000000000000000000000000000000000aa");

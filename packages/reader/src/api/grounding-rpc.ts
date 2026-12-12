@@ -9,9 +9,9 @@
 // read at exactly the transfer's block, never later.
 
 import { getAddress, hexToBigInt, parseAbi, type Address, type Hex, type PublicClient } from "viem";
-import { IdentityRegistryAbi } from "./external-abis.ts";
-import { AGENT_WALLET_KEY_TOPIC } from "./oneliners.ts";
-import { TRANSFER_TOPIC } from "./delegation.ts";
+import { IdentityRegistryAbi } from "../external-abis.ts";
+import { AGENT_WALLET_KEY_TOPIC } from "../oneliners.ts";
+import { TRANSFER_TOPIC } from "../delegation.ts";
 import type { Binding, RaterTransfer } from "./read.ts";
 
 const ownerOfAbi = parseAbi(["function ownerOf(uint256 tokenId) view returns (address)"]);

@@ -21,7 +21,7 @@
 // every call at --chunk blocks (default 10000): a conservative bound.
 //
 // Not counted: per-event calls the handlers make (block and receipt fetches, the vault envelope state reads),
-// which scale with matched logs, not with blocks; and the reads' own grounding getLogs (src/grounding-rpc.ts).
+// which scale with matched logs, not with blocks; and the reads' own grounding getLogs (src/api/grounding-rpc.ts).
 //
 // Steady state. Ponder's realtime sync polls each chain every pollingInterval (Base 2 s, Arbitrum 1 s,
 // ponder.config.ts) and, per new

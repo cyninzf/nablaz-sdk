@@ -24,7 +24,8 @@ import {
   type Caveat,
 } from "../../src/delegation";
 import { AgentCreditLineAbi, SpendPermissionManagerAbi } from "../../src/external-abis";
-import { LABEL, attestationLabel, canonicalLineage, initialMandateOf, isCanonicalMandate, nablaLabel, renderB, shapeOfDelegation, shapeOfSpm, type SpendPermission } from "../../src/labels";
+import { LABEL, attestationLabel, initialMandateOf, renderB, shapeOfDelegation, shapeOfSpm, type SpendPermission } from "../../src/labels";
+import { canonicalLineage, isCanonicalMandate, nablaLabel } from "../../src/api/nabla-label";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8"));
 

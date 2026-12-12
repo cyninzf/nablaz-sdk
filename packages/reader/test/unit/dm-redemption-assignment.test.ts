@@ -8,7 +8,7 @@ import { handlers, memoryDb, ponder } from "./handler-harness";
 import { DelegationManagerAbi, REDEEMED_DELEGATION_TOPIC, decodeRedeemedDelegation, delegationHash, type ReceiptLogLike } from "../../src/delegation";
 import * as schema from "../../ponder.schema";
 
-import { NO_TRANSFER, TRANSFER_NOT_THIS_REDEMPTION, ambiguousPayment, paymentFacts, redemptionFacts } from "../../src/read";
+import { NO_TRANSFER, TRANSFER_NOT_THIS_REDEMPTION, ambiguousPayment, paymentFacts, redemptionFacts } from "../../src/api/read";
 import { bannedHits } from "../../lib/wording";
 import fx from "../fixtures/s251-dm-redemption-receipts.json" with { type: "json" };
 

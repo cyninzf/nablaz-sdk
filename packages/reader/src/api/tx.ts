@@ -1,5 +1,5 @@
 // GET /read/:chainId/tx/:txHash, the any-hash door (R-S219-6, R-S226-4): a transaction hash resolved to the record
-// facts it anchors, built by the same fact builders as GET /read/:chainId/:address (src/read.ts), so each fact carries
+// facts it anchors, built by the same fact builders as GET /read/:chainId/:address (src/api/read.ts), so each fact carries
 // the same source, label, citation and reproducing one-liner as on the subject page. src/api/index.ts runs the queries
 // and the chain lookup; this file holds the flag, the parsing and the answer.
 //
@@ -18,11 +18,11 @@
 // Subject (R-S231-8): every fact names the address whose GET /read page carries it, taken from a column of its own
 // cited row that GET /read selects that table on (src/api/index.ts), lower-case as /feed. `subjectField` names the
 // column, so the link is read off the citation, not asserted. Both are always present; a kind without such a column
-// serves null for both and a `subjectReason`, never an absent field. Here, not in src/read.ts: src/api/** is outside
+// serves null for both and a `subjectReason`, never an absent field. Here, beside src/api/read.ts: src/api/** is outside
 // Ponder's build id (scripts/bid.mjs), so this changes no index.
 
 import { getAddress, type Hex } from "viem";
-import type { NablaLabel } from "../labels";
+import type { NablaLabel } from "./nabla-label";
 import {
   creditLineFacts,
   notDeterminableNotes,
@@ -32,7 +32,7 @@ import {
   redemptionFacts,
   vaultPaymentFacts,
   type Fact,
-} from "../read";
+} from "./read";
 import { withUtc } from "./utc";
 
 export const TX_ENV = "NABLAZ_TX";
@@ -99,7 +99,7 @@ export function subjectOf(row: Row, field: string | null, reason?: string): TxSu
   return { subject: lc(v), subjectField: field };
 }
 
-/** Each row's one fact (every builder maps one row to one fact, src/read.ts), with that row's subject. */
+/** Each row's one fact (every builder maps one row to one fact, src/api/read.ts), with that row's subject. */
 function paired(rows: Row[], build: (row: Row) => Fact[], field: string | null): TxFact[] {
   return rows.map((r) => {
     const fs = build(r);

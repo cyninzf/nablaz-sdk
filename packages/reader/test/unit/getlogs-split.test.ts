@@ -2,7 +2,7 @@
 // so a rate limit or an auth failure never fans out into a call per block.
 import type { PublicClient } from "viem";
 import { describe, expect, it } from "vitest";
-import { isRangeRefusal, transfersFrom } from "../../src/grounding-rpc";
+import { isRangeRefusal, transfersFrom } from "../../src/api/grounding-rpc";
 
 const fake = (fail: (from: bigint, to: bigint) => Error | null) => {
   const calls: [bigint, bigint][] = [];

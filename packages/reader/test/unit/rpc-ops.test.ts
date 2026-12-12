@@ -9,7 +9,7 @@ import { createServer, type Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CHAINS, enabledChains } from "../../src/chains";
 import { groundingClient, indexerTransport, resetRpcCounters, rpcMetricsText } from "../../src/rpc";
-import { checkRpcLegs } from "../../src/rpc-check";
+import { checkRpcLegs } from "../../src/api/rpc-check";
 
 // The reader's four RPC env names come from their one home, src/chains.ts (CI's env-names guard).
 const ARB_RPC_ENV = CHAINS[42161]!.rpcEnv;

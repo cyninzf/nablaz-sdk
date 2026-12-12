@@ -1,6 +1,6 @@
 // RPC roles end to end (R-S192-8, R-S192-4 AMENDED), on Base, read-only. Each role's URL is a counting proxy
 // (harness.ts) in front of the upstream, so every assertion is on the calls a proxy received.
-//   1. A grounding read, registry logs path (src/grounding-rpc.ts, through the client src/api/index.ts uses), on
+//   1. A grounding read, registry logs path (src/api/grounding-rpc.ts, through the client src/api/index.ts uses), on
 //      one row of AFG's fixture: the indexer URL receives nothing; the grounding URL receives the registry
 //      eth_getLogs and the binding reads.
 //   2. The indexer following the head (Base, external sources, from a few blocks behind the head): in normal
@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPublicClient, getAddress, http } from "viem";
 import { CHAINS } from "../../src/chains";
-import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from "../../src/grounding-rpc";
+import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from "../../src/api/grounding-rpc";
 import { groundingClient, isRangeGetLogs } from "../../src/rpc";
 import { UPSTREAM_BASE, UPSTREAM_BASE_GROUNDING, countingProxy, indexOnce, type CountingProxy, type RpcCall, type Served } from "./harness";
 

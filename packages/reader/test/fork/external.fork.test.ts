@@ -9,8 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PGlite } from "@electric-sql/pglite";
 import { createPublicClient, getAddress, http, type Address, type Hex, type PublicClient } from "viem";
 import { cShareOverIndex, formatShare } from "../../lib/c-share";
-import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from "../../src/grounding-rpc";
-import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type LabelledPayment } from "../../src/read";
+import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from "../../src/api/grounding-rpc";
+import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type LabelledPayment } from "../../src/api/read";
 import { CHAINS } from "../../src/chains";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, type ReceiptLogLike } from "../../src/delegation";
 import { render } from "../../src/oneliners";
@@ -193,7 +193,7 @@ describe.each([42161, 8453] as const)("chain %i, external sources", (chainId) =>
   });
 });
 
-/** A dumped row (snake_case columns) in the camelCase shape src/read.ts takes. */
+/** A dumped row (snake_case columns) in the camelCase shape src/api/read.ts takes. */
 const camel = (r: Record<string, unknown>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase()), v]));
 
 describe.each([42161, 8453] as const)("chain %i, ERC-8004 and the (c) share", (chainId) => {

@@ -5,10 +5,11 @@
 // (nothing indexed is reported as such; R-S190-5/6 wording), s3 §6.4a reader note (exposure).
 
 import { getAddress, type Address, type Hex } from "viem";
-import { LABEL, SPM_LABEL, attestationLabel, selfStatementLabel, type NablaLabel } from "./labels.ts";
-import { AUTHORIZATION_USED_TOPIC, castLogs } from "./derive.ts";
-import { RPC_VAR, render } from "./oneliners.ts";
-import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "./record-v3.ts";
+import { LABEL, SPM_LABEL, attestationLabel } from "../labels.ts";
+import { selfStatementLabel, type NablaLabel } from "./nabla-label.ts";
+import { AUTHORIZATION_USED_TOPIC, castLogs } from "../derive.ts";
+import { RPC_VAR, render } from "../oneliners.ts";
+import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "../record-v3.ts";
 
 /** R-S189-4: the fixed sentence, verbatim (s3 §6.4a). */
 export const SELF_DEALING_SENTENCE = "A payee controlled by the same person under another key cannot be detected from chain data.";
@@ -619,7 +620,7 @@ export const PAYMENT_SOURCES = ["nablaz:vault_payment", "coinbase:spend_permissi
 /**
  * An ERC-20 Transfer from the rater: a Transfer log with topic1 = the rater, any token. A vault settlement
  * from one of the rater's own grantee vaults counts as from the rater (the reader's payer for a vault
- * payment is the account, src/read.ts vaultPaymentFacts).
+ * payment is the account, src/api/read.ts vaultPaymentFacts).
  */
 export type RaterTransfer = { chainId: number; token: Address; from: Address; to: Address; amount: bigint; block: bigint; tx: Hex; logIndex: number };
 

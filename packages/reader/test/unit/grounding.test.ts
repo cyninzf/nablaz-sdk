@@ -7,8 +7,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { getAddress, type Address, type Hex } from "viem";
 import { LABEL } from "../../src/labels";
-import { DIRECT_TRANSFER, IDENTITY_DID_NOT_EXIST, cShare, groundingFact, groundingTransfers, type Binding, type Fact, type GroundingInput, type LabelledPayment, type RaterTransfer } from "../../src/read";
-import { bindingsAtTransferBlocks } from "../../src/grounding-rpc";
+import { DIRECT_TRANSFER, IDENTITY_DID_NOT_EXIST, cShare, groundingFact, groundingTransfers, type Binding, type Fact, type GroundingInput, type LabelledPayment, type RaterTransfer } from "../../src/api/read";
+import { bindingsAtTransferBlocks } from "../../src/api/grounding-rpc";
 
 const WALLET: Address = getAddress("0x00000000000000000000000000000000000b0001");
 const LATER_WALLET: Address = getAddress("0x00000000000000000000000000000000000b0002");

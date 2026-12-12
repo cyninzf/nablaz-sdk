@@ -3,8 +3,9 @@
 // the entries before the move keep (a), the ones after read (c).
 import type { Address, Hex } from "viem";
 import { describe, expect, it } from "vitest";
-import { CURRENT_ACCOUNT_IMPL_LINEAGE, LABEL, NABLA_ACCOUNT_BOOTSTRAP, nablaLabelAt, type LabelHistory } from "../../src/labels";
-import { recordFacts, vaultPaymentFacts } from "../../src/read";
+import { CURRENT_ACCOUNT_IMPL_LINEAGE, LABEL, NABLA_ACCOUNT_BOOTSTRAP } from "../../src/labels";
+import { nablaLabelAt, type LabelHistory } from "../../src/api/nabla-label";
+import { recordFacts, vaultPaymentFacts } from "../../src/api/read";
 import { CHAINS } from "../../src/chains";
 
 const ACCOUNT = "0x00000000000000000000000000000000005251e1" as Address;

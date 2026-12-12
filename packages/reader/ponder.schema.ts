@@ -487,7 +487,7 @@ export const externalPayments = onchainTable(
  * The EIP-3009 rail (S243 rulings 1–2): one row per USDC AuthorizationUsed on a chain carrying the rail source. Rail =
  * EIP-3009 authorized transfers; "x402" is never asserted per row. The chain-provable path: authorizer, the
  * authorization's `to` (intake), the final in-tx receiver and the executing identity, each with its log index in the
- * tx (src/derive.ts railSettlement). The reproduce lines are built at serve time from these columns (src/read.ts
+ * tx (src/derive.ts railSettlement). The reproduce lines are built at serve time from these columns (src/api/read.ts
  * railFacts), not stored: at ~17.8k rows a day the stored text would be most of the table.
  */
 export const railSettlements = onchainTable(

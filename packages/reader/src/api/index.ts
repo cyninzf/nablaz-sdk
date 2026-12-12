@@ -1,6 +1,6 @@
 // The read API. Keyless: no key, no account, no write. GET /read/:chainId/:address returns every indexed fact
 // about the address with its source, permission label, citation and reproducing one-liner. Assembly is in
-// src/read.ts; this file runs the queries and the state reads (at the indexed block, never the chain head).
+// src/api/read.ts; this file runs the queries and the state reads (at the indexed block, never the chain head).
 // State reads go through the indexer's transport; the grounding reads through the grounding client only
 // (src/rpc.ts, R-S192-8).
 
@@ -34,7 +34,7 @@ import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, record
 import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
 import { recordV3Deployment, type RecordV3Deployment } from "./record-v3-deployment";
-import { canonicalLineage, isCanonicalMandate, nablaLabel, nablaLabelAt, type LabelHistory, type NablaLabel } from "../labels";
+import { canonicalLineage, isCanonicalMandate, nablaLabel, nablaLabelAt, type LabelHistory, type NablaLabel } from "./nabla-label";
 import { DEPENDENCY_FIELD_MANDATE } from "../derive";
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
@@ -63,7 +63,7 @@ import {
 import { readTx, txEnabled, type TxDeps } from "./tx";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
-import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../grounding-rpc";
+import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "./grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
 import {
   FEEDBACK_URI_NOT_READ,
@@ -96,7 +96,7 @@ import {
   type LabelledPayment,
   type RaterTransfer,
   type Payment,
-} from "../read";
+} from "./read";
 
 const app = new Hono();
 
@@ -851,7 +851,7 @@ app.get("/read/:chainId/:address", async (c) => {
       else {
         try {
           const prior = data.transfers.filter((t) => t.block <= f.blockNumber);
-          // R-S214-5: the mint block skips the ownerOf calls that can only revert (src/grounding-rpc.ts bindingAt).
+          // R-S214-5: the mint block skips the ownerOf calls that can only revert (src/api/grounding-rpc.ts bindingAt).
           const { bound: candidates, mintBlock } = await boundHistoryAndMint(grounding, registry, f.agentId, BigInt(transfersFromBlock), f.blockNumber);
           payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled, paymentTokensOf(chain.usdc));
         } catch (e) {

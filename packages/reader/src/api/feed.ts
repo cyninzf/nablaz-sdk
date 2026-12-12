@@ -13,7 +13,7 @@
 //   (firstSeen "use" or "redemption"): its grant is not on chain in the indexed range, so it is not served as one.
 // - revocation (S251): a spend permission first seen by its SpendPermissionRevoked (firstSeen "revocation").
 // - account: a NablaZ account's first appearance on the record, its ACCOUNT_OPENED entry.
-// Every item: chainId, kind, subject, source (verbatim from the fact builders in src/read.ts), block, logIndex,
+// Every item: chainId, kind, subject, source (verbatim from the fact builders in src/api/read.ts), block, logIndex,
 // timestamp (epoch seconds) and timestampUtc (R-S205-5), and its citations. No amount field, and no count or
 // total anywhere in the response.
 //
@@ -22,7 +22,7 @@
 // The cursor (`before`) is that key of the last item served, base64url-encoded; it is opaque to callers.
 
 import type { Hex } from "viem";
-import { FUNDING_BASIS, NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "../read";
+import { FUNDING_BASIS, NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "./read";
 import { utcOf } from "./utc";
 import type { ActorIdentity } from "./actor-identity";
 

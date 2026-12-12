@@ -24,7 +24,7 @@ import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
 import { CHAINS, RECORD_V3_ARBITRUM } from "../../src/chains";
 import { OPENER_CLOSE_NOTE } from "../../src/record-v3";
 import { KIND } from "../../src/derive";
-import { AUTHORITY_IGNORED } from "../../src/read";
+import { AUTHORITY_IGNORED } from "../../src/api/read";
 import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, type RecordV3Deployment } from "../../src/api/record-v3-deployment";
 import { indexOnce, startAnvil, type Anvil, type Served } from "./harness";
 

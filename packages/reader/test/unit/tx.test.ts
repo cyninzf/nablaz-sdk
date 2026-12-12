@@ -3,9 +3,9 @@
 
 import { describe, expect, it } from "vitest";
 import { NOT_READY, TX_ENV, TX_HASH, TX_SCOPE_NOTE, TX_SEARCHED, TX_SUBJECT_FIELD, readTx, subjectOf, txEnabled, type TxDeps, type TxRows } from "../../src/api/tx";
-import { creditLineFacts, paymentFacts, permissionFacts, recordFacts, redemptionFacts, vaultPaymentFacts } from "../../src/read";
+import { creditLineFacts, paymentFacts, permissionFacts, recordFacts, redemptionFacts, vaultPaymentFacts } from "../../src/api/read";
 import { withUtc } from "../../src/api/utc";
-import type { NablaLabel } from "../../src/labels";
+import type { NablaLabel } from "../../src/api/nabla-label";
 import { bannedHits } from "../../lib/wording";
 
 const H = `0x${"ab".repeat(32)}`;

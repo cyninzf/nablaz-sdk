@@ -1,4 +1,4 @@
-// GET /read assembly (src/read.ts): controller (R-S189-4 AMENDED 2), self-dealing facts, exposure, notes
+// GET /read assembly (src/api/read.ts): controller (R-S189-4 AMENDED 2), self-dealing facts, exposure, notes
 // (R-S189-6), and R-S189-5: the API never labels a payer "an agent".
 
 import { readFileSync } from "node:fs";
@@ -21,7 +21,7 @@ import {
   selfDealing,
   vaultPaymentFacts,
   type ControllerInput,
-} from "../../src/read";
+} from "../../src/api/read";
 
 const ACC: Address = "0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c";
 const OTHER: Address = "0x1111111111111111111111111111111111111111";
@@ -234,7 +234,7 @@ describe("facts", () => {
 
 describe("R-S189-5: no payer is labelled an agent", () => {
   it("the API modules never use the word outside the Agent Credit Lines name and the agentId field", () => {
-    for (const p of ["../../src/read.ts", "../../src/api/index.ts", "../../src/labels.ts", "../../src/external.ts"]) {
+    for (const p of ["../../src/api/read.ts", "../../src/api/index.ts", "../../src/labels.ts", "../../src/api/nabla-label.ts", "../../src/external.ts"]) {
       const src = readFileSync(new URL(p, import.meta.url), "utf8")
         .replaceAll("Agent Credit Lines", "")
         .replaceAll("AgentCreditLine", "")
