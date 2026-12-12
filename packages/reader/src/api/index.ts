@@ -215,6 +215,17 @@ if (endBlockOf() === undefined) {
   t.unref?.();
 }
 
+/**
+ * S251 B10: an account's dependencies() that could not be read is no mandate (the label says not determinable), as
+ * before; a revert (an implementation without it) is expected and quiet, and any other failure (the RPC) is logged.
+ */
+const dependenciesUnread = (where: string) => (e: unknown) => {
+  // By name: Ponder's viem and this file's may be two module instances, so instanceof is not reliable.
+  const reverted = (e as { walk?: (f: (x: unknown) => boolean) => unknown })?.walk?.((x) => (x as Error)?.name === "ContractFunctionRevertedError");
+  if (!reverted) readFailed(`dependencies() of ${where}`, e);
+  return null;
+};
+
 async function codeHash(client: PublicClient, address: Address, blockNumber: bigint): Promise<Hex | null> {
   const code = await client.getCode({ address, blockNumber });
   return code && code !== "0x" ? keccak256(code) : null;
@@ -289,7 +300,7 @@ async function nablaLabelOf(
   const implementations = await implementationsOf(chain.chainId, account);
   const deps = await client
     .readContract({ address: account, abi: NablaAccountV3_1Abi, functionName: "dependencies", blockNumber: asOfBlock })
-    .catch(() => null);
+    .catch(dependenciesUnread(`${chain.name} ${account}`));
   const mandate = deps ? (deps[0] as Address) : null;
   const canonicalMandateCodeHashes = await canonicalMandateHashes(client, chain, asOfBlock);
   const mandateCodeHash = mandate ? await codeHash(client, mandate, asOfBlock) : null;
@@ -693,7 +704,7 @@ app.get("/read/:chainId/:address", async (c) => {
     const implementations = await implementationsOf(chainId, a);
     const deps = await client
       .readContract({ address: subject, abi: NablaAccountV3_1Abi, functionName: "dependencies", blockNumber: asOfBlock })
-      .catch(() => null);
+      .catch(dependenciesUnread(`${chain.name} ${subject}`));
     const mandate = deps ? (deps[0] as Address) : null;
     const canonicalMandateCodeHashes = await canonicalMandateHashes(client, chain, asOfBlock);
     const mandateCodeHash = mandate ? await codeHash(client, mandate, asOfBlock) : null;

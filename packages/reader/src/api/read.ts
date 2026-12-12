@@ -670,9 +670,15 @@ export function paymentTransferOf(p: Row, transfers: readonly RaterTransfer[]): 
   return candidates.length === 1 ? candidates[0] : undefined;
 }
 
-/** A chain read in grounding that failed: the answer carries the error's first line only (groundingFact words it). */
-export function readFailed(_where: string, e: unknown): { error: string } {
-  return { error: String((e as Error)?.message ?? e).split("\n")[0]! };
+/**
+ * A chain read in grounding that failed. S251 B10: the error goes to the server's log, as dbfd2dc said it did: where
+ * it failed and the error's first line (the transports redact their URLs, R-S197-8; any URL left is masked here too).
+ * The answer never carries it: groundingFact words the failure as READ_FAILED.
+ */
+export function readFailed(where: string, e: unknown): { error: string } {
+  const line = String((e as Error)?.message ?? e).split("\n")[0]!;
+  console.error(`chain read failed: ${where}: ${line.replace(/\b(https?|wss?):\/\/\S+/gi, "[url]")}`);
+  return { error: line };
 }
 
 export type GroundingPayment = { fact: Fact; payer: Address; payee: Address; block: bigint; logIndex: number; binding: "agentWallet" | "owner" };
