@@ -333,3 +333,24 @@ export function castEnvelopeOf(block: bigint, mandate: Address, account: Address
 }
 
 export const rowId = (chainId: number, txHash: Hex, logIndex: number) => `${chainId}-${txHash}-${logIndex}`;
+
+// ── SpendPermissionManager approvals and revocations (S251) ─────────
+
+/** How a permission row was first seen: the log its evidence cites (ponder.schema.ts external_permissions.firstSeen). */
+export type PermissionFirstSeen = "approval" | "revocation" | "use" | "redemption";
+
+/**
+ * What one SpendPermissionApproved or SpendPermissionRevoked writes. Every such log gets its own event row, with its
+ * own evidence. The permission row is inserted when the permission is new (its evidence is this log, firstSeen says
+ * which kind), else only its status and terms move: its evidence stays the first log that named it.
+ */
+export function spmApprovalOrRevocation<T>(
+  existing: boolean,
+  status: "approved" | "revoked",
+  terms: T,
+): { permission: { insert: { status: "approved" | "revoked"; firstSeen: PermissionFirstSeen; terms: T } } | { update: { status: "approved" | "revoked"; terms: T } }; event: { event: "approved" | "revoked"; terms: T } } {
+  return {
+    permission: existing ? { update: { status, terms } } : { insert: { status, firstSeen: status === "approved" ? "approval" : "revocation", terms } },
+    event: { event: status, terms },
+  };
+}

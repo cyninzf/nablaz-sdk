@@ -355,6 +355,13 @@ export const externalPermissions = onchainTable(
     label: t.text().notNull(),
     terms: t.json().notNull(),
     status: t.text().notNull(), // "approved" | "revoked" | "observed-by-use-only"
+    /**
+     * Which log first named it, the one the evidence columns cite: "approval" (SpendPermissionApproved), "revocation"
+     * (SpendPermissionRevoked, its approval before the indexed range), "use" (SpendPermissionUsed, likewise) or
+     * "redemption" (RedeemedDelegation: a delegation is signed off chain and seen only when redeemed). Only an
+     * "approval" row is a grant on GET /feed (S251).
+     */
+    firstSeen: t.text().notNull(),
     useCount: t.integer().notNull(),
   }),
   (t) => ({
@@ -362,6 +369,33 @@ export const externalPermissions = onchainTable(
     byGrantee: index().on(t.chainId, t.grantee),
     feed: index("external_permissions_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("external_permissions_tx").on(t.chainId, t.txHash),
+  }),
+);
+
+/**
+ * Every SpendPermissionApproved and SpendPermissionRevoked, one row per log with its own evidence (S251). The
+ * permission row (external_permissions) keeps the first log that named it and the latest status; a revocation or a
+ * later approval is cited here.
+ */
+export const externalPermissionEvents = onchainTable(
+  "external_permission_events",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-txHash-logIndex
+    ...evidence(t),
+    source: t.text().notNull(), // "spm"
+    /** external_permissions.id of the permission it is about. */
+    permissionRowId: t.text().notNull(),
+    permissionId: t.hex().notNull(),
+    subject: t.hex().notNull(),
+    grantee: t.hex().notNull(),
+    event: t.text().notNull(), // "approved" | "revoked"
+    terms: t.json().notNull(),
+  }),
+  (t) => ({
+    bySubject: index().on(t.chainId, t.subject),
+    byGrantee: index().on(t.chainId, t.grantee),
+    byPermission: index().on(t.chainId, t.permissionRowId),
+    tx: index("external_permission_events_tx").on(t.chainId, t.txHash),
   }),
 );
 

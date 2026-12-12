@@ -5,7 +5,7 @@
 // (nothing indexed is reported as such; R-S190-5/6 wording), s3 §6.4a reader note (exposure).
 
 import { getAddress, type Address, type Hex } from "viem";
-import { LABEL, attestationLabel, selfStatementLabel, type NablaLabel } from "./labels.ts";
+import { LABEL, SPM_LABEL, attestationLabel, selfStatementLabel, type NablaLabel } from "./labels.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "./derive.ts";
 import { RPC_VAR, render } from "./oneliners.ts";
 import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "./record-v3.ts";
@@ -375,6 +375,27 @@ export function permissionFacts(rows: Row[]): Fact[] {
     cite: cite(r),
     reproduce: r.reproduce,
   }));
+}
+
+/**
+ * S251: an approval or revocation that is not the log its permission row cites (a revocation of an approved
+ * permission, or a later approval) is its own fact, citing its own log. The permission's label and shape apply.
+ */
+export function permissionEventFacts(events: Row[], permissions: Map<string, Row>): Fact[] {
+  return events.flatMap((e) => {
+    const p = permissions.get(String(e.permissionRowId));
+    if (p && lc(p.txHash as string) === lc(e.txHash as string) && Number(p.logIndex) === Number(e.logIndex)) return [];
+    return [
+      {
+        source: e.event === "revoked" ? "coinbase:spend_permission_revocation" : "coinbase:spend_permission_approval",
+        label: p?.label ?? SPM_LABEL,
+        shape: p?.shape ?? "a",
+        terms: { subject: e.subject, grantee: e.grantee, permissionId: e.permissionId, event: e.event, ...(e.terms as object) },
+        cite: cite(e),
+        reproduce: e.reproduce,
+      },
+    ];
+  });
 }
 
 /** A payment's label is its permission's label. */

@@ -13,6 +13,7 @@ import {
   agentWallets,
   creditLineEvents,
   externalPayments,
+  externalPermissionEvents,
   externalPermissions,
   externalRedemptions,
   factoryAccounts,
@@ -76,6 +77,7 @@ import {
   exposure,
   notDeterminableNotes,
   paymentFacts,
+  permissionEventFacts,
   permissionFacts,
   railFacts,
   authorityEpochView,
@@ -605,6 +607,11 @@ app.get("/read/:chainId/:address", async (c) => {
     .select()
     .from(externalPermissions)
     .where(and(eq(externalPermissions.chainId, chainId), or(eq(externalPermissions.subject, a), eq(externalPermissions.grantee, a))));
+  // S251: approvals and revocations, each with its own log (a revocation of an approved permission is cited here).
+  const permEvents = await db
+    .select()
+    .from(externalPermissionEvents)
+    .where(and(eq(externalPermissionEvents.chainId, chainId), or(eq(externalPermissionEvents.subject, a), eq(externalPermissionEvents.grantee, a))));
   const pays = await db
     .select()
     .from(externalPayments)
@@ -835,6 +842,7 @@ app.get("/read/:chainId/:address", async (c) => {
     ...recordFacts(records, nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
     ...vaultPaymentFacts(vpay, nabla),
     ...permissionFacts(perms),
+    ...permissionEventFacts(permEvents, new Map(perms.map((p) => [p.id, p]))),
     ...paymentFacts(pays, permById),
     ...redemptionFacts(reds),
     ...creditLineFacts(credit),
