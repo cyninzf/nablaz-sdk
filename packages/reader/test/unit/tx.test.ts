@@ -29,7 +29,7 @@ function fake(o: { rows?: TxRows; asOf?: bigint | null; block?: bigint | "pendin
   const deps: TxDeps = {
     asOfBlock: async () => (calls.push("asOf"), o.asOf === undefined ? 1_000n : o.asOf),
     rows: async (h) => (calls.push(`rows ${h}`), o.rows ?? NONE),
-    labelOf: async (a, b) => (calls.push(`label ${a} ${b}`), o.label ?? null),
+    labelOf: async (a, b, l) => (calls.push(`label ${a} ${b}:${l}`), o.label ?? null),
     txBlock: async (h) => {
       calls.push(`txBlock ${h}`);
       if (o.block instanceof Error) throw o.block;
@@ -104,8 +104,9 @@ describe("hit", () => {
     // UTC siblings as on the subject page (R-S205-5).
     expect(JSON.stringify(ser(body.facts))).toContain("dueAtUtc");
     expect(body.notes[0]).toBe(TX_SCOPE_NOTE);
-    // The hash is looked up lower-case; the label read only for the account whose own row it is; no chain lookup on a hit.
-    expect(f.calls).toEqual(["asOf", `rows ${H}`, `label ${A} 1000`]);
+    // The hash is looked up lower-case; the label read only for the account whose own row it is, at that row's own log
+    // (the vault payment, block 100 log 3; S251 B2), never the read block; no chain lookup on a hit.
+    expect(f.calls).toEqual(["asOf", `rows ${H}`, `label ${A} 100:3`]);
   });
 
   it("an account's own record entry carries its NablaZ label, as on the subject page; a (c) label is noted", async () => {

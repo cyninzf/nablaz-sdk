@@ -75,7 +75,8 @@ export type LabelHistory = {
   upgrades: readonly (LogPosition & { implementation: Address })[];
   mandates: readonly (LogPosition & { mandate: Address })[];
   initial: { bootstrap?: Address; accountV3_2: Address; camV4: Address; camV5: Address };
-  codeHashOf: (mandate: Address) => Hex | null;
+  /** S251 B2: the mandate's runtime code hash at the labelled log's own block, never at the read block. */
+  codeHashOf: (mandate: Address, at: LogPosition) => Hex | null;
   canonicalMandateCodeHashes: readonly Hex[];
   lineage?: readonly Address[];
 };
@@ -87,7 +88,12 @@ export type LabelHistory = {
  */
 export function nablaLabelAt(h: LabelHistory, at: LogPosition): NablaLabel {
   const implementations = h.upgrades.filter((u) => strictlyBefore(u, at)).map((u) => u.implementation);
+  const mandate = mandateAt(h, at);
+  return nablaLabel({ implementations, lineage: h.lineage, bootstrap: h.initial.bootstrap, mandateCodeHash: h.codeHashOf(mandate, at), canonicalMandateCodeHashes: h.canonicalMandateCodeHashes });
+}
+
+/** The mandate in force at a log: the latest counted DEPENDENCY_SET before it, else the initial one (initialMandateOf). */
+export function mandateAt(h: Pick<LabelHistory, "upgrades" | "mandates" | "initial">, at: LogPosition): Address {
   const dep = [...h.mandates].reverse().find((m) => strictlyBefore(m, at));
-  const mandate = dep ? dep.mandate : initialMandateOf(implementations, h.initial);
-  return nablaLabel({ implementations, lineage: h.lineage, bootstrap: h.initial.bootstrap, mandateCodeHash: h.codeHashOf(mandate), canonicalMandateCodeHashes: h.canonicalMandateCodeHashes });
+  return dep ? dep.mandate : initialMandateOf(h.upgrades.filter((u) => strictlyBefore(u, at)).map((u) => u.implementation), h.initial);
 }

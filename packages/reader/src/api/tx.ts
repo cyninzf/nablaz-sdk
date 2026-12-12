@@ -71,8 +71,11 @@ export type TxDeps = {
   asOfBlock: () => Promise<bigint | null>;
   /** Every searched row with this (lowercase) tx hash on the chain. */
   rows: (txHash: Hex) => Promise<TxRows>;
-  /** The NablaZ label of an account at the read block, or null when it is not a NablaZ account on this chain. */
-  labelOf: (account: Hex, asOfBlock: bigint) => Promise<NablaLabel | null>;
+  /**
+   * The NablaZ label of an account as it stood at one log (S251 B2: never at the read block), or null when it is not
+   * a NablaZ account on this chain.
+   */
+  labelOf: (account: Hex, block: bigint, logIndex: number, asOfBlock: bigint) => Promise<NablaLabel | null>;
   /** The transaction's block; "pending" when it is in no block yet; null when the chain has no such transaction. Throws when the lookup fails. */
   txBlock: (txHash: Hex) => Promise<bigint | "pending" | null>;
 };
@@ -134,17 +137,23 @@ export async function readTx(
   if (asOfBlock === null) return { status: 503, body: { error: "indexer has no checkpoint for this chain yet" } };
 
   const r = await d.rows(txHash);
-  // Labels as on the subject page: an account's own record entries and its vault payments carry its NablaZ label.
-  const owners = [...new Set([...r.records.filter((e) => lc(e.writer) === lc(e.subject)).map((e) => lc(e.subject)), ...r.vaultPayments.map((p) => lc(p.account))])];
-  const labels = new Map<string, NablaLabel | null>();
-  for (const a of owners) labels.set(a, await d.labelOf(a, asOfBlock));
+  // Labels as on the subject page: an account's own record entries and its vault payments carry its NablaZ label, as
+  // it stood at each row's own log (S251 B2).
+  const labelled = [...r.records.filter((e) => lc(e.writer) === lc(e.subject)).map((e) => [lc(e.subject), e] as const), ...r.vaultPayments.map((p) => [lc(p.account), p] as const)];
+  const labels = new Map<Row, NablaLabel | null>();
+  for (const [a, row] of labelled) labels.set(row, await d.labelOf(a, BigInt(row.blockNumber), Number(row.logIndex), asOfBlock));
   const notes: string[] = [];
-  for (const [a, l] of labels) if (l?.shape === "c") notes.push(`NablaZ label for ${getAddress(a)}: ${l.label} (${l.reason})`);
+  const noted = new Set<string>();
+  for (const [a, row] of labelled) {
+    const l = labels.get(row);
+    const line = l?.shape === "c" ? `NablaZ label for ${getAddress(a)}: ${l.label} (${l.reason})` : null;
+    if (line && !noted.has(line)) notes.push(line), noted.add(line);
+  }
 
   const F = TX_SUBJECT_FIELD;
   const facts: TxFact[] = [
-    ...paired(r.records, (e) => recordFacts([e], labels.get(lc(e.subject)) ?? null), F.records),
-    ...paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(lc(p.account)) ?? null), F.vaultPayments),
+    ...paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null), F.records),
+    ...paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(p) ?? null), F.vaultPayments),
     ...paired(r.permissions, (p) => permissionFacts([p]), F.permissions),
     // S251 B7: an approval or revocation is its own fact unless it is the log its permission row cites (then the
     // permission fact above, or on its own tx, is that log's fact): zero or one fact per row.
