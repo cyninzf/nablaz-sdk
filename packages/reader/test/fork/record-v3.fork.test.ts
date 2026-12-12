@@ -15,7 +15,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { BaseError, ContractFunctionRevertedError, concat, createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, stringToHex, type Abi, type Address, type Hex } from "viem";
+import { BaseError, ContractFunctionRevertedError, concat, createPublicClient, createTestClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseAbi, stringToHex, type Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { addressId, buildConsentV3, type ConsentV3 } from "@nablaz/sdk/record-v3";
 import { OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
@@ -23,6 +23,8 @@ import { arbitrum } from "viem/chains";
 import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
 import { CHAINS, RECORD_V3_ARBITRUM } from "../../src/chains";
 import { OPENER_CLOSE_NOTE } from "../../src/record-v3";
+import { KIND } from "../../src/derive";
+import { AUTHORITY_IGNORED } from "../../src/read";
 import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, type RecordV3Deployment } from "../../src/api/record-v3-deployment";
 import { indexOnce, startAnvil, type Anvil, type Served } from "./harness";
 
@@ -46,6 +48,13 @@ const lc = (a: string) => a.toLowerCase();
 const K_KEY = keccak256(stringToHex("nablaz-sdk S250 fork test K"));
 const K = privateKeyToAccount(K_KEY);
 const CONTROL_ID = keccak256(stringToHex("S250 control consent"));
+// R4 / F11 (S251): J hands its authority to V3 on V2 (IMPLEMENTATION_CHANGED naming IMPL, whose RECORD() is V3), then
+// writes V2 authority entries after it. IMPL is set by anvil_setCode: runtime that returns V3 to any call.
+const J = getAddress("0x00000000000000000000000000000000005251a1");
+const IMPL = getAddress("0x00000000000000000000000000000000005251c0");
+const MANDATE_X = getAddress("0x00000000000000000000000000000000005251d0");
+const IMPL_RUNTIME = `0x73${V3.slice(2).toLowerCase()}60005260206000f3` as Hex;
+const authorityEntry = (kind: Hex, counterparty: Address, policyVersion: number) => ({ ...entry(J, policyVersion), kind, counterparty });
 
 const entry = (subject: Address, policyVersion: number) => ({
   subject,
@@ -84,6 +93,7 @@ const preDeployCode: Record<string, Hex | undefined> = {};
 const E = getAddress(keccak256(stringToHex("nablaz-sdk S250 fork test E")).slice(0, 42));
 const deployment: { codeHash?: Hex; atPin?: RecordV3Deployment; after?: RecordV3Deployment } = {};
 const reserved = { errorName: "" as string | undefined, controlLanded: false };
+const handoff = { implRecord: null as Address | null };
 
 beforeAll(async () => {
   anvil = await startAnvil(FORK_BLOCK);
@@ -99,7 +109,7 @@ beforeAll(async () => {
   };
   preDeployCode[K.address] = await pub.getCode({ address: K.address });
   await test.setBalance({ address: K.address, value: 10n ** 20n });
-  for (const a of [H, G]) {
+  for (const a of [H, G, J]) {
     preDeployCode[a] = await pub.getCode({ address: a });
     await test.impersonateAccount({ address: a });
     await test.setBalance({ address: a, value: 10n ** 20n });
@@ -115,6 +125,14 @@ beforeAll(async () => {
   await send(H, V3, encodeFunctionData({ abi: built.abi, functionName: "write", args: [entry(H, 3)] }));
   await send(G, V3, encodeFunctionData({ abi: built.abi, functionName: "write", args: [entry(G, 3)] }));
   await send(H, V3, encodeFunctionData({ abi: built.abi, functionName: "advanceEpoch", args: [] }));
+
+  // R4 / F11 (S251): before, the hand-off, after.
+  await test.setCode({ address: IMPL, bytecode: IMPL_RUNTIME });
+  handoff.implRecord = (await pub.readContract({ address: IMPL, abi: parseAbi(["function RECORD() view returns (address)"]), functionName: "RECORD" })) as Address;
+  await send(J, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [authorityEntry(KIND.GRANT_SET, MANDATE_X, 1)] }));
+  await send(J, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [authorityEntry(KIND.IMPLEMENTATION_CHANGED, IMPL, 2)] }));
+  await send(J, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [authorityEntry(KIND.GRANT_SET, MANDATE_X, 3)] }));
+  await send(J, V2, encodeFunctionData({ abi: NablaRecordV2Abi, functionName: "write", args: [{ ...authorityEntry(KIND.DEPENDENCY_SET, MANDATE_X, 4), writerAuth: ZERO32 }] }));
 
   // RESERVED_CONSENT_ID: both consents signed by K at its current epoch (0), the only difference the id.
   const where = { chainId: 42161, record: V3 };
@@ -142,7 +160,7 @@ beforeAll(async () => {
 
   served = await indexOnce({ rpcUrl: anvil.url, startBlock: FORK_BLOCK + 1, endBlock, serve: true });
   try {
-    for (const a of [H, G, K.address, E]) {
+    for (const a of [H, G, K.address, E, J]) {
       const r = await fetch(`${served.url}/read/42161/${a}`);
       if (r.status !== 200) throw new Error(`/read ${a}: ${r.status} ${await r.text()}`);
       reads[a] = (await r.json()) as Read;
@@ -257,5 +275,24 @@ describe("RESERVED_CONSENT_ID (#385) on the real contract, and what the reader t
       expect(lc(f.terms.writerAuth)).not.toBe(lc(OPENER_CLOSE));
       expect(f.terms.writerAuthNote).toBeUndefined();
     }
+  });
+});
+
+describe("R4 / F11 (S251): V2 authority after the hand-off to NablaRecordV3, through the indexer", () => {
+  it("IMPL's RECORD() is the chain's V3, and J is code-free at the pin", () => {
+    expect(handoff.implRecord).toBe(V3);
+    expect(preDeployCode[J] ?? "0x").toBe("0x");
+  });
+  it("the entries before and at the hand-off count; the V2 GRANT_SET and DEPENDENCY_SET after it are kept, flagged and say why", () => {
+    const byVersion = new Map(recordFacts(J).map((f) => [String(f.terms.policyVersion), f]));
+    expect([...byVersion.keys()].sort()).toEqual(["1", "2", "3", "4"]);
+    expect(byVersion.get("1")!.terms.kindName).toBe("GRANT_SET");
+    expect(byVersion.get("1")!.terms.authority).toBeUndefined();
+    expect(byVersion.get("2")!.terms.kindName).toBe("IMPLEMENTATION_CHANGED");
+    expect(byVersion.get("2")!.terms.authority).toBeUndefined();
+    expect(byVersion.get("3")!.terms.kindName).toBe("GRANT_SET");
+    expect(byVersion.get("3")!.terms.authority).toBe(AUTHORITY_IGNORED);
+    expect(byVersion.get("4")!.terms.kindName).toBe("DEPENDENCY_SET");
+    expect(byVersion.get("4")!.terms.authority).toBe(AUTHORITY_IGNORED);
   });
 });

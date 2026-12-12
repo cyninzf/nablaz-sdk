@@ -26,6 +26,7 @@ import {
   ACCOUNT_AUTHORITY_KINDS,
   COUNTERPARTY_KINDS,
   DEPENDENCY_FIELD_MANDATE,
+  latestMandateDependency,
   ENVELOPE_LABEL,
   OBLIGATION_KINDS,
   TRANSFER_TOPIC,
@@ -605,19 +606,21 @@ ponder.on("Usdc:AuthorizationUsed", async ({ event, context }) => {
   // R-S184-2 / R-B0-1: the envelope expiry comes from envelopeOf at the settlement block, never from entries.
   // Read at N−1 and N; the mandate is the account's latest DEPENDENCY_SET (field 0), else the one it was initialized
   // with: CAM V5 for an account created on NablaAccountV3_2 (its MANDATE_PIN), CAM V4 otherwise (initialMandateOf).
-  const [dep] = await context.db.sql
-    .select({ counterparty: recordEntries.counterparty })
-    .from(recordEntries)
-    .where(
-      and(
-        eq(recordEntries.chainId, chainId),
-        eq(recordEntries.subject, lc(vault.account)),
-        eq(recordEntries.kindName, "DEPENDENCY_SET"),
-        eq(recordEntries.writerAuth, DEPENDENCY_FIELD_MANDATE),
-      ),
-    )
-    .orderBy(desc(recordEntries.blockNumber), desc(recordEntries.logIndex))
-    .limit(1);
+  // R4 / F11 (S251): a V2 DEPENDENCY_SET after the account's hand-off to NablaRecordV3 never chooses it.
+  const dep = latestMandateDependency(
+    await context.db.sql
+      .select({ counterparty: recordEntries.counterparty, authorityIgnored: recordEntries.authorityIgnored })
+      .from(recordEntries)
+      .where(
+        and(
+          eq(recordEntries.chainId, chainId),
+          eq(recordEntries.subject, lc(vault.account)),
+          eq(recordEntries.kindName, "DEPENDENCY_SET"),
+          eq(recordEntries.writerAuth, DEPENDENCY_FIELD_MANDATE),
+        ),
+      )
+      .orderBy(desc(recordEntries.blockNumber), desc(recordEntries.logIndex)),
+  );
   const initial = dep
     ? null
     : initialMandateOf(

@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { NablaRecordV2Abi } from "@nablaz/sdk/abis";
 import { CHAINS, RECORD_V3_ARBITRUM } from "../../src/chains";
 import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, resetRecordV3DeploymentCache, type RecordV3Deployment } from "../../src/api/record-v3-deployment";
-import { kindName, KIND } from "../../src/derive";
+import { kindName, KIND, latestMandateDependency } from "../../src/derive";
 import { LABEL, type NablaLabel } from "../../src/labels";
 import {
   NablaRecordV3Abi,
@@ -574,5 +574,15 @@ describe("S250: a V2 entry and a V3 entry about one holder, read together", () =
     expect(notes.map((n) => n.split(" ")[0])).toEqual(["NablaRecord", "NablaRecordV2"]);
     expect(recordFacts(v3Only, null).length).toBe(v3Only.length);
     expect(v3Only.length).toBeGreaterThan(0);
+  });
+});
+
+describe("R4 / F11 (S251): the mandate after the hand-off", () => {
+  it("a V2 DEPENDENCY_SET written after the hand-off never chooses the account's mandate; the newest counted one does", () => {
+    const counted = { counterparty: "0x00000000000000000000000000000000000000c4", authorityIgnored: false };
+    const ignored = { counterparty: "0x00000000000000000000000000000000000000d5", authorityIgnored: true };
+    expect(latestMandateDependency([ignored, counted])).toBe(counted);
+    expect(latestMandateDependency([ignored])).toBeNull();
+    expect(latestMandateDependency([counted, ignored])).toBe(counted);
   });
 });

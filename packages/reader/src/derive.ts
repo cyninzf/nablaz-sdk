@@ -354,3 +354,14 @@ export function spmApprovalOrRevocation<T>(
     event: { event: status, terms },
   };
 }
+
+// ── R4 / F11: the account's mandate after a hand-off (S251) ────────
+
+/**
+ * The account's latest DEPENDENCY_SET (field 0, the mandate) that still counts as its authority, from candidate rows
+ * newest first. R4 / F11: an entry flagged authorityIgnored (a v1/V2 authority entry after the account handed off
+ * to NablaRecordV3) never chooses the mandate. Null when none counts.
+ */
+export function latestMandateDependency<R extends { authorityIgnored: boolean }>(newestFirst: readonly R[]): R | null {
+  return newestFirst.find((r) => !r.authorityIgnored) ?? null;
+}
