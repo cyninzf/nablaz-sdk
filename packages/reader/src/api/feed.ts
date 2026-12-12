@@ -44,6 +44,8 @@ export const feedEnabled = (env: Record<string, string | undefined> = process.en
 export type FeedKind = "account" | "grant" | "payment" | "grant-seen-at-use" | "revocation";
 // The ranks are in the cursor: existing kinds keep theirs.
 const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2, "grant-seen-at-use": 3, revocation: 4 };
+/** The highest rank a cursor may carry: every kind's, so a page may end on any kind. */
+const MAX_KIND_RANK = Math.max(...Object.values(KIND_RANK));
 /** external_permissions.firstSeen → feed kind (S251): only an approval is a grant. */
 export const PERMISSION_FEED_KIND: Record<string, FeedKind> = { approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" };
 
@@ -92,7 +94,7 @@ export function decodeCursor(s: string): FeedKey | null {
   const [ts, chain, block, logIndex, rank] = parts;
   const n = (x: string) => (Number.isSafeInteger(Number(x)) ? Number(x) : NaN);
   const k: FeedKey = [BigInt(ts!), n(chain!), BigInt(block!), n(logIndex!), n(rank!)];
-  if ([k[1], k[3], k[4]].some((x) => Number.isNaN(x)) || k[4] > 2) return null;
+  if ([k[1], k[3], k[4]].some((x) => Number.isNaN(x)) || k[4] > MAX_KIND_RANK) return null;
   return k;
 }
 

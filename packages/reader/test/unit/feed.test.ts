@@ -61,7 +61,12 @@ describe("query", () => {
     const k: FeedKey = [1_700_000_000n, 8453, 53_160_100n, 7, 2];
     expect(decodeCursor(encodeCursor(k))).toEqual(k);
     expect(parseFeedQuery(undefined, encodeCursor(k))).toEqual({ limit: 100, before: k });
-    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
+    // S251: a page may end on a grant-seen-at-use (rank 3) or revocation (rank 4) item; its cursor is accepted.
+    for (const rank of [3, 4]) {
+      const r: FeedKey = [1_700_000_000n, 8453, 53_160_100n, 7, rank];
+      expect(parseFeedQuery(undefined, encodeCursor(r)), String(rank)).toEqual({ limit: 100, before: r });
+    }
+    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.5").toString("base64url"), Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
       expect(parseFeedQuery(undefined, bad), bad).toHaveProperty("error");
     }
   });
