@@ -47,7 +47,7 @@ const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2, 
 export const PERMISSION_FEED_KIND: Record<string, FeedKind> = { approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" };
 
 export type FeedCitation =
-  | { role: "authorization" | "settlement" | "entry" | "permission"; block: string; tx: Hex; logIndex: number }
+  | { role: "authorization" | "settlement" | "entry" | "permission"; block: string; time?: string; tx: Hex; logIndex: number }
   | { role: "authorization"; notDeterminable: string };
 
 export type FeedItem = {
@@ -114,6 +114,8 @@ type Row = Record<string, any>;
 const evidenceCite = (role: "authorization" | "settlement" | "entry" | "permission", r: Row): FeedCitation => ({
   role,
   block: String(r.blockNumber),
+  // S251 (finding 26): the cited log's own block time, which need not be the item's.
+  ...(r.blockTimestamp === null || r.blockTimestamp === undefined ? {} : { time: String(r.blockTimestamp) }),
   tx: r.txHash as Hex,
   logIndex: r.logIndex as number,
 });

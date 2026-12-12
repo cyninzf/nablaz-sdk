@@ -145,7 +145,7 @@ describe("?include=settledValue (S233 Task 3)", () => {
       { token: "0x00000000000000000000000000000000000000c7", value: "11", citation: { role: "settlement", block: "32", tx: TX(32007), logIndex: 7 } },
     ]);
     // An external payment's value is cited at its own settlement log, the same log as the item's settlement citation.
-    for (const i of pays.slice(2)) expect(i.citations.find((c) => c.role === "settlement")).toEqual({ role: "settlement", block: i.settledValue!.citation.block, tx: i.settledValue!.citation.tx, logIndex: i.settledValue!.citation.logIndex });
+    for (const i of pays.slice(2)) expect(i.citations.find((c) => c.role === "settlement")).toEqual({ role: "settlement", block: i.settledValue!.citation.block, time: i.timestamp, tx: i.settledValue!.citation.tx, logIndex: i.settledValue!.citation.logIndex });
     expect(items.filter((i) => i.kind !== "payment").every((i) => !("settledValue" in i))).toBe(true);
     expect(bannedHits(JSON.stringify(items))).toEqual([]);
   });

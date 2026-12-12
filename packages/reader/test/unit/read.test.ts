@@ -13,6 +13,7 @@ import {
   exposure,
   notDeterminableNotes,
   paymentFacts,
+  permissionFacts,
   recordFacts,
   redemptionFacts,
   selfDealing,
@@ -239,5 +240,52 @@ describe("R-S189-5: no payer is labelled an agent", () => {
         .replaceAll("AGENT_ID", "");
       expect(src, p).not.toMatch(/agents?\b/i);
     }
+  });
+});
+
+describe("vault payment funding, envelope reproduce lines and block time (S251)", () => {
+  const ev = { chainId: 42161, blockNumber: 500n, blockTimestamp: 1_765_000_500n, txHash: "0x" + "50".repeat(32), logIndex: 9 };
+  const base = {
+    ...ev,
+    vault: "0x00000000000000000000000000000000000000b1",
+    account: "0x00000000000000000000000000000000000000a1",
+    payee: "0x00000000000000000000000000000000000000c1",
+    value: 5n,
+    token: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    nonce: "0x01",
+    submitter: "0x00000000000000000000000000000000000000d1",
+    transferLogIndex: 10,
+    grantIdFromLogs: "0x" + "11".repeat(32),
+    policyHash: "0x" + "22".repeat(32),
+    policyVersion: 1n,
+    envelopeStatus: "determinate",
+    envelopeGrantId: "0x" + "11".repeat(32),
+    envelopeExpiry: 9n,
+    grantMatchesEnvelope: true,
+    settlements: 1,
+    settlementOrdinalInTx: 0,
+    settlementsInTx: 1,
+    calls: null,
+    callsStatus: "x",
+  };
+  const funded = {
+    ...base,
+    fundingEntryId: "42161-0xfund-3",
+    fundingBlockNumber: 400n,
+    fundingBlockTimestamp: 1_765_000_400n,
+    fundingTxHash: "0x" + "40".repeat(32),
+    fundingLogIndex: 3,
+    fundingCount: 2,
+    reproduceEnvelopeAtPrev: "cast call --block 499 0xMANDATE ...",
+    reproduceEnvelopeAtBlock: "cast call --block 500 0xMANDATE ...",
+  };
+
+  it("finding 26: a citation carries its log's block time; a row without one has no time key", () => {
+    const [f] = vaultPaymentFacts([funded], null);
+    expect(f!.cite).toEqual({ chainId: 42161, block: "500", time: "1765000500", tx: "0x" + "50".repeat(32), logIndex: 9 });
+    const [r] = permissionFacts([{ ...ev, id: "x", source: "spm", subject: "0xB", grantee: "0xC", permissionId: "0x01", status: "approved", useCount: 0, terms: {}, label: "l", shape: "a", reproduce: "cast" }]);
+    expect(r!.cite.time).toBe("1765000500");
+    const [u] = vaultPaymentFacts([{ ...funded, blockTimestamp: undefined }], null);
+    expect(u!.cite).not.toHaveProperty("time");
   });
 });

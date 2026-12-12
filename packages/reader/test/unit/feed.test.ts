@@ -73,7 +73,7 @@ describe("items", () => {
     expect(items.map((i) => [i.kind, i.source])).toEqual([["account", "nablaz:record"], ["grant", "nablaz:record"]]);
     expect(items[0]).toEqual({
       chainId: 42161, kind: "account", subject: A.toLowerCase(), source: "nablaz:record", block: "10", logIndex: 1, timestamp: "100", timestampUtc: "1970-01-01T00:01:40Z",
-      citations: [{ role: "entry", block: "10", tx: TX(10_001), logIndex: 1 }],
+      citations: [{ role: "entry", block: "10", time: "100", tx: TX(10_001), logIndex: 1 }],
     });
   });
 
@@ -82,8 +82,9 @@ describe("items", () => {
     const [paired, unpaired] = vaultPaymentItems([vpay(20, 4, 200, auth.id), vpay(21, 0, 201, "missing")], new Map([[auth.id, auth]]));
     expect(paired).toMatchObject({ kind: "payment", source: "nablaz:vault_payment", subject: A.toLowerCase(), block: "20", logIndex: 4 });
     expect(paired!.citations).toEqual([
-      { role: "authorization", block: "12", tx: TX(12_003), logIndex: 3 },
-      { role: "settlement", block: "20", tx: TX(20_004), logIndex: 4 },
+      // S251 (finding 26): each citation carries its own block time.
+      { role: "authorization", block: "12", time: "102", tx: TX(12_003), logIndex: 3 },
+      { role: "settlement", block: "20", time: "200", tx: TX(20_004), logIndex: 4 },
     ]);
     expect(unpaired!.citations[0]).toEqual({ role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED });
     expect(AUTHORIZATION_NOT_INDEXED).toBe("not determinable: authorization not indexed");
@@ -93,7 +94,7 @@ describe("items", () => {
     const p = perm("spm", "0xab", 30, 1, 300);
     const [spm, dm] = externalPaymentItems([xpay("spm", "0xAB", 31, 2, 301), xpay("delegation_manager", null, 32, 3, 302)], new Map([[p.id, p]]));
     expect(spm).toMatchObject({ kind: "payment", source: "coinbase:spend_permission_payment", chainId: 8453 });
-    expect(spm!.citations).toEqual([{ role: "authorization", block: "30", tx: TX(30_001), logIndex: 1 }, { role: "settlement", block: "31", tx: TX(31_002), logIndex: 2 }]);
+    expect(spm!.citations).toEqual([{ role: "authorization", block: "30", time: "300", tx: TX(30_001), logIndex: 1 }, { role: "settlement", block: "31", time: "301", tx: TX(31_002), logIndex: 2 }]);
     expect(dm).toMatchObject({ source: "metamask:delegation_payment" });
     expect(dm!.citations[0]).toEqual({ role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED });
     expect(permissionItems([p, perm("delegation_manager", "0xcd", 33, 0, 303)]).map((i) => [i.kind, i.source, i.citations[0]!.role])).toEqual([

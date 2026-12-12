@@ -41,11 +41,20 @@ export type Fact = {
   label: string;
   shape: string;
   terms: Record<string, unknown>;
-  cite: { chainId: number; block: string; tx: Hex; logIndex: number };
+  cite: Cite;
   reproduce: string;
 };
 
-const cite = (r: Row) => ({ chainId: r.chainId as number, block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: r.logIndex as number });
+/** A log's citation. `time` (S251): its block's timestamp, epoch seconds, on every row that carries one. */
+export type Cite = { chainId: number; block: string; time?: string; tx: Hex; logIndex: number };
+
+const cite = (r: Row): Cite => ({
+  chainId: r.chainId as number,
+  block: String(r.blockNumber),
+  ...(r.blockTimestamp === null || r.blockTimestamp === undefined ? {} : { time: String(r.blockTimestamp) }),
+  tx: r.txHash as Hex,
+  logIndex: r.logIndex as number,
+});
 const lc = (a: string) => a.toLowerCase();
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && lc(a) === lc(b);
 const str = (v: unknown) => (typeof v === "bigint" ? v.toString() : v);
