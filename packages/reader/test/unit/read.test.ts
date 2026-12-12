@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Address } from "viem";
 import { LABEL } from "../../src/labels";
 import {
+  FUNDING_NOT_INDEXED,
   OUTSTANDING_AUTHORIZATIONS,
   SELF_DEALING_SENTENCE,
   controllerAt,
@@ -279,6 +280,23 @@ describe("vault payment funding, envelope reproduce lines and block time (S251)"
     reproduceEnvelopeAtPrev: "cast call --block 499 0xMANDATE ...",
     reproduceEnvelopeAtBlock: "cast call --block 500 0xMANDATE ...",
   };
+
+  it("finding 22: both envelopeOf lines are in reproduce, and the funding entry is cited at its own log", () => {
+    const [f] = vaultPaymentFacts([funded], null);
+    const lines = f!.reproduce.split("\n");
+    expect(lines.slice(-2)).toEqual(["cast call --block 499 0xMANDATE ...", "cast call --block 500 0xMANDATE ..."]);
+    expect(lines).toHaveLength(4);
+    expect((f!.terms.authorization as { funding: { cite: unknown } }).funding.cite).toEqual({
+      chainId: 42161,
+      block: "400",
+      time: "1765000400",
+      tx: "0x" + "40".repeat(32),
+      logIndex: 3,
+    });
+    // No envelope read (grantee key never seen): the two settlement lines only.
+    const [g] = vaultPaymentFacts([{ ...funded, reproduceEnvelopeAtPrev: null, reproduceEnvelopeAtBlock: null }], null);
+    expect(g!.reproduce.split("\n")).toEqual(lines.slice(0, 2));
+  });
 
   it("finding 26: a citation carries its log's block time; a row without one has no time key", () => {
     const [f] = vaultPaymentFacts([funded], null);

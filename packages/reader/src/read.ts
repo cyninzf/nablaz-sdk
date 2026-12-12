@@ -367,6 +367,18 @@ export function signersView(
   };
 }
 
+export const FUNDING_NOT_INDEXED = `${NOT_DETERMINABLE}: no PAY_AUTHORIZED for this vault+token indexed before the settlement`;
+
+/** The funding entry a vault payment row names, cited at its own log (S251), or why there is none. */
+export function fundingOf(r: Row): Record<string, unknown> {
+  if (r.fundingEntryId === null || r.fundingEntryId === undefined || r.fundingBlockNumber === null || r.fundingBlockNumber === undefined)
+    return { status: FUNDING_NOT_INDEXED };
+  return {
+    fundingEntryId: r.fundingEntryId,
+    cite: cite({ chainId: r.chainId, blockNumber: r.fundingBlockNumber, blockTimestamp: r.fundingBlockTimestamp, txHash: r.fundingTxHash, logIndex: r.fundingLogIndex }),
+  };
+}
+
 /** Vault payment pairs (R-S187-1) with the authorization chain (R-D2B-4). */
 export function vaultPaymentFacts(rows: Row[], nablaFor: LabelFor): Fact[] {
   return rows.map((r) => ({
@@ -375,11 +387,22 @@ export function vaultPaymentFacts(rows: Row[], nablaFor: LabelFor): Fact[] {
     shape: labelAt(nablaFor, r)?.shape ?? "c",
     terms: {
       ...plain(r, ["vault", "payee", "value", "token", "nonce", "submitter", "transferLogIndex"]),
-      authorization: plain(r, ["grantIdFromLogs", "fundingEntryId", "policyHash", "policyVersion", "envelopeStatus", "envelopeGrantId", "envelopeExpiry", "grantMatchesEnvelope"]),
+      authorization: {
+        ...plain(r, ["grantIdFromLogs", "fundingEntryId", "policyHash", "policyVersion", "envelopeStatus", "envelopeGrantId", "envelopeExpiry", "grantMatchesEnvelope"]),
+        funding: fundingOf(r),
+      },
       counts: { settlements: r.settlements, settlementOrdinalInTx: r.settlementOrdinalInTx, settlementsInTx: r.settlementsInTx, calls: str(r.calls), callsStatus: r.callsStatus },
     },
     cite: cite(r),
-    reproduce: `${render("2-authorization-used", { chainId: r.chainId, vault: r.vault })}\n${render("2-vault-transfer", { chainId: r.chainId, vault: r.vault, tx: r.txHash })}`,
+    // S251 (finding 22): both envelopeOf reads, at N-1 and N, when the indexer made them.
+    reproduce: [
+      render("2-authorization-used", { chainId: r.chainId, vault: r.vault }),
+      render("2-vault-transfer", { chainId: r.chainId, vault: r.vault, tx: r.txHash }),
+      r.reproduceEnvelopeAtPrev,
+      r.reproduceEnvelopeAtBlock,
+    ]
+      .filter((x): x is string => typeof x === "string" && x.length > 0)
+      .join("\n"),
   }));
 }
 
