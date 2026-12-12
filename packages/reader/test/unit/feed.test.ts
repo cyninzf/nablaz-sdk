@@ -20,6 +20,7 @@ import {
   type FeedItem,
   type FeedKey,
 } from "../../src/api/feed";
+import { FUNDING_NOT_INDEXED } from "../../src/api/read";
 import { bannedHits } from "../../lib/wording";
 
 const TX = (n: number) => `0x${n.toString(16).padStart(64, "0")}`;
@@ -88,10 +89,10 @@ describe("items", () => {
     expect(paired).toMatchObject({ kind: "payment", source: "nablaz:vault_payment", subject: A.toLowerCase(), block: "20", logIndex: 4 });
     expect(paired!.citations).toEqual([
       // S251 (findings 4, 26): the funding is named for what it is, and each citation carries its own block time.
-      { role: "authorization", block: "12", time: "102", tx: TX(12_003), logIndex: 3, basis: "latest funding of this vault+token before the settlement" },
+      { role: "funding", block: "12", time: "102", tx: TX(12_003), logIndex: 3, basis: "latest funding of this vault+token before the settlement" },
       { role: "settlement", block: "20", time: "200", tx: TX(20_004), logIndex: 4 },
     ]);
-    expect(unpaired!.citations[0]).toEqual({ role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED });
+    expect(unpaired!.citations[0]).toEqual({ role: "funding", notDeterminable: FUNDING_NOT_INDEXED });
     expect(AUTHORIZATION_NOT_INDEXED).toBe("not determinable: authorization not indexed");
   });
 

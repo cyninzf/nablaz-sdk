@@ -221,7 +221,8 @@ describe("GET /feed over the NablaZ scenario (R-S213-1)", () => {
     expect(p.citations).toEqual([
       // S251: each citation carries its log's block time (finding 26); the funding says what it is (finding 4) and is
       // the one /read cites (finding 22).
-      { role: "authorization", block: reservation.cite.block, time: reservation.cite.time, tx: reservation.cite.tx, logIndex: reservation.cite.logIndex, basis: FUNDING_BASIS },
+      // S251 B3: the latest funding is the pairing, named as such, never "authorization".
+      { role: "funding", block: reservation.cite.block, time: reservation.cite.time, tx: reservation.cite.tx, logIndex: reservation.cite.logIndex, basis: FUNDING_BASIS },
       { role: "settlement", block: settlement.cite.block, time: settlement.cite.time, tx: S.settleTx, logIndex: settlement.cite.logIndex },
     ]);
     expect(settlement.terms.authorization.funding.cite).toEqual(reservation.cite);

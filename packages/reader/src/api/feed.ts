@@ -2,11 +2,12 @@
 // tables only (src/api/index.ts runs the queries; this file holds the query parsing, the cursor and the items).
 //
 // Kinds:
-// - payment: the PAIR (R-S187-1). The settlement row is the item; its authorization is cited beside it. A NablaZ
-//   vault payment's is the latest funding of this vault+token before the settlement, its PAY_AUTHORIZED record entry
-//   (fundingEntryId), and its citation says so (basis, S251); a spend-permission or
-//   delegation payment's is the log that first named its permission object (the external_permissions row). An
-//   authorization that is not indexed is cited as not determinable, never omitted.
+// - payment: the PAIR (R-S187-1). The settlement row is the item; what it is paired with is cited beside it. A NablaZ
+//   vault payment's pairing is its funding (role "funding", S251 B3): the latest PAY_AUTHORIZED record entry for this
+//   vault+token before the settlement (fundingEntryId), with its basis; that is not evidence the settlement drew on
+//   it, so it is never called the authorization. A spend-permission or delegation payment's is the log that first
+//   named its permission object (the external_permissions row, role "authorization"). A pairing that is not indexed
+//   is cited as not determinable, never omitted.
 // - grant: a NablaZ GRANT_SET record entry, or a spend permission first seen by its SpendPermissionApproved
 //   (external_permissions, firstSeen "approval").
 // - grant-seen-at-use (S251): a spend permission or delegation the reader first saw when it was used or redeemed
@@ -22,7 +23,7 @@
 // The cursor (`before`) is that key of the last item served, base64url-encoded; it is opaque to callers.
 
 import type { Hex } from "viem";
-import { FUNDING_BASIS, NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "./read";
+import { FUNDING_BASIS, FUNDING_NOT_INDEXED, NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "./read";
 import { utcOf } from "./utc";
 import type { ActorIdentity } from "./actor-identity";
 
@@ -50,8 +51,8 @@ const MAX_KIND_RANK = Math.max(...Object.values(KIND_RANK));
 export const PERMISSION_FEED_KIND: Record<string, FeedKind> = { approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" };
 
 export type FeedCitation =
-  | { role: "authorization" | "settlement" | "entry" | "permission"; block: string; time?: string; tx: Hex; logIndex: number; basis?: string }
-  | { role: "authorization"; notDeterminable: string };
+  | { role: "authorization" | "funding" | "settlement" | "entry" | "permission"; block: string; time?: string; tx: Hex; logIndex: number; basis?: string }
+  | { role: "authorization" | "funding"; notDeterminable: string };
 
 export type FeedItem = {
   chainId: number;
@@ -114,7 +115,7 @@ export function parseFeedQuery(limit: string | undefined, before: string | undef
 
 type Row = Record<string, any>;
 
-const evidenceCite = (role: "authorization" | "settlement" | "entry" | "permission", r: Row): FeedCitation => ({
+const evidenceCite = (role: "authorization" | "funding" | "settlement" | "entry" | "permission", r: Row): FeedCitation => ({
   role,
   block: String(r.blockNumber),
   // S251 (finding 26): the cited log's own block time, which need not be the item's.
@@ -158,7 +159,7 @@ export function vaultPaymentItems(rows: Row[], entries: Map<string, Row>): FeedI
   return rows.map((r, i) => {
     const auth = r.fundingEntryId ? entries.get(r.fundingEntryId) : undefined;
     return item("payment", r, r.account, sources[i]!, [
-      auth ? { ...evidenceCite("authorization", auth), basis: FUNDING_BASIS } : { role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED },
+      auth ? { ...evidenceCite("funding", auth), basis: FUNDING_BASIS } : { role: "funding", notDeterminable: FUNDING_NOT_INDEXED },
       evidenceCite("settlement", r),
     ]);
   });
