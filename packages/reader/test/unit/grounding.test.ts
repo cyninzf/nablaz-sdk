@@ -208,3 +208,13 @@ describe("S251: only a payment grounds", () => {
     expect(groundingTransfers([t], bindingAt, labelled, new Set([TOKEN])).payments).toHaveLength(1);
   });
 });
+
+describe("S251: a failed chain read never puts the RPC's error text in the answer", () => {
+  it("the reason and the wallet line carry a fixed phrase, not the error", () => {
+    const f = g({ payments: { error: "HTTP request failed. URL: https://rpc.example/v2/key123" }, walletAtFeedback: { error: "fetch failed key123" } });
+    const text = JSON.stringify(f);
+    expect(text).not.toMatch(/key123|rpc\.example/);
+    expect(f.terms.reason).toMatch(/could not be read \(chain read failed\)$/);
+    expect(JSON.stringify(f.terms)).toContain("wallet at feedback: not determinable (chain read failed)");
+  });
+});

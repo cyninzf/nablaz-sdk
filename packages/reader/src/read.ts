@@ -559,6 +559,8 @@ export const FEEDBACK_URI_NOT_READ = "feedbackURI not read: proofOfPayment and t
 /** R-S191-11: the label of a grounding transfer that no permission object covers. */
 export const DIRECT_TRANSFER = "direct transfer, no permission object";
 export const PLAIN_TRANSFER_SOURCE = "erc20:transfer";
+/** S251: what a fact says when a chain read failed. The error itself goes to the server's log only. */
+export const READ_FAILED = "chain read failed";
 
 /** Payment facts this reader produces from its sources; a grounding transfer that is one keeps its label. */
 export const PAYMENT_SOURCES = ["nablaz:vault_payment", "coinbase:spend_permission_payment", "metamask:delegation_payment"] as const;
@@ -675,7 +677,8 @@ export function groundingFact(x: GroundingInput): Fact {
     reason = `transfers indexed up to ${x.transfersRange.to}; source starts at ${x.transfersRange.from}`;
   } else if ("error" in x.payments) {
     status = "not determinable";
-    reason = `the rater's transfers in ${range} could not be read (${x.payments.error})`;
+    // S251: the RPC's own error text is the server's, never the answer's: a fixed phrase here (READ_FAILED).
+    reason = `the rater's transfers in ${range} could not be read (${READ_FAILED})`;
   } else {
     const mine = x.payments.payments.filter((p) => same(p.payer, client));
     const preIdentity = x.payments.preIdentity.some((t) => same(t.from, client) && before(t, block, f.logIndex));
@@ -700,7 +703,7 @@ export function groundingFact(x: GroundingInput): Fact {
     x.walletAtFeedback === null
       ? "wallet at feedback: cleared"
       : typeof x.walletAtFeedback === "object"
-        ? `wallet at feedback: ${NOT_DETERMINABLE} (${x.walletAtFeedback.error})`
+        ? `wallet at feedback: ${NOT_DETERMINABLE} (${READ_FAILED})`
         : `wallet at feedback: ${getAddress(x.walletAtFeedback)}`;
   const sameController = (() => {
     if (!x.raterController || !x.subjectController) return `${NOT_DETERMINABLE}: the rater and the subject are not both NablaZ accounts on this chain`;
