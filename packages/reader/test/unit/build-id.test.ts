@@ -17,13 +17,19 @@
 // in the vehicle's last commit) d227a3fe62 to cfbf8aeb72: the S251 fixes in indexing src and ponder.schema.ts (SPM
 // event rows, permission firstSeen, delegation payment windows, label order, the mandate after the hand-off, the
 // vault payment's funding log and count) and in the serve-time code those files hash (read.ts, labels.ts,
-// grounding-rpc.ts). The pin always equals scripts/bid.mjs at the PR's head.
+// grounding-rpc.ts). Then (S251, #65 held; same vehicle, still its one reindex) cfbf8aeb72 to 1f16b70417: each
+// Transfer of a delegation batch is stored against the redemption its terms identify, or as ambiguous (A1:
+// external_payments.assignment and candidate_redemptions, external_redemptions.window_transfers); V3's
+// VerifierProposed and VerifierCancelled, and signer members with an indexed webPublicKeyId (A2, A3); and the
+// serving-only files moved under src/api, out of the hash (A4: read.ts, grounding-rpc.ts, rpc-check.ts and the NablaZ
+// label, src/api/nabla-label.ts). test/unit/build-id-scope.test.ts keeps them out. The pin always equals
+// scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "cfbf8aeb72";
+const PINNED = "1f16b70417";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
