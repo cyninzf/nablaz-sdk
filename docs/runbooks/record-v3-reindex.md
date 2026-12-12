@@ -9,7 +9,7 @@ init code hashes to `0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8` can ever sit th
 at that address before the deploy, and indexing from an earlier block is exact. A stranger front-running L2 deploys the
 same code (deploy sheet §5, hazard 2). Before L3 only the Ledger can initialize.
 
-**The build id is final before the deploy: `d227a3fe62` at #65's head.** Nothing in the hashed sources depends on the
+**The build id is final before the deploy: `cfbf8aeb72` at #65's head (S251; was `d227a3fe62`).** Nothing in the hashed sources depends on the
 deploy. Whether V3 is deployed at a read's block is read from the chain by the API (`src/api/record-v3-deployment.ts`,
 outside the build id): the runtime code hash at the address against the deploy sheet's
 `0x242d6c0277f504a37b6509b34f6d0f9dc729a44bbcd89b192910b21eb4dcbf6e`. So the build can start before tonight's deploy,
@@ -56,7 +56,7 @@ build predates #65), so `/read` on `read.nablaz.io` says nothing about V3 until 
 | # | Fact | Where it comes from | Gate |
 |---|---|---|---|
 | K1 | The commit to deploy | main after #64 and #65 merge (each on its own word), or #65's head on the word | its checks green |
-| K2 | Its build id | `node scripts/bid.mjs <commit>` in `packages/reader`, the ten RPC names set to any URL | equals that commit's `build-id.test.ts` pin (`d227a3fe62` at #65's head) |
+| K2 | Its build id | `node scripts/bid.mjs <commit>` in `packages/reader`, the ten RPC names set to any URL | equals that commit's `build-id.test.ts` pin (`cfbf8aeb72` at #65's head, S251) |
 | K3 | The V3 address and start block | `src/chains.ts` `RECORD_V3_ARBITRUM` at K1 | `0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8`, 531,718,896; else STOP |
 | K4 | The seed for the RPC cache | step 3, S-a or S-b | the source named and its time recorded; else STOP |
 

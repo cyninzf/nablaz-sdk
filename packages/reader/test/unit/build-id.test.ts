@@ -13,16 +13,20 @@
 // (ponder.config.ts), the authority_epochs table, its handler, and COUNTERPARTY_CONFIRMATION named. The same vehicle,
 // still reindex-class, not deployed. Then (S250 Path A, CTO) cc5e732db6 to d227a3fe62: the deployed flag left
 // src/chains.ts (the API reads deployment from the chain, src/api/record-v3-deployment.ts), so the V3 deploy changes
-// no hashed file and this id is the one the V3 build runs at. The pin always equals scripts/bid.mjs at the PR's head.
+// no hashed file and this id is the one the V3 build runs at. Then (S251, CTO: one move, one reindex, re-pinned once
+// in the vehicle's last commit) d227a3fe62 to cfbf8aeb72: the S251 fixes in indexing src and ponder.schema.ts (SPM
+// event rows, permission firstSeen, delegation payment windows, label order, the mandate after the hand-off, the
+// vault payment's funding log and count) and in the serve-time code those files hash (read.ts, labels.ts,
+// grounding-rpc.ts). The pin always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "d227a3fe62";
+const PINNED = "cfbf8aeb72";
 
 describe("Ponder build id", () => {
-  it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S250 reconcile)`, () => {
+  it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
     // Every RPC name must be set for ponder.config.ts to evaluate; the values are not hashed.
     const env: Record<string, string> = { PATH: process.env.PATH!, HOME: process.env.HOME ?? "" };
     for (const c of Object.values(CHAINS)) env[c.rpcEnv] = env[c.groundingRpcEnv] = "http://127.0.0.1:1";
