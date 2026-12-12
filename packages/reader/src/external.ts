@@ -5,7 +5,7 @@ import { ponder, type Context } from "ponder:registry";
 import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissionEvents, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
-import { delegationHash, erc20TransfersFrom, hopOf, type Delegation, type ReceiptLogLike } from "./delegation";
+import { delegationHash, hopOf, redemptionTransfersFrom, type Delegation, type ReceiptLogLike } from "./delegation";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
@@ -143,12 +143,13 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   const from = sourceStart(chainId, "DelegationManager");
   const ev = evidence(chainId, event.block, event.transaction.hash, event.log, render("5-redeemed-delegation", { chainId, rootDelegator, from }));
 
-  // A redemption is not a payment. Only an ERC-20 Transfer from the delegator, or the root delegator, in the
-  // same tx is. The manager emits one event per hop with the root as topic1, so each Transfer is written
-  // once: by the hop whose delegator sent it.
+  // A redemption is not a payment. Only an ERC-20 Transfer from the delegator, or the root delegator, inside this
+  // redemption's executions is (S251: after the previous batch's RedeemedDelegation, before this batch's; a Transfer
+  // elsewhere in the tx is not this redemption's). The manager emits one event per hop with the root as topic1, so
+  // each Transfer is written once: by the hop whose delegator sent it.
   const receipt = await context.client.getTransactionReceipt({ hash: ev.txHash });
   const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
-  const fromEither = erc20TransfersFrom(logs, [d.delegator, rootDelegator]);
+  const fromEither = redemptionTransfersFrom(logs, event.log.address, ev.logIndex, [d.delegator, rootDelegator]);
   const fromThisHop = fromEither.filter((t) => lc(t.from) === lc(d.delegator));
 
   const enforcers = json(shape.enforcers);
