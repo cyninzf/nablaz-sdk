@@ -22,19 +22,36 @@ const pad32 = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}` a
 
 type RawLog = { address: Address; topics: Hex[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex };
 
+/** Every error in a cause chain (viem nests the RPC's answer as `cause`), at most 8 deep. */
+function causeChain(e: unknown): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (let x = e, d = 0; d < 8 && typeof x === "object" && x !== null; d++, x = (x as { cause?: unknown }).cause) out.push(x as Record<string, unknown>);
+  return out;
+}
+
+/** A rate limit, quota or capacity refusal: retrying smaller ranges only spends more of it. */
+const RATE_LIMIT_TEXT = /rate.?limit|too many requests|request (count|rate)|requests? per (second|minute|day)|credits?|compute units|capacity|throughput|quota/i;
+/** A refusal of the range or the result's size. */
+const RANGE_TEXT =
+  /block range|range (is )?too (large|wide|big)|limited to [\d,]+ (block )?range|exceed(s|ed)? (the )?(max(imum)?|limit) (block )?range|more than [\d,]+ (results|logs|blocks)|too many (results|logs)|response size|query timeout|query returned more than|log(s)? (response|result) (size|limit)/i;
+
 /**
  * S251: an RPC's refusal of a range or a result size (result caps, range caps, a response too large, a query timeout).
- * Only these are worth a smaller range; any other error (auth, rate limit, a node down) fails at once.
+ * Only these are worth a smaller range; any other error (auth, a node down) fails at once. S251 B5: a rate limit never
+ * splits: an HTTP 429 or a JSON-RPC 429 anywhere in the cause chain, or rate-limit or quota text, is not a range
+ * refusal, whatever else it says, and -32005 or "limit exceeded" alone is not enough (providers use both for rate
+ * limits); the text must name a range or a result size.
  */
 export function isRangeRefusal(e: unknown): boolean {
-  const text = [e, (e as { details?: unknown })?.details, (e as { cause?: unknown })?.cause, (e as { shortMessage?: unknown })?.shortMessage]
-    .map((x) => (x instanceof Error ? x.message : typeof x === "string" ? x : ""))
+  const chain = causeChain(e);
+  if (chain.some((x) => x.status === 429 || x.code === 429)) return false;
+  const text = chain
+    .flatMap((x) => [x.message, x.shortMessage, x.details, typeof x.body === "string" ? x.body : x.body ? JSON.stringify(x.body) : undefined])
+    .filter((t): t is string => typeof t === "string")
+    .concat(typeof e === "string" ? [e] : [])
     .join("\n");
-  const code = (e as { code?: unknown })?.code ?? (e as { cause?: { code?: unknown } })?.cause?.code;
-  return (
-    code === -32005 ||
-    /block range|range (is )?too (large|wide|big)|exceed(s|ed)? (the )?(max(imum)?|limit)|more than \d+ (results|logs)|too many (results|logs)|response size|query timeout|query returned more than|limit exceeded/i.test(text)
-  );
+  if (RATE_LIMIT_TEXT.test(text)) return false;
+  return RANGE_TEXT.test(text);
 }
 
 /** eth_getLogs over [from, to], halving the range whenever the RPC refuses it for its size (isRangeRefusal). */

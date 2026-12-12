@@ -33,7 +33,9 @@ describe("S251: getLogs splits only on a range refusal", () => {
   it("what counts as a range refusal", () => {
     for (const m of ["query returned more than 10000 results", "Log response size exceeded.", "block range is too wide", "exceed maximum block range: 5000"])
       expect(isRangeRefusal(new Error(m)), m).toBe(true);
-    expect(isRangeRefusal(Object.assign(new Error("x"), { code: -32005 }))).toBe(true);
+    // S251 B5: -32005 alone is not a range refusal (providers use it for rate limits); with range text it is.
+    expect(isRangeRefusal(Object.assign(new Error("x"), { code: -32005 }))).toBe(false);
+    expect(isRangeRefusal(Object.assign(new Error("query returned more than 10000 results"), { code: -32005 }))).toBe(true);
     for (const m of ["HTTP request failed. Status: 401", "fetch failed", "execution reverted"]) expect(isRangeRefusal(new Error(m)), m).toBe(false);
   });
 });
