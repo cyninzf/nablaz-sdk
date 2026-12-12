@@ -27,6 +27,7 @@ import {
   creditLineFacts,
   notDeterminableNotes,
   paymentFacts,
+  permissionEventFacts,
   permissionFacts,
   recordFacts,
   redemptionFacts,
@@ -41,11 +42,11 @@ export const txEnabled = (env: Record<string, string | undefined> = process.env)
 export const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
 /** The tables the door searches by (chain_id, tx_hash): every table whose rows GET /read renders without a chain read. */
-export const TX_SEARCHED = ["record_entries", "vault_payments", "external_permissions", "external_payments", "external_redemptions", "credit_line_events"] as const;
+export const TX_SEARCHED = ["record_entries", "vault_payments", "external_permissions", "external_permission_events", "external_payments", "external_redemptions", "credit_line_events"] as const;
 
 /** On every answer past the flag: what was searched, and what the door does not render. */
 export const TX_SCOPE_NOTE =
-  "searched: NablaZ record entries and vault payments, spend permissions and delegations (their first log), their payments and redemptions, credit-line events; ERC-8004 feedback grounding is read on the subject's own page only";
+  "searched: NablaZ record entries and vault payments, spend permissions and delegations (their first log), spend-permission approvals and revocations, their payments and redemptions, credit-line events; ERC-8004 feedback grounding is read on the subject's own page only";
 
 type Row = Record<string, any>;
 
@@ -58,6 +59,10 @@ export type TxRows = {
   creditLines: Row[];
   /** The permission rows of `payments`, by external_permissions id (as GET /read). */
   paymentPermissions: Map<string, Row>;
+  /** S251 B7: approvals and revocations with this tx hash (external_permission_events), each its own log. */
+  permissionEvents: Row[];
+  /** The permission rows of `permissionEvents`, by external_permissions id: their label and shape, and the log each cites. */
+  eventPermissions: Map<string, Row>;
 };
 
 /** What the door needs from the database and the chain, for one chain. */
@@ -82,10 +87,11 @@ export const TX_SUBJECT_FIELD = {
   records: "subject",
   vaultPayments: "account",
   permissions: "subject",
+  permissionEvents: "subject",
   payments: "payer",
   redemptions: "delegator",
   creditLines: "party",
-} as const satisfies Record<Exclude<keyof TxRows, "paymentPermissions">, string>;
+} as const satisfies Record<Exclude<keyof TxRows, "paymentPermissions" | "eventPermissions">, string>;
 
 export type TxSubject = { subject: Hex; subjectField: string } | { subject: null; subjectField: null; subjectReason: string };
 /** A fact as the door serves it: the GET /read fact, unchanged, plus its subject. */
@@ -140,6 +146,9 @@ export async function readTx(
     ...paired(r.records, (e) => recordFacts([e], labels.get(lc(e.subject)) ?? null), F.records),
     ...paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(lc(p.account)) ?? null), F.vaultPayments),
     ...paired(r.permissions, (p) => permissionFacts([p]), F.permissions),
+    // S251 B7: an approval or revocation is its own fact unless it is the log its permission row cites (then the
+    // permission fact above, or on its own tx, is that log's fact): zero or one fact per row.
+    ...r.permissionEvents.flatMap((e) => permissionEventFacts([e], r.eventPermissions).map((f) => ({ ...f, ...subjectOf(e, F.permissionEvents) }))),
     ...paired(r.payments, (p) => paymentFacts([p], r.paymentPermissions), F.payments),
     ...paired(r.redemptions, (d) => redemptionFacts([d]), F.redemptions),
     ...paired(r.creditLines, (c) => creditLineFacts([c]), F.creditLines),

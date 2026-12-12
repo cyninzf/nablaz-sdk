@@ -20,7 +20,7 @@ const xpay = (l: number, pid: string | null) => ({ id: `x-${l}`, ...ev(42161, l)
 const red = (l: number) => ({ id: `d-${l}`, ...ev(42161, l), label: "(b) x", shape: "b", rootDelegator: A, redeemer: "0x08", delegate: "0x08", delegator: A, authority: "0x", hop: 0, delegationHash: "0x09", hadTransfer: false, enforcers: [] });
 const credit = (l: number) => ({ id: `c-${l}`, ...ev(42161, l), label: "(e) lender", lender: "0x0a", agentId: 1n, loanId: 2n, kind: "Borrowed", party: A, principal: 5n, fee: 1n, dueAt: 1_800_000_000n });
 
-const NONE: TxRows = { records: [], vaultPayments: [], permissions: [], payments: [], redemptions: [], creditLines: [], paymentPermissions: new Map() };
+const NONE: TxRows = { records: [], vaultPayments: [], permissions: [], payments: [], redemptions: [], creditLines: [], paymentPermissions: new Map(), permissionEvents: [], eventPermissions: new Map() };
 const LABEL: NablaLabel = { shape: "a", label: "(a) NablaZ account, canonical", canonicalImpl: true };
 
 /** Deps that record every call; `block` is the chain lookup's answer (an Error is thrown). */
@@ -75,6 +75,7 @@ describe("hit", () => {
   it("every searched table's rows become the subject page's facts, citations and one-liners unchanged, in log order", async () => {
     const p = perm(1);
     const rows: TxRows = {
+      ...NONE,
       records: [record(5, W)], // another writer's entry: an attestation, no label read
       vaultPayments: [vpay(3)],
       permissions: [p],
@@ -124,6 +125,7 @@ const R = "0x00000000000000000000000000000000000000dd"; // a root delegator that
 describe("subject (R-S231-8)", () => {
   const p = { ...perm(1), subject: M };
   const rows: TxRows = {
+    ...NONE,
     records: [{ ...record(5, W), subject: M }],
     vaultPayments: [{ ...vpay(3), account: M }],
     permissions: [p],
@@ -229,7 +231,7 @@ describe("other answers", () => {
     expect(f.calls).toEqual(["asOf"]);
   });
 
-  it("the searched tables are the six the subject page renders from rows alone (the next schema event's tx_hash indexes)", () => {
-    expect([...TX_SEARCHED]).toEqual(["record_entries", "vault_payments", "external_permissions", "external_payments", "external_redemptions", "credit_line_events"]);
+  it("the searched tables are the seven the subject page renders from rows alone (S251 B7: the permission events too)", () => {
+    expect([...TX_SEARCHED]).toEqual(["record_entries", "vault_payments", "external_permissions", "external_permission_events", "external_payments", "external_redemptions", "credit_line_events"]);
   });
 });

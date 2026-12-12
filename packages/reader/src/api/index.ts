@@ -485,17 +485,30 @@ app.get("/read/:chainId/tx/:txHash", async (c) => {
     return {
       asOfBlock: () => indexedBlock(c.req.url, chain),
       rows: async (h) => {
-        const [records, vaultPayments_, permissions, payments, redemptions, creditLines] = await Promise.all([
+        const [records, vaultPayments_, permissions, permissionEvents, payments, redemptions, creditLines] = await Promise.all([
           db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.txHash, h))),
           db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.txHash, h))),
           db.select().from(externalPermissions).where(and(eq(externalPermissions.chainId, chainId), eq(externalPermissions.txHash, h))),
+          db.select().from(externalPermissionEvents).where(and(eq(externalPermissionEvents.chainId, chainId), eq(externalPermissionEvents.txHash, h))),
           db.select().from(externalPayments).where(and(eq(externalPayments.chainId, chainId), eq(externalPayments.txHash, h))),
           db.select().from(externalRedemptions).where(and(eq(externalRedemptions.chainId, chainId), eq(externalRedemptions.txHash, h))),
           db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.txHash, h))),
         ]);
         const permIds = [...new Set(payments.map(permissionIdOf).filter((x): x is string => !!x))];
         const perms = permIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, permIds)) : [];
-        return { records, vaultPayments: vaultPayments_, permissions, payments, redemptions, creditLines, paymentPermissions: new Map(perms.map((p) => [p.id, p])) };
+        const eventPermIds = [...new Set(permissionEvents.map((e) => e.permissionRowId))];
+        const eventPerms = eventPermIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, eventPermIds)) : [];
+        return {
+          records,
+          vaultPayments: vaultPayments_,
+          permissions,
+          payments,
+          redemptions,
+          creditLines,
+          paymentPermissions: new Map(perms.map((p) => [p.id, p])),
+          permissionEvents,
+          eventPermissions: new Map(eventPerms.map((p) => [p.id, p])),
+        };
       },
       // As the subject page: a label only for an indexed NablaZ account on a chain carrying NablaZ.
       labelOf: async (a, asOfBlock) => {

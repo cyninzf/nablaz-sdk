@@ -72,6 +72,7 @@ describe("the any-hash door's filters are index-covered", () => {
     record_entries: s.recordEntries as never,
     vault_payments: s.vaultPayments as never,
     external_permissions: s.externalPermissions as never,
+    external_permission_events: s.externalPermissionEvents as never,
     external_payments: s.externalPayments as never,
     external_redemptions: s.externalRedemptions as never,
     credit_line_events: s.creditLineEvents as never,
