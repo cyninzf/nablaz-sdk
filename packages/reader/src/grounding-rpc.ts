@@ -22,7 +22,22 @@ const pad32 = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}` a
 
 type RawLog = { address: Address; topics: Hex[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex };
 
-/** eth_getLogs over [from, to], halving the range whenever the RPC refuses it (result caps, range caps). */
+/**
+ * S251: an RPC's refusal of a range or a result size (result caps, range caps, a response too large, a query timeout).
+ * Only these are worth a smaller range; any other error (auth, rate limit, a node down) fails at once.
+ */
+export function isRangeRefusal(e: unknown): boolean {
+  const text = [e, (e as { details?: unknown })?.details, (e as { cause?: unknown })?.cause, (e as { shortMessage?: unknown })?.shortMessage]
+    .map((x) => (x instanceof Error ? x.message : typeof x === "string" ? x : ""))
+    .join("\n");
+  const code = (e as { code?: unknown })?.code ?? (e as { cause?: { code?: unknown } })?.cause?.code;
+  return (
+    code === -32005 ||
+    /block range|range (is )?too (large|wide|big)|exceed(s|ed)? (the )?(max(imum)?|limit)|more than \d+ (results|logs)|too many (results|logs)|response size|query timeout|query returned more than|limit exceeded/i.test(text)
+  );
+}
+
+/** eth_getLogs over [from, to], halving the range whenever the RPC refuses it for its size (isRangeRefusal). */
 async function getLogsSplit(client: PublicClient, filter: { address?: Address; topics: (Hex | null)[] }, from: bigint, to: bigint): Promise<RawLog[]> {
   try {
     return (await client.request({
@@ -30,7 +45,7 @@ async function getLogsSplit(client: PublicClient, filter: { address?: Address; t
       params: [{ ...filter, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${to.toString(16)}` } as never],
     })) as RawLog[];
   } catch (e) {
-    if (to - from < 1n) throw e;
+    if (to - from < 1n || !isRangeRefusal(e)) throw e;
     const mid = (from + to) / 2n;
     return [...(await getLogsSplit(client, filter, from, mid)), ...(await getLogsSplit(client, filter, mid + 1n, to))];
   }

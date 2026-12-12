@@ -1,9 +1,10 @@
 import { createConfig, factory } from "ponder";
 import { getAbiItem, parseAbi } from "viem";
-import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, sourcesOn, type EnabledChain, type ExternalSource, type NablaContracts } from "./src/chains";
+import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain, type ExternalSource, type NablaContracts } from "./src/chains";
 import { DelegationManagerAbi } from "./src/delegation";
 import { indexerTransport, rpcUrls } from "./src/rpc";
 import { AgentCreditLineAbi, IdentityRegistryAbi, ReputationRegistryAbi, SpendPermissionManagerAbi } from "./src/external-abis";
+import { NablaRecordV3Abi } from "./src/record-v3";
 import { AccountRegistryV6Abi, NablaAccountFactoryPermanentAbi, NablaRecordAbi, NablaRecordV2Abi } from "@nablaz/sdk/abis";
 
 // Every source is parameterized by chain (src/chains.ts). Only enabled chains are configured; a NablaZ
@@ -57,6 +58,9 @@ const nablaOn = (c: EnabledChain) => sources.has("nabla") && hasNabla(c);
  */
 const recordV2On = (c: EnabledChain) =>
   nablaOn(c) && (endOverride === undefined || (startOverride ?? recordV2Start(c)!) <= endOverride);
+/** NablaRecordV3 (record-v3.md §7 R1), the same window rule as V2. Arbitrum only (src/chains.ts, RECORD_V3_ARBITRUM). */
+const recordV3On = (c: EnabledChain) =>
+  nablaOn(c) && (endOverride === undefined || (startOverride ?? recordV3Start(c)!) <= endOverride);
 const externalOn = () => sources.has("external");
 /** An external source, on every enabled chain that carries it (Polygon: DelegationManager only, R-S221-8). */
 function external<S extends Exclude<ExternalSource, "creditLineLenders">>(source: S) {
@@ -91,6 +95,12 @@ export default createConfig({
     NablaRecordV2: {
       abi: NablaRecordV2Abi,
       chain: on(recordV2On, (c) => ({ address: (c as NablaChain).nabla.NablaRecordV2 }), (c) => recordV2Start(c)!),
+    },
+    // Record V3 (S248): the second emitter beside V2, not a successor. RecordEntryV3 has its own topic0 and 32-byte
+    // ids, so it has its own decoder (src/index.ts) into the same record_entries rows, joined per subject.
+    NablaRecordV3: {
+      abi: NablaRecordV3Abi,
+      chain: on(recordV3On, (c) => ({ address: (c as NablaChain).nabla.NablaRecordV3 }), (c) => recordV3Start(c)!),
     },
     AccountFactory: {
       abi: NablaAccountFactoryPermanentAbi,

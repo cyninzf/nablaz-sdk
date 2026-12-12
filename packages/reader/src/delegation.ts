@@ -7,6 +7,8 @@
 import {
   decodeAbiParameters,
   decodeEventLog,
+  getAbiItem,
+  toEventSelector,
   encodeAbiParameters,
   getAddress,
   hexToBigInt,
@@ -351,4 +353,32 @@ export function erc20TransfersFrom(logs: readonly ReceiptLogLike[], froms: reado
       logIndex: l.logIndex,
     }))
     .filter((t) => set.has(t.from.toLowerCase()));
+}
+
+/** RedeemedDelegation's topic0. */
+export const REDEEMED_DELEGATION_TOPIC: Hex = toEventSelector(getAbiItem({ abi: DelegationManagerAbi, name: "RedeemedDelegation" }));
+
+/**
+ * S251: the log-index window of one redemption's executions. DelegationManager runs each batch's executions and then
+ * emits that batch's RedeemedDelegation events, one per hop, back to back (observed on Arbitrum One: tx 0x0101a20d…
+ * logs Transfer@6, RedeemedDelegation@8, Transfer@9, RedeemedDelegation@10, one delegator, two batches). So a
+ * redemption's Transfers lie after the previous batch's last RedeemedDelegation (from the same manager) and before
+ * its own batch's first one. Returns [after, before): a log belongs when after < logIndex < before.
+ */
+export function redemptionWindow(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number): { after: number; before: number } {
+  const isRd = (l: ReceiptLogLike) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && l.address.toLowerCase() === manager.toLowerCase();
+  const sorted = [...logs].sort((a, b) => a.logIndex - b.logIndex);
+  let i = sorted.findIndex((l) => l.logIndex === logIndex);
+  if (i < 0) throw new Error(`log ${logIndex} is not in the receipt`);
+  while (i > 0 && isRd(sorted[i - 1]!)) i--; // the first RedeemedDelegation of this batch
+  const before = sorted[i]!.logIndex;
+  let after = -1;
+  for (let j = i - 1; j >= 0; j--) if (isRd(sorted[j]!)) { after = sorted[j]!.logIndex; break; }
+  return { after, before };
+}
+
+/** The ERC-20 Transfers from `froms` inside one redemption's window (redemptionWindow). */
+export function redemptionTransfersFrom(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number, froms: readonly Address[]) {
+  const w = redemptionWindow(logs, manager, logIndex);
+  return erc20TransfersFrom(logs, froms).filter((t) => t.logIndex > w.after && t.logIndex < w.before);
 }

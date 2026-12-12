@@ -8,10 +8,12 @@ import { Hono } from "hono";
 import { db, publicClients } from "ponder:api";
 import {
   accounts,
+  authorityEpochs,
   agentOwners,
   agentWallets,
   creditLineEvents,
   externalPayments,
+  externalPermissionEvents,
   externalPermissions,
   externalRedemptions,
   factoryAccounts,
@@ -20,15 +22,20 @@ import {
   implementationHistory,
   railSettlements,
   recordEntries,
+  recordVerifiers,
+  subjectSigners,
   vaultPayments,
   vaults,
 } from "ponder:schema";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
-import { erc20Abi, getAddress, isAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
+import { erc20Abi, getAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
-import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, sourcesOn, type EnabledChain } from "../chains";
+import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
+import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
-import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "../labels";
+import { recordV3Deployment, type RecordV3Deployment } from "./record-v3-deployment";
+import { canonicalLineage, isCanonicalMandate, nablaLabel, nablaLabelAt, type LabelHistory, type NablaLabel } from "../labels";
+import { DEPENDENCY_FIELD_MANDATE } from "../derive";
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
 import { PROBE_MS, dbWatchdog, heartbeatSql } from "./db-watchdog";
@@ -71,11 +78,17 @@ import {
   exposure,
   notDeterminableNotes,
   paymentFacts,
+  paymentTokensOf,
+  permissionEventFacts,
   permissionFacts,
   railFacts,
+  authorityEpochView,
   recordFacts,
   redemptionFacts,
   selfDealing,
+  signersView,
+  type CiteResolution,
+  type SignerMember,
   vaultPaymentFacts,
   type ControllerInput,
   type ExposureGrant,
@@ -215,9 +228,44 @@ async function controllerInput(chainId: number, account: Hex, canonicalImpl: boo
   const rotations = await db
     .select()
     .from(recordEntries)
-    .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, account), eq(recordEntries.kindName, "CONTROLLER_ROTATED")));
+    .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, account), eq(recordEntries.kindName, "CONTROLLER_ROTATED"), eq(recordEntries.authorityIgnored, false)));
   const [f] = await db.select().from(factoryAccounts).where(eq(factoryAccounts.id, `${chainId}-${account}`));
   return { rotations, factoryOwner: (f?.owner as Address) ?? null, canonicalImpl };
+}
+
+/**
+ * S251: the account's label history from the indexed record (its Upgraded events and counted DEPENDENCY_SET field-0
+ * entries) and each candidate mandate's code hash at the read block, one read per address. Returns the label at a
+ * row's own log (nablaLabelAt).
+ */
+async function labelHistoryOf(
+  client: PublicClient,
+  chain: EnabledChain & { nabla: { ConsumerAIMandateV4: Address; ConsumerAIMandateV5: Address; NablaAccountV3_2: Address } },
+  account: Hex,
+  records: Record<string, unknown>[],
+  asOfBlock: bigint,
+  canonicalMandateCodeHashes: readonly Hex[],
+): Promise<(r: Record<string, unknown>) => NablaLabel> {
+  const ups = await db
+    .select()
+    .from(implementationHistory)
+    .where(and(eq(implementationHistory.chainId, chain.chainId), eq(implementationHistory.account, account), eq(implementationHistory.source, "Upgraded")))
+    .orderBy(asc(implementationHistory.blockNumber), asc(implementationHistory.logIndex));
+  const mandates = records
+    .filter((r) => r.kindName === "DEPENDENCY_SET" && lc(String(r.writerAuth)) === lc(DEPENDENCY_FIELD_MANDATE) && !r.authorityIgnored)
+    .map((r) => ({ block: BigInt(r.blockNumber as bigint), logIndex: Number(r.logIndex), mandate: getAddress(String(r.counterparty)) }))
+    .sort((x, y) => (x.block === y.block ? x.logIndex - y.logIndex : x.block < y.block ? -1 : 1));
+  const initial = { accountV3_2: chain.nabla.NablaAccountV3_2, camV4: chain.nabla.ConsumerAIMandateV4, camV5: chain.nabla.ConsumerAIMandateV5 };
+  const candidates = [...new Set([initial.camV4, initial.camV5, ...mandates.map((m) => m.mandate)].map((m) => getAddress(m)))];
+  const hashes = new Map(await Promise.all(candidates.map(async (m) => [m, await codeHash(client, m, asOfBlock)] as const)));
+  const history: LabelHistory = {
+    upgrades: ups.map((u) => ({ block: BigInt(u.blockNumber), logIndex: Number(u.logIndex), implementation: getAddress(u.implementation as Address) })),
+    mandates,
+    initial,
+    codeHashOf: (m) => hashes.get(getAddress(m)) ?? null,
+    canonicalMandateCodeHashes,
+  };
+  return (r) => nablaLabelAt(history, { block: BigInt(r.blockNumber as bigint), logIndex: Number(r.logIndex) });
 }
 
 async function implementationsOf(chainId: number, account: Hex): Promise<Address[]> {
@@ -342,7 +390,7 @@ app.get("/feed", async (c) => {
   };
   const order = (t: T) => [desc(t.blockTimestamp), desc(t.chainId), desc(t.blockNumber), desc(t.logIndex)];
   const [records, perms, vpays, xpays] = await Promise.all([
-    db.select().from(recordEntries).where(and(window(recordEntries), inArray(recordEntries.kindName, Object.keys(FEED_RECORD_KINDS)))).orderBy(...order(recordEntries)).limit(n),
+    db.select().from(recordEntries).where(and(window(recordEntries), inArray(recordEntries.kindName, Object.keys(FEED_RECORD_KINDS)), eq(recordEntries.authorityIgnored, false))).orderBy(...order(recordEntries)).limit(n),
     db.select().from(externalPermissions).where(window(externalPermissions)).orderBy(...order(externalPermissions)).limit(n),
     db.select().from(vaultPayments).where(window(vaultPayments)).orderBy(...order(vaultPayments)).limit(n),
     db.select().from(externalPayments).where(window(externalPayments)).orderBy(...order(externalPayments)).limit(n),
@@ -474,6 +522,86 @@ app.get("/read/:chainId/tx/:txHash", async (c) => {
   return c.body(json(a.body), a.status, { "content-type": "application/json" });
 });
 
+// ── Record V3 on /read (record-v3.md §7 R5–R7) ─────────────────────
+
+/** The emitters whose cites the record existence-checked at write (R7): NablaRecordV2 and NablaRecordV3. */
+function checkedCiteEmitters(chain: EnabledChain): Set<string> {
+  return new Set([chain.nabla.NablaRecordV2, chain.nabla.NablaRecordV3].filter((x): x is Address => !!x).map(lc));
+}
+
+/** R7: each V3 row's cite, resolved to the cited row by (emitter, subject, seq) when the reader indexed it. */
+async function resolveCites(chainId: number, rows: { id: string; citesRecord: string | null; citesSubject: string | null; citesSeq: bigint | null }[], checked: Set<string>) {
+  const out = new Map<string, CiteResolution>();
+  for (const r of rows) {
+    if (!r.citesRecord || r.citesSubject === null || r.citesSeq === null) continue;
+    const ok = checked.has(lc(r.citesRecord));
+    const [entry] = ok
+      ? await db
+          .select()
+          .from(recordEntries)
+          .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, lc(r.citesSubject)), eq(recordEntries.seq, r.citesSeq), eq(recordEntries.emitter, lc(r.citesRecord))))
+          .limit(1)
+      : [];
+    out.set(r.id, { checkedAtWrite: ok, entry: entry ?? null });
+  }
+  return out;
+}
+
+/** A signer member described for display (R5), with the web sign-in's passkey id for a P-256 WebAuthn key. */
+function signerDescriber(verifiers: { verifier: string; keyType: string; keyLength: number }[]) {
+  const byVerifier = new Map(verifiers.map((v) => [lc(v.verifier), v]));
+  return (member: Hex): SignerMember => {
+    const verifier = verifierOf(member);
+    if (verifier === null) return { member, form: "address" };
+    const v = byVerifier.get(verifier);
+    const webId = v && lc(v.keyType) === lc(P256_WEBAUTHN_KEY_TYPE) ? webPublicKeyId(member) : null;
+    return { member, form: "key", verifier, keyType: (v?.keyType as Hex) ?? null, ...(webId ? { webPublicKeyId: webId } : {}) };
+  };
+}
+
+/** GET /read/:chainId/:id for a V3 key or set id: its signers (R5) and its entries, labelled (e) or (f) only (R6). */
+async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint) {
+  const chainId = chain.chainId;
+  const [records, signerRows, verifiers] = await Promise.all([
+    db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, ref))),
+    db.select().from(subjectSigners).where(and(eq(subjectSigners.chainId, chainId), eq(subjectSigners.subject, ref))),
+    db.select().from(recordVerifiers).where(eq(recordVerifiers.chainId, chainId)),
+  ]);
+  const signers = signersView(signerRows, records, signerDescriber(verifiers));
+  const notes: string[] = [];
+  if (!signers.displayable) {
+    notes.push(`signers: ${signers.reason}`);
+    if (signerRows.length > 0) return { status: 422 as const, body: { error: signers.reason, subject: ref, chainId } };
+  }
+  const cites = await resolveCites(chainId, records, checkedCiteEmitters(chain));
+  const facts = recordFacts(records, null, cites).sort((x, y) =>
+    BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1,
+  );
+  if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(await rangeNoteV3(chain, asOfBlock));
+  return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(facts), notes } };
+}
+
+/** Whether NablaRecordV3 is deployed at the read's block (S250 Path A: read from the chain, outside the build id). */
+async function v3DeploymentAt(chain: EnabledChain, asOfBlock: bigint): Promise<RecordV3Deployment | undefined> {
+  if (!chain.nabla.NablaRecordV3) return undefined;
+  return recordV3Deployment((publicClients as Record<string, PublicClient>)[chain.name]!, chain.chainId, chain.nabla.NablaRecordV3, asOfBlock);
+}
+
+/** The R-S190-5 note for NablaRecordV3 when it holds no entry about a key or set id. */
+async function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): Promise<string> {
+  const v3 = recordSources({
+    NablaRecord: chain.nabla.NablaRecord!,
+    NablaRecordV2: null,
+    v1From: null,
+    v2From: null,
+    to: asOfBlock,
+    NablaRecordV3: chain.nabla.NablaRecordV3,
+    v3From: recordV3Start(chain),
+    v3Deployment: await v3DeploymentAt(chain, asOfBlock),
+  }).filter((x) => x.name === "NablaRecordV3");
+  return recordCoverageNotes([], v3)[0]!.replace("about this address", "about this id");
+}
+
 // P-GTM-4: a read served at a door, counted after the answer when it is a 200 the front tagged (src/api/callers.ts).
 app.use("/read/:chainId/:address", async (c, next) => {
   await next();
@@ -485,8 +613,21 @@ app.get("/read/:chainId/:address", async (c) => {
   const raw = c.req.param("address");
   const chain = enabledChains().find((x) => x.chainId === chainId);
   if (!chain) return c.json({ error: `chain ${c.req.param("chainId")} is not read here` }, 404);
-  if (!isAddress(raw, { strict: false })) return c.json({ error: "not an address" }, 400);
-  const subject = getAddress(raw);
+  // R2: a 20-byte address, or a 32-byte V3 id. An address-form id (top 96 bits zero) is the address it pads.
+  const param = subjectParam(raw);
+  if (param === null) return c.json({ error: "not an address or a 32-byte subject id" }, 400);
+  if (param.form === "key-or-set") {
+    const ref = param.id;
+    if (!hasNabla(chain)) return c.json({ error: `chain ${chainId} carries no NablaZ record` }, 404);
+    const indexedK = await indexedAt(c.req.url, chain);
+    if (indexedK === null) return c.json({ error: "indexer has no checkpoint for this chain yet" }, 503);
+    const k = await readKeySubject(chain, ref, BigInt(indexedK.number));
+    if (k.status !== 200 || !datedRequested(c.req.header(SERVE_HEADER))) return c.body(json(k.body), k.status, { "content-type": "application/json" });
+    const whenK = servedAsOf([indexedK]);
+    if (whenK === null) return c.json({ ready: false }, 503);
+    return c.body(json(datedBody(k.body, whenK)), 200, { "content-type": "application/json", ...datedHeaders(whenK) });
+  }
+  const subject = getAddress(param.address);
   const a = lc(subject);
   const indexed = await indexedAt(c.req.url, chain);
   const asOfBlock = indexed === null ? null : BigInt(indexed.number);
@@ -496,11 +637,18 @@ app.get("/read/:chainId/:address", async (c) => {
 
   // Indexed rows.
   const records = await db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a)));
+  // R5 (#381): NablaRecordV3 AuthorityEpochAdvanced about this address, if any (a V3 chain only).
+  const epochRows = chain.nabla.NablaRecordV3 ? await db.select().from(authorityEpochs).where(and(eq(authorityEpochs.chainId, chainId), eq(authorityEpochs.subject, a))) : [];
   const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a)));
   const perms = await db
     .select()
     .from(externalPermissions)
     .where(and(eq(externalPermissions.chainId, chainId), or(eq(externalPermissions.subject, a), eq(externalPermissions.grantee, a))));
+  // S251: approvals and revocations, each with its own log (a revocation of an approved permission is cited here).
+  const permEvents = await db
+    .select()
+    .from(externalPermissionEvents)
+    .where(and(eq(externalPermissionEvents.chainId, chainId), or(eq(externalPermissionEvents.subject, a), eq(externalPermissionEvents.grantee, a))));
   const pays = await db
     .select()
     .from(externalPayments)
@@ -522,6 +670,7 @@ app.get("/read/:chainId/:address", async (c) => {
 
   // NablaZ account: label, self-dealing, exposure (Arbitrum only, R-S189-1).
   let nabla: NablaLabel | null = null;
+  let nablaAt: ((r: Record<string, unknown>) => NablaLabel) | null = null;
   let selfDealingOut: unknown = null;
   let exposureOut: unknown = null;
   const [acct] = hasNabla(chain) ? await db.select().from(accounts).where(eq(accounts.id, `${chainId}-${a}`)) : [];
@@ -535,6 +684,8 @@ app.get("/read/:chainId/:address", async (c) => {
     const mandateCodeHash = mandate ? await codeHash(client, mandate, asOfBlock) : null;
     nabla = nablaLabel({ implementations, mandateCodeHash, canonicalMandateCodeHashes });
     if (nabla.shape === "c") notes.push(`NablaZ label for ${subject}: ${nabla.label} (${nabla.reason})`);
+    // S251: each own entry and vault payment takes the label as it stood at its own log (nablaLabelAt), not this one.
+    nablaAt = await labelHistoryOf(client, chain, a, records, asOfBlock, canonicalMandateCodeHashes);
 
     // Payments from the account: vault settlements (one per authorization, R-D2B-6) and its own PAY entries.
     const payments: Payment[] = [
@@ -702,7 +853,7 @@ app.get("/read/:chainId/:address", async (c) => {
           const prior = data.transfers.filter((t) => t.block <= f.blockNumber);
           // R-S214-5: the mint block skips the ownerOf calls that can only revert (src/grounding-rpc.ts bindingAt).
           const { bound: candidates, mintBlock } = await boundHistoryAndMint(grounding, registry, f.agentId, BigInt(transfersFromBlock), f.blockNumber);
-          payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled);
+          payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled, paymentTokensOf(chain.usdc));
         } catch (e) {
           payments = { error: String((e as Error).message ?? e).split("\n")[0]! };
         }
@@ -728,9 +879,10 @@ app.get("/read/:chainId/:address", async (c) => {
   }
 
   const facts: Fact[] = [
-    ...recordFacts(records, nabla),
-    ...vaultPaymentFacts(vpay, nabla),
+    ...recordFacts(records, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
+    ...vaultPaymentFacts(vpay, nablaAt ?? nabla),
     ...permissionFacts(perms),
+    ...permissionEventFacts(permEvents, new Map(perms.map((p) => [p.id, p]))),
     ...paymentFacts(pays, permById),
     ...redemptionFacts(reds),
     ...creditLineFacts(credit),
@@ -742,6 +894,8 @@ app.get("/read/:chainId/:address", async (c) => {
   // S240: the record sources are noted one per source (./record-coverage), so the merged "record" note below is
   // suppressed and the per-source notes take its place, first among the NablaZ notes.
   const nablaIndexed = hasNabla(chain) && sourcesOn().has("nabla");
+  // Read only when a V3 note can be written: the subject has no V3 entry (one eth_getCode, cached per bound).
+  const v3Deployment = nablaIndexed && chain.nabla.NablaRecordV3 && !records.some((r) => lc(r.emitter) === lc(chain.nabla.NablaRecordV3!)) ? await v3DeploymentAt(chain, asOfBlock) : undefined;
   const recordNotes = nablaIndexed
     ? recordCoverageNotes(
         records,
@@ -751,6 +905,9 @@ app.get("/read/:chainId/:address", async (c) => {
           v1From: nablaStart(chain),
           v2From: recordV2Start(chain),
           to: asOfBlock,
+          NablaRecordV3: chain.nabla.NablaRecordV3,
+          v3From: recordV3Start(chain),
+          v3Deployment: v3Deployment,
         }),
       )
     : [];
@@ -800,7 +957,8 @@ app.get("/read/:chainId/:address", async (c) => {
 
   // R-S190-3: per token, the payment facts in this read labelled (c), over all payment facts.
   const cShareOut = { chainId, asOfBlock: asOfBlock.toString(), byToken: cShare(facts) };
-  const out = { subject, chainId, asOfBlock, facts: withUtc(facts), selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, notes };
+  const epochOut = authorityEpochView(epochRows);
+  const out = { subject, chainId, asOfBlock, facts: withUtc(facts), selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, ...(epochOut ? { authorityEpoch: epochOut } : {}), notes };
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated by the indexed block this whole read was taken at (asOfBlock's own timestamp), never the clock.
     const when = servedAsOf([indexed!]);

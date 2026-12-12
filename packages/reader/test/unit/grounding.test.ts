@@ -59,7 +59,7 @@ const base: GroundingInput = {
   subjectController: null,
 };
 const g = (over: Partial<GroundingInput>) => groundingFact({ ...base, ...over });
-const ground = (ts: RaterTransfer[], labelled: LabelledPayment[] = [], over: Partial<GroundingInput> = {}) => g({ payments: groundingTransfers(ts, bindingAt, labelled), ...over });
+const ground = (ts: RaterTransfer[], labelled: LabelledPayment[] = [], over: Partial<GroundingInput> = {}) => g({ payments: groundingTransfers(ts, bindingAt, labelled, new Set([TOKEN])), ...over });
 const terms = (f: Fact) => f.terms as Record<string, any>;
 
 describe("R-S191-11: any ERC-20 Transfer from the rater grounds; the label is a separate question", () => {
@@ -189,5 +189,32 @@ describe("(c) share (R-S190-3)", () => {
       [getAddress(TOKEN)]: { count: { c: 1, total: 2 }, value: { c: "30", total: "130" } },
       [getAddress(OTHER)]: { count: { c: 1, total: 1 }, value: { c: "5", total: "5" } },
     });
+  });
+});
+
+describe("S251: only a payment grounds", () => {
+  it("a transfer of zero, or one in a token that is not the chain's payment token, never grounds; the same transfer in USDC does", () => {
+    const usdc = new Set([TOKEN]);
+    const other = "0x00000000000000000000000000000000000000f1" as Address;
+    const t = transfer(50n, 3);
+    expect(groundingTransfers([{ ...t, amount: 0n }], bindingAt, [], usdc).payments).toEqual([]);
+    expect(groundingTransfers([{ ...t, token: other }], bindingAt, [], usdc).payments).toEqual([]);
+    expect(groundingTransfers([t], bindingAt, [], usdc).payments).toHaveLength(1);
+  });
+  it("a transfer in another token that is one of the reader's own payment facts still grounds", () => {
+    const other = "0x00000000000000000000000000000000000000f1" as Address;
+    const t = { ...transfer(50n, 3), token: other };
+    const labelled: LabelledPayment[] = [{ fact: { source: "coinbase:spend_permission_payment", label: "(a) allowance, per period", shape: "a", terms: {}, cite: { chainId: 8453, block: "50", tx: PAY_TX, logIndex: 3 }, reproduce: "" }, tx: PAY_TX, transferLogIndex: 3 }];
+    expect(groundingTransfers([t], bindingAt, labelled, new Set([TOKEN])).payments).toHaveLength(1);
+  });
+});
+
+describe("S251: a failed chain read never puts the RPC's error text in the answer", () => {
+  it("the reason and the wallet line carry a fixed phrase, not the error", () => {
+    const f = g({ payments: { error: "HTTP request failed. URL: https://rpc.example/v2/key123" }, walletAtFeedback: { error: "fetch failed key123" } });
+    const text = JSON.stringify(f);
+    expect(text).not.toMatch(/key123|rpc\.example/);
+    expect(f.terms.reason).toMatch(/could not be read \(chain read failed\)$/);
+    expect(JSON.stringify(f.terms)).toContain("wallet at feedback: not determinable (chain read failed)");
   });
 });

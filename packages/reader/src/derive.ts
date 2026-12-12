@@ -45,6 +45,13 @@ export const KIND_NAMES = [
   // G1-E.
   "DESCRIPTOR_SET",
   "REFUSED",
+  // Record V3 (nablaz-protocol src/record/RecordKinds.sol at b459c309). ACTION_STATEMENT is a writer's kind on any
+  // emitter; KEY_SET_CHANGED is record-managed on NablaRecordV3 only (kindName below).
+  "ACTION_STATEMENT",
+  "KEY_SET_CHANGED",
+  // At b537f8b (S250 reconcile; in RecordKinds.sol since #378). A writer's kind on any emitter. Named only: the kind
+  // alone grounds nothing (R6), and no grounded label comes from V3 until P5's gate is answered.
+  "COUNTERPARTY_CONFIRMATION",
 ] as const;
 /**
  * Kind 0 (bytes32(0)): written by NablaAccountV3_2 on the controller's delegate branch when no descriptor applies,
@@ -62,10 +69,32 @@ export const KIND: Record<KindName, Hex> = {
 
 const KIND_BY_HASH = new Map<Hex, KindName>([...KIND_NAMES, UNPRICEABLE].map((n) => [KIND[n], n]));
 
-/** The kind's name, or null for a hash that is not a known kind. */
-export function kindName(kind: Hex): KindName | null {
-  return KIND_BY_HASH.get(kind.toLowerCase() as Hex) ?? null;
+/**
+ * The kind's name, or null for a hash that is not a known kind. KEY_SET_CHANGED is named only on NablaRecordV3
+ * (record-v3.md §7 R5): V3 writes it itself, while v1 and V2 do not refuse the name, so there it is any writer's
+ * chosen hash and is read as an unknown kind.
+ */
+export function kindName(kind: Hex, x: { v3: boolean } = { v3: false }): KindName | null {
+  const n = KIND_BY_HASH.get(kind.toLowerCase() as Hex) ?? null;
+  return n === "KEY_SET_CHANGED" && !x.v3 ? null : n;
 }
+
+/** RecordKinds.isAccountAuthority: kinds that state a change to the account's own authority (R4, F11). */
+export const ACCOUNT_AUTHORITY_KINDS = new Set<KindName>([
+  "ACCOUNT_OPENED",
+  "CONTROLLER_ROTATED",
+  "IMPLEMENTATION_CHANGED",
+  "DEPENDENCY_SET",
+  "GRANT_SET",
+  "GRANT_REVOKED",
+  "KILL_SWITCH",
+  "HOOK_SURFACE_SET",
+  "GUARDIAN_SET",
+  "RECOVERY_INITIATED",
+  "RECOVERY_CANCELLED",
+  "RISK_TIER_SET",
+  "DESCRIPTOR_SET",
+]);
 
 export const OBLIGATION_KINDS = new Set<KindName>(["OBLIGATION_OPENED", "REPAY", "OBLIGATION_CLOSED"]);
 
@@ -304,3 +333,35 @@ export function castEnvelopeOf(block: bigint, mandate: Address, account: Address
 }
 
 export const rowId = (chainId: number, txHash: Hex, logIndex: number) => `${chainId}-${txHash}-${logIndex}`;
+
+// ── SpendPermissionManager approvals and revocations (S251) ─────────
+
+/** How a permission row was first seen: the log its evidence cites (ponder.schema.ts external_permissions.firstSeen). */
+export type PermissionFirstSeen = "approval" | "revocation" | "use" | "redemption";
+
+/**
+ * What one SpendPermissionApproved or SpendPermissionRevoked writes. Every such log gets its own event row, with its
+ * own evidence. The permission row is inserted when the permission is new (its evidence is this log, firstSeen says
+ * which kind), else only its status and terms move: its evidence stays the first log that named it.
+ */
+export function spmApprovalOrRevocation<T>(
+  existing: boolean,
+  status: "approved" | "revoked",
+  terms: T,
+): { permission: { insert: { status: "approved" | "revoked"; firstSeen: PermissionFirstSeen; terms: T } } | { update: { status: "approved" | "revoked"; terms: T } }; event: { event: "approved" | "revoked"; terms: T } } {
+  return {
+    permission: existing ? { update: { status, terms } } : { insert: { status, firstSeen: status === "approved" ? "approval" : "revocation", terms } },
+    event: { event: status, terms },
+  };
+}
+
+// ── R4 / F11: the account's mandate after a hand-off (S251) ────────
+
+/**
+ * The account's latest DEPENDENCY_SET (field 0, the mandate) that still counts as its authority, from candidate rows
+ * newest first. R4 / F11: an entry flagged authorityIgnored (a v1/V2 authority entry after the account handed off
+ * to NablaRecordV3) never chooses the mandate. Null when none counts.
+ */
+export function latestMandateDependency<R extends { authorityIgnored: boolean }>(newestFirst: readonly R[]): R | null {
+  return newestFirst.find((r) => !r.authorityIgnored) ?? null;
+}

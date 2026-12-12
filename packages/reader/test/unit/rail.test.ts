@@ -118,7 +118,7 @@ describe("railFacts: the served settlement fact (ruling 1)", () => {
     expect(f!.source).toBe(RAIL_SOURCE);
     expect(f!.label).toBe(RAIL_LABEL);
     expect(f!.shape).toBe(RAIL_SHAPE);
-    expect(f!.cite).toEqual({ chainId: 8453, block: "66159019", tx: payTx.txHash, logIndex: 147 });
+    expect(f!.cite).toEqual({ chainId: 8453, block: "66159019", time: "1", tx: payTx.txHash, logIndex: 147 });
     expect(f!.terms).toMatchObject({
       rail: "EIP-3009",
       authorizer: HOT.toLowerCase(),

@@ -2,11 +2,11 @@
 // DelegationManager, Agent Credit Lines. Labels from src/labels.ts; the reproduce column from src/oneliners.ts.
 
 import { ponder, type Context } from "ponder:registry";
-import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
+import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissionEvents, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
-import { delegationHash, erc20TransfersFrom, hopOf, type Delegation, type ReceiptLogLike } from "./delegation";
-import { ethGetLogs, railSettlement, rowId, type ReceiptLog } from "./derive";
+import { delegationHash, hopOf, redemptionTransfersFrom, type Delegation, type ReceiptLogLike } from "./delegation";
+import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
 
@@ -56,8 +56,20 @@ async function onSpmApprovedOrRevoked(event: any, context: Context, status: "app
   const ev = evidence(chainId, event.block, event.transaction.hash, event.log, render(status === "approved" ? "4-spm-approved" : "4-spm-revoked", { chainId, account: p.account, from }));
   const id = `${chainId}-spm-${lc(event.args.hash)}`;
   const row = await context.db.find(externalPermissions, { id });
-  if (row) {
-    await context.db.update(externalPermissions, { id }).set({ status, terms: spmTerms(p) });
+  const w = spmApprovalOrRevocation(row !== null, status, spmTerms(p));
+  // S251: every approval and revocation is its own row, citing its own log.
+  await context.db.insert(externalPermissionEvents).values({
+    id: rowId(chainId, ev.txHash, ev.logIndex),
+    ...ev,
+    source: "spm",
+    permissionRowId: id,
+    permissionId: event.args.hash,
+    subject: p.account,
+    grantee: p.spender,
+    ...w.event,
+  });
+  if ("update" in w.permission) {
+    await context.db.update(externalPermissions, { id }).set(w.permission.update);
     return;
   }
   await context.db.insert(externalPermissions).values({
@@ -69,8 +81,7 @@ async function onSpmApprovedOrRevoked(event: any, context: Context, status: "app
     permissionId: event.args.hash,
     shape: "a",
     label: SPM_LABEL,
-    terms: spmTerms(p),
-    status,
+    ...w.permission.insert,
     useCount: 0,
   });
 }
@@ -100,6 +111,7 @@ ponder.on("SpendPermissionManager:SpendPermissionUsed", async ({ event, context 
       label: SPM_LABEL,
       terms: { token, allowance: null, period: null, note: "SpendPermissionApproved not in the indexed range" },
       status: "observed-by-use-only",
+      firstSeen: "use",
       useCount: 1,
     });
   }
@@ -131,12 +143,13 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   const from = sourceStart(chainId, "DelegationManager");
   const ev = evidence(chainId, event.block, event.transaction.hash, event.log, render("5-redeemed-delegation", { chainId, rootDelegator, from }));
 
-  // A redemption is not a payment. Only an ERC-20 Transfer from the delegator, or the root delegator, in the
-  // same tx is. The manager emits one event per hop with the root as topic1, so each Transfer is written
-  // once: by the hop whose delegator sent it.
+  // A redemption is not a payment. Only an ERC-20 Transfer from the delegator, or the root delegator, inside this
+  // redemption's executions is (S251: after the previous batch's RedeemedDelegation, before this batch's; a Transfer
+  // elsewhere in the tx is not this redemption's). The manager emits one event per hop with the root as topic1, so
+  // each Transfer is written once: by the hop whose delegator sent it.
   const receipt = await context.client.getTransactionReceipt({ hash: ev.txHash });
   const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
-  const fromEither = erc20TransfersFrom(logs, [d.delegator, rootDelegator]);
+  const fromEither = redemptionTransfersFrom(logs, event.log.address, ev.logIndex, [d.delegator, rootDelegator]);
   const fromThisHop = fromEither.filter((t) => lc(t.from) === lc(d.delegator));
 
   const enforcers = json(shape.enforcers);
@@ -172,6 +185,7 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
       terms: { ...shapeJson(shape), enforcers, authority: d.authority, rootDelegator },
       // A delegation is signed off chain; the chain shows it only when redeemed.
       status: "observed-by-use-only",
+      firstSeen: "redemption",
       useCount: 1,
     });
 

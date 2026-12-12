@@ -10,7 +10,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { createPublicClient, getAddress, http, type Address, type Hex, type PublicClient } from "viem";
 import { cShareOverIndex, formatShare } from "../../lib/c-share";
 import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from "../../src/grounding-rpc";
-import { groundingFact, groundingTransfers, paymentFacts, type LabelledPayment } from "../../src/read";
+import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type LabelledPayment } from "../../src/read";
 import { CHAINS } from "../../src/chains";
 import { render } from "../../src/oneliners";
 import { EPOCH_KEYS, utcOf } from "../../src/api/utc";
@@ -220,7 +220,7 @@ describe.each([42161, 8453] as const)("chain %i, ERC-8004 and the (c) share", (c
           if (tr) labelled.push({ fact: facts[i]!, tx: tr.tx, transferLogIndex: tr.logIndex });
         });
         const candidates = await boundHistory(client, registry, agentId, identityStart, block);
-        payments = groundingTransfers(transfers, await bindingsAtTransferBlocks(client, registry, agentId, transfers, candidates), labelled);
+        payments = groundingTransfers(transfers, await bindingsAtTransferBlocks(client, registry, agentId, transfers, candidates), labelled, paymentTokensOf(CHAINS[chainId]!.usdc));
       } catch (e) {
         payments = { error: String((e as Error).message).split("\n")[0]! };
       }
@@ -306,7 +306,7 @@ describe.each([42161, 8453] as const)("GET /feed and GET /ready/head, chain %i (
       expect(p.asOfBlock).toEqual({ [String(chainId)]: String(WINDOWS[chainId].to) });
       expect(p.items.length).toBeLessThanOrEqual(37);
     }
-    const key = (i: any) => [BigInt(i.timestamp), i.chainId, BigInt(i.block), i.logIndex, ["account", "grant", "payment"].indexOf(i.kind)];
+    const key = (i: any) => [BigInt(i.timestamp), i.chainId, BigInt(i.block), i.logIndex, ["account", "grant", "payment", "grant-seen-at-use", "revocation"].indexOf(i.kind)];
     const all = items();
     for (let k = 1; k < all.length; k++) {
       const a = key(all[k - 1]);
@@ -317,9 +317,13 @@ describe.each([42161, 8453] as const)("GET /feed and GET /ready/head, chain %i (
     }
   });
 
-  it("one item per spend permission or delegation (grant) and per payment, each from the tables; payments cite both halves", () => {
+  it("one item per spend permission or delegation and per payment, each from the tables; payments cite both halves", () => {
     const all = items();
-    const grants = all.filter((i) => i.kind === "grant");
+    // S251: a permission's kind is the log that first named it; only an approval is a grant.
+    const PERMISSION_KINDS = ["grant", "grant-seen-at-use", "revocation"];
+    const grants = all.filter((i) => PERMISSION_KINDS.includes(i.kind));
+    const firstSeen = new Map(t().external_permissions.map((r) => [`${r.tx_hash}-${r.log_index}`, String(r.first_seen)]));
+    for (const g of grants) expect(g.kind).toBe(({ approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" } as Record<string, string>)[firstSeen.get(`${g.citations[0].tx}-${g.citations[0].logIndex}`)!]);
     const payments = all.filter((i) => i.kind === "payment");
     expect(all.filter((i) => i.kind === "account")).toEqual([]); // external sources only: no NablaZ record
     expect(grants.length).toBe(t().external_permissions.length);
@@ -333,7 +337,7 @@ describe.each([42161, 8453] as const)("GET /feed and GET /ready/head, chain %i (
       expect(p.subject).toBe(lc(row.payer));
       expect(p.citations.map((c: any) => c.role)).toEqual(["authorization", "settlement"]);
       const perm = perms.get(`${chainId}-${row.source === "spm" ? "spm" : "dm"}-${lc(row.permission_id)}`);
-      if (perm) expect(p.citations[0]).toEqual({ role: "authorization", block: String(perm.block_number), tx: perm.tx_hash, logIndex: Number(perm.log_index) });
+      if (perm) expect(p.citations[0]).toEqual({ role: "authorization", block: String(perm.block_number), time: String(perm.block_timestamp), tx: perm.tx_hash, logIndex: Number(perm.log_index) });
       else expect(p.citations[0]).toEqual({ role: "authorization", notDeterminable: "not determinable: authorization not indexed" });
     }
     for (const g of grants) expect(["coinbase:spend_permission", "metamask:delegation"]).toContain(g.source);

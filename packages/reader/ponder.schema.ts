@@ -23,7 +23,12 @@ const evidence = (t: PgColumnsBuilders) => ({
   reproduceGetLogs: t.text().notNull(),
 });
 
-/** Every RecordEntry, raw: every field of the event. */
+/**
+ * Every RecordEntry (v1, V2) and RecordEntryV3 (record-v3.md §7 R1), raw: every field of the event, decoded per
+ * topic0 into this one row type. subject, writer and counterparty are ids: an address-form id is stored as its 20-byte
+ * address (so v1, V2 and V3 rows about one address share (chain_id, subject)), a V3 key or set id as its 32 bytes
+ * (src/record-v3.ts idRef). seq is per emitter (R3): order across emitters by (block_number, log_index), never seq.
+ */
 export const recordEntries = onchainTable(
   "record_entries",
   (t) => ({
@@ -49,6 +54,21 @@ export const recordEntries = onchainTable(
     seq: t.bigint().notNull(),
     /** tx.from of the transaction that carried the entry. */
     submitter: t.hex().notNull(),
+    // R1: V3's fields. Null (absent) on v1 and V2 entries; on V3, as emitted (0 = not stated).
+    /** Writer-claimed time of the action; `time` stays the anchor (R6). */
+    occurredAt: t.bigint(),
+    /** COSE algorithm id of evidenceDigest, decoded as signed int32 (-16 = SHA-256); 0 = no evidence. */
+    digestAlg: t.integer(),
+    evidenceDigest: t.hex(),
+    /** The cited entry (emitter, subject id, seq); null when the entry cites nothing (R7). */
+    citesRecord: t.hex(),
+    citesSubject: t.hex(),
+    citesSeq: t.bigint(),
+    /**
+     * R4 / F11: a v1 or V2 account-authority entry written after the account handed its authority to NablaRecordV3
+     * (record_handoffs). Kept raw, never counted as the account's authority. False on every other row.
+     */
+    authorityIgnored: t.boolean().notNull(),
   }),
   (t) => ({ bySubject: index().on(t.chainId, t.subject, t.seq), feed: index("record_entries_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex), tx: index("record_entries_tx").on(t.chainId, t.txHash) }),
 );
@@ -78,7 +98,8 @@ export const obligationPairs = onchainTable(
 );
 
 /**
- * NablaRecordV2 ConsentRegistered / ConsentRevoked (G1-A), one row per event. A consent lets `writer` write the
+ * NablaRecordV2 ConsentRegistered / ConsentRevoked (G1-A), and NablaRecordV3's (R8: new topic0s, bytes32 parties, ids in
+ * record_entries' form), one row per event; a consent is honoured only by the emitter that registered it. A consent lets `writer` write the
  * listed kinds about `subject`; the matching CONSENT_GRANTED / CONSENT_REVOKED RecordEntry rows sit in record_entries.
  */
 export const consentEvents = onchainTable(
@@ -103,6 +124,73 @@ export const consentEvents = onchainTable(
   }),
   (t) => ({ bySubject: index().on(t.chainId, t.subject), byConsent: index().on(t.chainId, t.consentId) }),
 );
+
+/**
+ * NablaRecordV3 SubjectGenesis / SignerSetChanged (R5), one row per event. A key or set subject's signers: its
+ * GENESIS preimage (once), then each CHANGED set in order; the current set is the last row.
+ */
+export const subjectSigners = onchainTable(
+  "subject_signers",
+  (t) => ({
+    id: t.text().primaryKey(),
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    event: t.text().notNull(), // GENESIS | CHANGED
+    subject: t.hex().notNull(),
+    /** CHANGED only: the seq of its KEY_SET_CHANGED entry. */
+    seq: t.bigint(),
+    threshold: t.bigint().notNull(),
+    /** Canonical signers: a 20-byte address, or `verifier ‖ key`. */
+    members: t.hex().array().notNull(),
+    /** setHash(threshold, members): what the record stores as the subject's authority. */
+    setHash: t.hex().notNull(),
+    /** GENESIS only: the id recomputed from the preimage equals the subject (R5); a mismatch is never displayed. */
+    idMatches: t.boolean(),
+  }),
+  (t) => ({ bySubject: index().on(t.chainId, t.subject) }),
+);
+
+/** NablaRecordV3 VerifierAdded (§3): the append-only verifier list, one row per listed verifier. */
+export const recordVerifiers = onchainTable("record_verifiers", (t) => ({
+  id: t.text().primaryKey(), // chainId-emitter-verifier
+  ...evidence(t),
+  emitter: t.hex().notNull(),
+  verifier: t.hex().notNull(),
+  keyType: t.hex().notNull(),
+  keyLength: t.integer().notNull(),
+  codehash: t.hex().notNull(),
+}));
+
+/**
+ * NablaRecordV3 AuthorityEpochAdvanced (record-v3.md §7 R5, #381): an address subject advanced its own authority epoch
+ * (advanceEpoch). Not a record entry: no seq moves, nothing on the record changes. A key or set subject's epoch is the
+ * count of its SignerSetChanged rows (subject_signers), never a row here.
+ */
+export const authorityEpochs = onchainTable(
+  "authority_epochs",
+  (t) => ({
+    id: t.text().primaryKey(),
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    /** The address subject, in the reader's 20-byte form. */
+    subject: t.hex().notNull(),
+    epoch: t.bigint().notNull(),
+  }),
+  (t) => ({ bySubject: index().on(t.chainId, t.subject) }),
+);
+
+/**
+ * R4 hand-off: a v1/V2 IMPLEMENTATION_CHANGED naming an implementation whose RECORD() is the chain's NablaRecordV3 at
+ * that block. From the entry after it, the account's authority entries continue on V3 only.
+ */
+export const recordHandoffs = onchainTable("record_handoffs", (t) => ({
+  id: t.text().primaryKey(), // chainId-account
+  ...evidence(t),
+  account: t.hex().notNull(),
+  implementation: t.hex().notNull(),
+  /** record_entries.id of the IMPLEMENTATION_CHANGED entry. */
+  entryId: t.text().notNull(),
+}));
 
 /** Accounts, from NablaAccountFactoryPermanent and AccountRegistryV6 AccountCreated. */
 export const accounts = onchainTable("accounts", (t) => ({
@@ -180,6 +268,12 @@ export const vaultPayments = onchainTable(
     // Grant, from logs: the latest PAY_AUTHORIZED for this vault and token before the settlement.
     grantIdFromLogs: t.hex(),
     fundingEntryId: t.text(),
+    /** S251: that funding entry's own log, and how many fundings of this vault+token came at or before it. */
+    fundingBlockNumber: t.bigint(),
+    fundingBlockTimestamp: t.bigint(),
+    fundingTxHash: t.hex(),
+    fundingLogIndex: t.integer(),
+    fundingCount: t.integer(),
     policyHash: t.hex(),
     policyVersion: t.bigint(),
 
@@ -267,6 +361,13 @@ export const externalPermissions = onchainTable(
     label: t.text().notNull(),
     terms: t.json().notNull(),
     status: t.text().notNull(), // "approved" | "revoked" | "observed-by-use-only"
+    /**
+     * Which log first named it, the one the evidence columns cite: "approval" (SpendPermissionApproved), "revocation"
+     * (SpendPermissionRevoked, its approval before the indexed range), "use" (SpendPermissionUsed, likewise) or
+     * "redemption" (RedeemedDelegation: a delegation is signed off chain and seen only when redeemed). Only an
+     * "approval" row is a grant on GET /feed (S251).
+     */
+    firstSeen: t.text().notNull(),
     useCount: t.integer().notNull(),
   }),
   (t) => ({
@@ -274,6 +375,33 @@ export const externalPermissions = onchainTable(
     byGrantee: index().on(t.chainId, t.grantee),
     feed: index("external_permissions_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("external_permissions_tx").on(t.chainId, t.txHash),
+  }),
+);
+
+/**
+ * Every SpendPermissionApproved and SpendPermissionRevoked, one row per log with its own evidence (S251). The
+ * permission row (external_permissions) keeps the first log that named it and the latest status; a revocation or a
+ * later approval is cited here.
+ */
+export const externalPermissionEvents = onchainTable(
+  "external_permission_events",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-txHash-logIndex
+    ...evidence(t),
+    source: t.text().notNull(), // "spm"
+    /** external_permissions.id of the permission it is about. */
+    permissionRowId: t.text().notNull(),
+    permissionId: t.hex().notNull(),
+    subject: t.hex().notNull(),
+    grantee: t.hex().notNull(),
+    event: t.text().notNull(), // "approved" | "revoked"
+    terms: t.json().notNull(),
+  }),
+  (t) => ({
+    bySubject: index().on(t.chainId, t.subject),
+    byGrantee: index().on(t.chainId, t.grantee),
+    byPermission: index().on(t.chainId, t.permissionRowId),
+    tx: index("external_permission_events_tx").on(t.chainId, t.txHash),
   }),
 );
 

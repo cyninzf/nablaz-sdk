@@ -30,7 +30,7 @@ const record = (kindName: string, b: number, l: number, ts: number) => ({
   id: `42161-${b}-${l}`, ...ev(42161, b, l, ts), kindName, subject: A, writer: A, kind: "0x01", writerAuth: "0x", counterparty: "0x", counterpartyAuth: "0x", policyHash: "0x", policyVersion: 1n, asset: "0x", amount: 7n, obligationRef: "0x", seq: 1n,
 });
 const vpay = (b: number, l: number, ts: number, fundingEntryId: string | null) => ({ id: `v-${b}`, ...ev(42161, b, l, ts), account: A, vault: "0x01", payee: "0x02", value: 9n, token: "0x03", nonce: "0x", submitter: "0x04", transferLogIndex: l + 1, fundingEntryId, settlements: 1, settlementOrdinalInTx: 0, settlementsInTx: 1, calls: null, callsStatus: "x" });
-const perm = (source: "spm" | "delegation_manager", pid: string, b: number, l: number, ts: number) => ({ id: `8453-${source === "spm" ? "spm" : "dm"}-${pid}`, ...ev(8453, b, l, ts), source, subject: A, grantee: "0x05", permissionId: pid, shape: "a", label: "(a) allowance, per period", terms: {}, status: "approved", useCount: 3 });
+const perm = (source: "spm" | "delegation_manager", pid: string, b: number, l: number, ts: number) => ({ id: `8453-${source === "spm" ? "spm" : "dm"}-${pid}`, ...ev(8453, b, l, ts), source, subject: A, grantee: "0x05", permissionId: pid, shape: "a", label: "(a) allowance, per period", terms: {}, status: "approved", firstSeen: source === "spm" ? "approval" : "redemption", useCount: 3 });
 const xpay = (source: "spm" | "delegation_manager", pid: string | null, b: number, l: number, ts: number) => ({ id: `x-${b}-${l}`, ...ev(8453, b, l, ts), source, payer: A, payee: "0x06", token: "0x07", amount: 11n, permissionId: pid, redemptionTx: null, redemptionLogIndex: null });
 
 describe("gate (S213-SE7)", () => {
@@ -61,7 +61,12 @@ describe("query", () => {
     const k: FeedKey = [1_700_000_000n, 8453, 53_160_100n, 7, 2];
     expect(decodeCursor(encodeCursor(k))).toEqual(k);
     expect(parseFeedQuery(undefined, encodeCursor(k))).toEqual({ limit: 100, before: k });
-    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
+    // S251: a page may end on a grant-seen-at-use (rank 3) or revocation (rank 4) item; its cursor is accepted.
+    for (const rank of [3, 4]) {
+      const r: FeedKey = [1_700_000_000n, 8453, 53_160_100n, 7, rank];
+      expect(parseFeedQuery(undefined, encodeCursor(r)), String(rank)).toEqual({ limit: 100, before: r });
+    }
+    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.5").toString("base64url"), Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
       expect(parseFeedQuery(undefined, bad), bad).toHaveProperty("error");
     }
   });
@@ -73,7 +78,7 @@ describe("items", () => {
     expect(items.map((i) => [i.kind, i.source])).toEqual([["account", "nablaz:record"], ["grant", "nablaz:record"]]);
     expect(items[0]).toEqual({
       chainId: 42161, kind: "account", subject: A.toLowerCase(), source: "nablaz:record", block: "10", logIndex: 1, timestamp: "100", timestampUtc: "1970-01-01T00:01:40Z",
-      citations: [{ role: "entry", block: "10", tx: TX(10_001), logIndex: 1 }],
+      citations: [{ role: "entry", block: "10", time: "100", tx: TX(10_001), logIndex: 1 }],
     });
   });
 
@@ -82,8 +87,9 @@ describe("items", () => {
     const [paired, unpaired] = vaultPaymentItems([vpay(20, 4, 200, auth.id), vpay(21, 0, 201, "missing")], new Map([[auth.id, auth]]));
     expect(paired).toMatchObject({ kind: "payment", source: "nablaz:vault_payment", subject: A.toLowerCase(), block: "20", logIndex: 4 });
     expect(paired!.citations).toEqual([
-      { role: "authorization", block: "12", tx: TX(12_003), logIndex: 3 },
-      { role: "settlement", block: "20", tx: TX(20_004), logIndex: 4 },
+      // S251 (findings 4, 26): the funding is named for what it is, and each citation carries its own block time.
+      { role: "authorization", block: "12", time: "102", tx: TX(12_003), logIndex: 3, basis: "latest funding of this vault+token before the settlement" },
+      { role: "settlement", block: "20", time: "200", tx: TX(20_004), logIndex: 4 },
     ]);
     expect(unpaired!.citations[0]).toEqual({ role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED });
     expect(AUTHORIZATION_NOT_INDEXED).toBe("not determinable: authorization not indexed");
@@ -93,13 +99,18 @@ describe("items", () => {
     const p = perm("spm", "0xab", 30, 1, 300);
     const [spm, dm] = externalPaymentItems([xpay("spm", "0xAB", 31, 2, 301), xpay("delegation_manager", null, 32, 3, 302)], new Map([[p.id, p]]));
     expect(spm).toMatchObject({ kind: "payment", source: "coinbase:spend_permission_payment", chainId: 8453 });
-    expect(spm!.citations).toEqual([{ role: "authorization", block: "30", tx: TX(30_001), logIndex: 1 }, { role: "settlement", block: "31", tx: TX(31_002), logIndex: 2 }]);
+    expect(spm!.citations).toEqual([{ role: "authorization", block: "30", time: "300", tx: TX(30_001), logIndex: 1 }, { role: "settlement", block: "31", time: "301", tx: TX(31_002), logIndex: 2 }]);
     expect(dm).toMatchObject({ source: "metamask:delegation_payment" });
     expect(dm!.citations[0]).toEqual({ role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED });
     expect(permissionItems([p, perm("delegation_manager", "0xcd", 33, 0, 303)]).map((i) => [i.kind, i.source, i.citations[0]!.role])).toEqual([
       ["grant", "coinbase:spend_permission", "permission"],
-      ["grant", "metamask:delegation", "permission"],
+      ["grant-seen-at-use", "metamask:delegation", "permission"],
     ]);
+  });
+
+  it("S251: only a permission first named by its approval is a grant; one first seen by use or revocation is not", () => {
+    const kinds = (["approval", "use", "redemption", "revocation"] as const).map((firstSeen, i) => permissionItems([{ ...perm("spm", `0x0${i}`, 40 + i, 0, 400 + i), firstSeen }])[0]!.kind);
+    expect(kinds).toEqual(["grant", "grant-seen-at-use", "grant-seen-at-use", "revocation"]);
   });
 
   it("no amount, value, count or total reaches an item, though the rows carry them; no banned word either", () => {

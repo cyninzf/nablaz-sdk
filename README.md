@@ -32,6 +32,13 @@ NablaZ sources, where deployed:
 
 - `RecordEntry` from `NablaRecord` and `NablaRecordV2` (G1; V3_2 accounts write to V2), every field, merged per
   subject and told apart by `emitter`; `ConsentRegistered` / `ConsentRevoked` from `NablaRecordV2`.
+- `NablaRecordV3` (Arbitrum One only), a second emitter beside V2, not its successor: `RecordEntryV3` into the same
+  `record_entries` rows (its own decoder; `bytes32` subjects; the evidence fields below), `SubjectGenesis` and
+  `SignerSetChanged` (who a key or set subject is), `AuthorityEpochAdvanced`, `VerifierAdded`, and its own
+  `ConsentRegistered` / `ConsentRevoked`. The address is the CREATE2 address of nablaz-protocol `b537f8b`'s record
+  (`0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8`), indexed from block 531,718,896, before any deployment can exist there.
+  Whether it is deployed at a read's block is read from the chain (its runtime code hash), and a V3 coverage note says
+  so when it is not. See "Record V3" below.
 - `AccountCreated` from `NablaAccountFactoryPermanent` and `AccountRegistryV6`, to discover accounts.
 - ERC-1967 `Upgraded` on every discovered account proxy.
 - USDC `AuthorizationUsed` and `Transfer` where the authorizer or sender is a grantee vault. Vaults are
@@ -42,9 +49,13 @@ NablaZ sources, where deployed:
 
 | Table | One row per |
 |---|---|
-| `record_entries` | `RecordEntry`, raw |
+| `record_entries` | `RecordEntry` or `RecordEntryV3`, raw; `emitter` names the record contract. V3 rows add `occurredAt`, `digestAlg`, `evidenceDigest`, `citesRecord`, `citesSubject`, `citesSeq` (null on v1 and V2 rows) |
 | `obligation_pairs` | `OBLIGATION_OPENED` / `REPAY` / `OBLIGATION_CLOSED` entry, grouped by `obligationRef` within one record (`emitter`) |
-| `consent_events` | `NablaRecordV2` `ConsentRegistered` / `ConsentRevoked` |
+| `consent_events` | `ConsentRegistered` / `ConsentRevoked` from `NablaRecordV2` or `NablaRecordV3`, told apart by `emitter` (a consent is honoured only by the record that registered it) |
+| `subject_signers` | `NablaRecordV3` `SubjectGenesis` (once per key or set subject, with whether its preimage hashes to the id) and each `SignerSetChanged` |
+| `authority_epochs` | `NablaRecordV3` `AuthorityEpochAdvanced`: an address subject advanced its own authority epoch |
+| `record_verifiers` | `NablaRecordV3` `VerifierAdded`: the append-only verifier list |
+| `record_handoffs` | a v1/V2 `IMPLEMENTATION_CHANGED` naming an implementation whose `RECORD()` is V3: that account's authority entries continue on V3 |
 | `vault_payments` | settlement: a vault's `AuthorizationUsed` paired with its `Transfer`, and the grant and envelope it drew against |
 | `implementation_history` | `Upgraded` log or `IMPLEMENTATION_CHANGED` entry, per account |
 | `counterparties` | distinct (subject, counterparty) pair, with first evidence and counts |
@@ -69,6 +80,35 @@ in `record_entries`), and USDC's own `AuthorizationUsed` and `Transfer` events (
 `vault_payments` row). A citation of a payment cites both: the `PAY_AUTHORIZED` log (block, transaction
 hash, log index) and the USDC settlement transaction and its block.
 
+## Record V3
+
+`NablaRecordV3` (nablaz-protocol `docs/architecture/record-v3.md` §7, R1 to R10) records any signer: an address, an
+ERC-7913 key (a passkey), or a threshold set of these. What `GET /read` carries for it:
+
+- **Which record wrote each entry.** Every record fact names its `emitter` in `terms`. An address's V2 and V3 entries
+  come back in one read, ordered by block and log index. `seq` is counted per record, so V2's seq 0 and V3's seq 0
+  are two different entries. An entry's identity is `(emitter, subject, seq)`.
+- **Coverage per record.** `notes` names each record source that holds nothing about the subject, each over its own
+  range. An address with entries on V2 or V3 is never reported as having nothing on the record because v1 has none.
+- **Key and set subjects.** `GET /read/<chainId>/<id>` takes a 20-byte address, its 32-byte left-padded form (the same
+  rows), or a 32-byte key or set id. A key subject's id is `keccak256(verifier ‖ key)`; a set's is
+  `keccak256(abi.encode(SET_DOMAIN, threshold, members))`. For an id the body has `subjectForm: "key-or-set"` and
+  `signers`: the genesis set, each change in order, the current set, and `authorityEpoch` (the number of set
+  changes). A subject whose genesis preimage does not hash to its id is not displayed.
+- **`authorityEpoch`** (address subjects): present only when the address advanced its epoch on V3. `epoch`, each
+  advance with its citation, and `meaning`: signatures the address gave and never submitted stop working; nothing on
+  the record changed. No epoch is stated from an absence.
+- **Evidence.** A V3 entry's `terms.evidence` is `no evidence stated`, or `evidence stated, not checked` with
+  `digestAlg` and `evidenceDigest`. The reader holds no evidence octets and never says "verified". `occurredAt` is the
+  writer's claim, shown beside the anchor `time` and flagged when it is later.
+- **Cites.** A cite into V2 or V3 was existence-checked by the record when it was written; the reader resolves it to
+  the cited entry on the same chain. A cite into any other contract is an unresolved pointer, not checked.
+- **`writerAuthNote`.** On a V3 entry whose `writerAuth` is the `OPENER_CLOSE` marker: the record's own close functions
+  emit it, no consent can carry that id (the record refuses one, `RESERVED_CONSENT_ID`), and a direct writer may also
+  choose it, so it says nothing about which path the entry took.
+- **Labels.** A V3 entry is (f) when its writer is its subject and (e) otherwise, naming the writer. Evidence and cites
+  never move a label, and no V3 entry carries a NablaZ account label (record-v3.md R6).
+
 ## Citation rule
 
 The logs are the ground truth; this reader is a convenience over them. Every row carries the chain id,
@@ -90,7 +130,7 @@ public endpoint cannot be relied on for this field. Everything else rebuilds fro
 `GET /read/:chainId/:address` returns every indexed fact about an address. No key is needed: the endpoint
 is a read over public logs.
 
-`GET /feed` returns the most recent indexed facts across every enabled chain, newest first: payments (the authorization and the settlement, both cited), grants and account openings, each with its source, block, log index and time, and no amounts or totals; `?limit` defaults to 100 (at most 500) and `?before` takes the previous page's `nextBefore`. It is off unless `NABLAZ_FEED=on`; off, it answers 503 `{"ready":false}`. History (S233): `?at=<epoch seconds>` or `?at=<chainId>:<block>` serves the window at that position (every item at or before it, newest first, continued by its `nextBefore`); a page whose bound (`before` or `at`) is an hour or more in the past is settled history and carries `cache-control: public, max-age=86400, immutable`; `?include=settledValue` adds, on payment items only, the token's raw settled amount and the one log that carries it. Without these parameters a response is what it was.
+`GET /feed` returns the most recent indexed facts across every enabled chain, newest first: payments (the authorization and the settlement, both cited), grants and account openings (S251: a spend permission is a `grant` only when its `SpendPermissionApproved` is indexed; a spend permission or delegation first seen when used or redeemed is `grant-seen-at-use`, and one first seen by its revocation is `revocation`; `GET /count` counts the same kinds), each with its source, block, log index and time, and no amounts or totals; `?limit` defaults to 100 (at most 500) and `?before` takes the previous page's `nextBefore`. It is off unless `NABLAZ_FEED=on`; off, it answers 503 `{"ready":false}`. History (S233): `?at=<epoch seconds>` or `?at=<chainId>:<block>` serves the window at that position (every item at or before it, newest first, continued by its `nextBefore`); a page whose bound (`before` or `at`) is an hour or more in the past is settled history and carries `cache-control: public, max-age=86400, immutable`; `?include=settledValue` adds, on payment items only, the token's raw settled amount and the one log that carries it. Without these parameters a response is what it was.
 
 ```json
 { "subject": "0x…", "chainId": 8453, "asOfBlock": "53160200",

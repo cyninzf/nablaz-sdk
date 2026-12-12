@@ -39,6 +39,7 @@ import { NablaAccountFactoryPermanentAbi, NablaAccountV3_1Abi, NablaRecordAbi } 
 import { TRANSFER_WITH_AUTHORIZATION_TYPES, granteeVaultSigner } from "@nablaz/sdk";
 import { CHAINS } from "../../src/chains";
 import { utcOf } from "../../src/api/utc";
+import { FUNDING_BASIS } from "../../src/read";
 import { indexOnce, startAnvil, type Anvil, type Served } from "./harness";
 
 const C = ARBITRUM_ONE.contracts;
@@ -206,7 +207,7 @@ describe("GET /feed over the NablaZ scenario (R-S213-1)", () => {
       const items = ofA().filter((i: any) => i.kind === kind);
       expect(items, kind).toHaveLength(1);
       expect(items[0]).toMatchObject({ chainId: 42161, source: "nablaz:record", block: fact.cite.block, logIndex: fact.cite.logIndex });
-      expect(items[0].citations).toEqual([{ role: "entry", block: fact.cite.block, tx: fact.cite.tx, logIndex: fact.cite.logIndex }]);
+      expect(items[0].citations).toEqual([{ role: "entry", block: fact.cite.block, time: fact.cite.time, tx: fact.cite.tx, logIndex: fact.cite.logIndex }]);
     }
   });
 
@@ -218,9 +219,13 @@ describe("GET /feed over the NablaZ scenario (R-S213-1)", () => {
     const reservation = readA.facts.find((f: any) => f.source === "nablaz:record" && f.terms.kindName === "PAY_AUTHORIZED");
     expect(p.source).toBe("nablaz:vault_payment");
     expect(p.citations).toEqual([
-      { role: "authorization", block: reservation.cite.block, tx: reservation.cite.tx, logIndex: reservation.cite.logIndex },
-      { role: "settlement", block: settlement.cite.block, tx: S.settleTx, logIndex: settlement.cite.logIndex },
+      // S251: each citation carries its log's block time (finding 26); the funding says what it is (finding 4) and is
+      // the one /read cites (finding 22).
+      { role: "authorization", block: reservation.cite.block, time: reservation.cite.time, tx: reservation.cite.tx, logIndex: reservation.cite.logIndex, basis: FUNDING_BASIS },
+      { role: "settlement", block: settlement.cite.block, time: settlement.cite.time, tx: S.settleTx, logIndex: settlement.cite.logIndex },
     ]);
+    expect(settlement.terms.authorization.funding.cite).toEqual(reservation.cite);
+    expect(settlement.terms.authorization.funding.fundingCount).toBe(1);
     expect([p.block, p.logIndex]).toEqual([settlement.cite.block, settlement.cite.logIndex]);
     expect(p.timestampUtc).toBe(utcOf(p.timestamp));
     expect(JSON.stringify(feed)).not.toMatch(/"(amount|value|count|total)"/i);

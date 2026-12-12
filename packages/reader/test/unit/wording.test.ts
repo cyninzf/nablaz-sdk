@@ -36,7 +36,7 @@ describe("applied", () => {
     const W = "0x00000000000000000000000000000000000000b1" as const;
     const t = { chainId: 8453, token: W, from: f.client as `0x${string}`, to: W, amount: 1n, block: 4n, tx: "0x02" as const, logIndex: 0 };
     const bound = (kind: "agentWallet" | "owner" | "none") => () => (kind === "none" ? { kind } : { kind, address: W });
-    for (const payments of [groundingTransfers([t], bound("agentWallet"), []), groundingTransfers([t], bound("owner"), []), groundingTransfers([t], bound("none"), []), { payments: [], preIdentity: [] }, { error: "e" }]) {
+    for (const payments of [groundingTransfers([t], bound("agentWallet"), [], new Set([W])), groundingTransfers([t], bound("owner"), [], new Set([W])), groundingTransfers([t], bound("none"), [], new Set([W])), { payments: [], preIdentity: [] }, { error: "e" }]) {
       for (const transfersRange of [{ from: 1, to: 5n }, { from: 9, to: 5n }]) {
         for (const walletAtFeedback of [W, null, { error: "e" }]) {
           notes.push(JSON.stringify(groundingFact({ subject: W, feedback: f, payments, transfersRange, walletAtFeedback, raterController: null, subjectController: null })));

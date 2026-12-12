@@ -5,9 +5,10 @@
 // (nothing indexed is reported as such; R-S190-5/6 wording), s3 §6.4a reader note (exposure).
 
 import { getAddress, type Address, type Hex } from "viem";
-import { LABEL, attestationLabel, selfStatementLabel, type NablaLabel } from "./labels.ts";
+import { LABEL, SPM_LABEL, attestationLabel, selfStatementLabel, type NablaLabel } from "./labels.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "./derive.ts";
 import { RPC_VAR, render } from "./oneliners.ts";
+import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "./record-v3.ts";
 
 /** R-S189-4: the fixed sentence, verbatim (s3 §6.4a). */
 export const SELF_DEALING_SENTENCE = "A payee controlled by the same person under another key cannot be detected from chain data.";
@@ -40,11 +41,20 @@ export type Fact = {
   label: string;
   shape: string;
   terms: Record<string, unknown>;
-  cite: { chainId: number; block: string; tx: Hex; logIndex: number };
+  cite: Cite;
   reproduce: string;
 };
 
-const cite = (r: Row) => ({ chainId: r.chainId as number, block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: r.logIndex as number });
+/** A log's citation. `time` (S251): its block's timestamp, epoch seconds, on every row that carries one. */
+export type Cite = { chainId: number; block: string; time?: string; tx: Hex; logIndex: number };
+
+const cite = (r: Row): Cite => ({
+  chainId: r.chainId as number,
+  block: String(r.blockNumber),
+  ...(r.blockTimestamp === null || r.blockTimestamp === undefined ? {} : { time: String(r.blockTimestamp) }),
+  tx: r.txHash as Hex,
+  logIndex: r.logIndex as number,
+});
 const lc = (a: string) => a.toLowerCase();
 const same = (a: string | null | undefined, b: string | null | undefined) => !!a && !!b && lc(a) === lc(b);
 const str = (v: unknown) => (typeof v === "bigint" ? v.toString() : v);
@@ -180,15 +190,72 @@ export function exposure(canonicalMandate: boolean, grants: ExposureGrant[], asO
 
 // ── Facts ───────────────────────────────────────────────────────────
 
+/** True for a NablaRecordV3 row: its V3 fields are present (R1: null on v1 and V2 rows, never on V3). */
+export const isV3Row = (r: Row) => r.evidenceDigest !== null && r.evidenceDigest !== undefined;
+
+/** R6: what a reader that does not hold the evidence octets may say. Never "verified". */
+export const EVIDENCE_NOT_CHECKED = "evidence stated, not checked";
+export const NO_EVIDENCE = "no evidence stated";
+/** R7: a cite into an emitter the record does not check. */
+export const CITE_UNCHECKED = "unresolved pointer, not checked";
+/** R4 / F11: a v1/V2 authority entry after the account handed off to NablaRecordV3. */
+export const AUTHORITY_IGNORED = "authority entry after the account's hand-off to NablaRecordV3: kept, not counted as the account's authority";
+
+/** How the reader resolved one cite (R7), keyed by the citing row's id. */
+export type CiteResolution = {
+  /** The cited emitter is NablaRecordV2 or V3 on this chain: the record checked the entry existed when it was written. */
+  checkedAtWrite: boolean;
+  /** The cited row, when indexed. */
+  entry: Row | null;
+};
+
+/** R6 and R7 terms of a V3 row: evidence, claimed time, cite. Pure. */
+export function v3Terms(r: Row, cite_: CiteResolution | undefined): Record<string, unknown> {
+  const alg = Number(r.digestAlg);
+  const occurred = BigInt(r.occurredAt);
+  const out: Record<string, unknown> = {
+    evidence:
+      alg === 0
+        ? { status: NO_EVIDENCE }
+        : { status: EVIDENCE_NOT_CHECKED, digestAlg: alg, evidenceDigest: r.evidenceDigest },
+    // occurredAt is the writer's claim; `time` (the anchor) is the one that counts.
+    occurredAt: occurred === 0n ? null : { claimed: occurred.toString(), anchorTime: String(r.time), afterAnchor: occurred > BigInt(r.time) },
+  };
+  // R9 (S250): the OPENER_CLOSE marker is named for what it is, never read as the path the entry took.
+  if (isOpenerCloseMarker(r.writerAuth)) out.writerAuthNote = OPENER_CLOSE_NOTE;
+  if (r.citesRecord) {
+    const c = { record: r.citesRecord, subject: r.citesSubject, seq: String(r.citesSeq) };
+    if (cite_?.checkedAtWrite) {
+      out.cites = { ...c, checkedAtWrite: true, entry: cite_.entry ? { ...cite(cite_.entry), kindName: cite_.entry.kindName, writer: cite_.entry.writer } : null, ...(cite_.entry ? {} : { note: "cited entry not indexed in this read" }) };
+    } else {
+      out.cites = { ...c, checkedAtWrite: false, status: CITE_UNCHECKED };
+    }
+  }
+  return out;
+}
+
 /**
  * Record entries: a NablaZ account's own entries carry its NablaZ label; an entry any other subject wrote about
  * itself is a self-statement (f) (S248); an entry another writer placed is that writer's attestation (e).
+ * NablaRecordV3 (record-v3.md §7 R6): no grounded label from V3 at all until P5's gate is answered for V3. A V3 self-
+ * write is (f), whoever the subject is, and evidence presence never moves the label. A v1/V2 authority entry after
+ * the hand-off (R4) is not the account's authority, so it never takes the NablaZ label either.
  */
-export function recordFacts(rows: Row[], nabla: NablaLabel | null): Fact[] {
+/**
+ * The account's NablaZ label for one row: one label for every row (null: the subject is no NablaZ account), or, S251,
+ * the label as it stood at each row's own log (nablaLabelAt).
+ */
+export type LabelFor = NablaLabel | null | ((r: Row) => NablaLabel);
+const labelAt = (nabla: LabelFor, r: Row): NablaLabel | null => (typeof nabla === "function" ? nabla(r) : nabla);
+
+export function recordFacts(rows: Row[], nablaFor: LabelFor, cites: Map<string, CiteResolution> = new Map()): Fact[] {
   return rows.map((r) => {
     const self = same(r.writer, r.subject);
+    const v3 = isV3Row(r);
+    const nabla = self && nablaFor !== null && !v3 && !r.authorityIgnored ? labelAt(nablaFor, r) : null;
+    const grounded = nabla !== null;
     const { label, shape } =
-      self && nabla !== null
+      self && grounded
         ? nabla
         : self
           ? { label: selfStatementLabel(r.writer), shape: "f" }
@@ -197,27 +264,152 @@ export function recordFacts(rows: Row[], nabla: NablaLabel | null): Fact[] {
       source: "nablaz:record",
       label,
       shape,
-      // seq is per record (NablaRecord and NablaRecordV2 each keep their own), so the fact names its emitter.
-      terms: plain(r, ["emitter", "kindName", "kind", "writer", "writerAuth", "counterparty", "counterpartyAuth", "policyHash", "policyVersion", "asset", "amount", "obligationRef", "seq"]),
+      // seq is per record (NablaRecord, NablaRecordV2 and NablaRecordV3 each keep their own), so the fact names its
+      // emitter; an entry's identity is (emitter, subject, seq) (R3).
+      terms: {
+        ...plain(r, ["emitter", "kindName", "kind", "writer", "writerAuth", "counterparty", "counterpartyAuth", "policyHash", "policyVersion", "asset", "amount", "obligationRef", "seq"]),
+        ...(v3 ? v3Terms(r, cites.get(r.id)) : {}),
+        ...(r.authorityIgnored ? { authority: AUTHORITY_IGNORED } : {}),
+      },
       cite: cite(r),
       reproduce: render("1-record-entries", { chainId: r.chainId, subject: r.subject, record: r.emitter }),
     };
   });
 }
 
+// ── Authority epoch (record-v3.md §7 R5, #381) ─────────────────────
+
+export type AuthorityEpochView = {
+  /** The subject's current epoch, from logs alone (sdk authorityEpochFromLogs). */
+  epoch: string;
+  /** C8: what an advance means. Never a revocation, a key change or a record entry. */
+  meaning: string;
+  /** Each AuthorityEpochAdvanced, in log order. */
+  advances: { epoch: string; cite: ReturnType<typeof cite> }[];
+};
+
+/**
+ * R5: an address subject's authority epoch, from its AuthorityEpochAdvanced rows on one emitter. Null when it has none
+ * (epoch 0 is not stated from an absence). A key or set subject's epoch is its SignerSetChanged count (signersView).
+ */
+export function authorityEpochView(rows: Row[]): AuthorityEpochView | null {
+  if (rows.length === 0) return null;
+  const sorted = [...rows].sort(byPosition);
+  const epoch = authorityEpochFromLogs({
+    form: "address",
+    epochAdvances: sorted.map((r) => ({ blockNumber: BigInt(r.blockNumber), logIndex: r.logIndex, epoch: BigInt(r.epoch) })),
+  });
+  return { epoch: epoch.toString(), meaning: AUTHORITY_EPOCH_ADVANCED_MEANING, advances: sorted.map((r) => ({ epoch: String(r.epoch), cite: cite(r) })) };
+}
+
+// ── Key and set subjects (record-v3.md §7 R5) ──────────────────────
+
+export type SignerMember = {
+  member: Hex;
+  form: "address" | "key";
+  /** Key members: the verifier named in the first 20 bytes, and its keyType if the verifier is listed. */
+  verifier?: Hex;
+  keyType?: Hex | null;
+  /** P-256 WebAuthn key members only: the web sign-in's id for the same passkey, keccak256(0x04 ‖ qx ‖ qy). */
+  webPublicKeyId?: Hex;
+};
+
+export type SignersView =
+  | { displayable: false; reason: string }
+  | {
+      displayable: true;
+      genesis: { threshold: string; members: SignerMember[]; cite: ReturnType<typeof cite> };
+      /** Each SignerSetChanged in order, with whether its KEY_SET_CHANGED entry (same seq, V3) states the same set. */
+      changes: { seq: string; threshold: string; members: SignerMember[]; setHash: Hex; entryMatches: boolean; cite: ReturnType<typeof cite> }[];
+      current: { threshold: string; members: SignerMember[]; setHash: Hex };
+      /** R5 (#381): the count of SignerSetChanged events; what authorityEpoch(id) returns. */
+      authorityEpoch: string;
+    };
+
+const byPosition = (a: Row, b: Row) => (BigInt(a.blockNumber) === BigInt(b.blockNumber) ? a.logIndex - b.logIndex : BigInt(a.blockNumber) < BigInt(b.blockNumber) ? -1 : 1);
+
+/**
+ * R5: who a key or set subject is. SubjectGenesis (once), then each SignerSetChanged in order; the current set is the
+ * last. Not displayable without a genesis, or when the id recomputed from the genesis preimage differs (idMatches).
+ * KEY_SET_CHANGED counts only from V3 rows (kindName names it nowhere else).
+ */
+export function signersView(
+  rows: Row[],
+  entries: Row[],
+  describe: (member: Hex) => SignerMember,
+): SignersView {
+  const sorted = [...rows].sort(byPosition);
+  const genesis = sorted.filter((r) => r.event === "GENESIS");
+  if (genesis.length === 0) return { displayable: false, reason: "no SubjectGenesis indexed for this id" };
+  if (genesis.length > 1) return { displayable: false, reason: "more than one SubjectGenesis for this id" };
+  const g = genesis[0]!;
+  if (g.idMatches !== true) return { displayable: false, reason: "the genesis preimage does not hash to this id; not displayed (R5)" };
+  const keySetEntries = entries.filter((e) => e.kindName === "KEY_SET_CHANGED" && isV3Row(e) && same(e.emitter, g.emitter));
+  const changes = sorted
+    .filter((r) => r.event === "CHANGED")
+    .map((r) => ({
+      seq: String(r.seq),
+      threshold: String(r.threshold),
+      members: (r.members as Hex[]).map(describe),
+      setHash: r.setHash as Hex,
+      entryMatches: keySetEntries.some((e) => String(e.seq) === String(r.seq) && same(e.counterpartyAuth, r.setHash) && String(e.amount) === String(r.threshold)),
+      cite: cite(r),
+    }));
+  const genesisView = { threshold: String(g.threshold), members: (g.members as Hex[]).map(describe), cite: cite(g) };
+  const last = changes.at(-1);
+  return {
+    displayable: true,
+    genesis: genesisView,
+    changes,
+    current: last ? { threshold: last.threshold, members: last.members, setHash: last.setHash } : { threshold: genesisView.threshold, members: genesisView.members, setHash: g.setHash as Hex },
+    // R5 (#381): a key or set subject's epoch is the number of its SignerSetChanged events (sdk authorityEpochFromLogs).
+    authorityEpoch: authorityEpochFromLogs({ form: "key-or-set", signerSetChanges: changes.length }).toString(),
+  };
+}
+
+/**
+ * S251 (finding 4): what grantIdFromLogs is. The reader does not pair a settlement with the entry that authorized it;
+ * it takes the PAY_AUTHORIZED that last funded this vault and token before the settlement.
+ */
+export const FUNDING_BASIS = "latest funding of this vault+token before the settlement";
+export const FUNDING_NOT_INDEXED = `${NOT_DETERMINABLE}: no PAY_AUTHORIZED for this vault+token indexed before the settlement`;
+
+/** The funding entry a vault payment row names, cited at its own log (S251), or why there is none. */
+export function fundingOf(r: Row): Record<string, unknown> {
+  if (r.fundingEntryId === null || r.fundingEntryId === undefined || r.fundingBlockNumber === null || r.fundingBlockNumber === undefined)
+    return { basis: FUNDING_BASIS, status: FUNDING_NOT_INDEXED };
+  return {
+    basis: FUNDING_BASIS,
+    fundingEntryId: r.fundingEntryId,
+    fundingCount: r.fundingCount ?? null,
+    cite: cite({ chainId: r.chainId, blockNumber: r.fundingBlockNumber, blockTimestamp: r.fundingBlockTimestamp, txHash: r.fundingTxHash, logIndex: r.fundingLogIndex }),
+  };
+}
+
 /** Vault payment pairs (R-S187-1) with the authorization chain (R-D2B-4). */
-export function vaultPaymentFacts(rows: Row[], nabla: NablaLabel | null): Fact[] {
+export function vaultPaymentFacts(rows: Row[], nablaFor: LabelFor): Fact[] {
   return rows.map((r) => ({
     source: "nablaz:vault_payment",
-    label: nabla?.label ?? LABEL.c,
-    shape: nabla?.shape ?? "c",
+    label: labelAt(nablaFor, r)?.label ?? LABEL.c,
+    shape: labelAt(nablaFor, r)?.shape ?? "c",
     terms: {
       ...plain(r, ["vault", "payee", "value", "token", "nonce", "submitter", "transferLogIndex"]),
-      authorization: plain(r, ["grantIdFromLogs", "fundingEntryId", "policyHash", "policyVersion", "envelopeStatus", "envelopeGrantId", "envelopeExpiry", "grantMatchesEnvelope"]),
+      authorization: {
+        ...plain(r, ["grantIdFromLogs", "fundingEntryId", "policyHash", "policyVersion", "envelopeStatus", "envelopeGrantId", "envelopeExpiry", "grantMatchesEnvelope"]),
+        funding: fundingOf(r),
+      },
       counts: { settlements: r.settlements, settlementOrdinalInTx: r.settlementOrdinalInTx, settlementsInTx: r.settlementsInTx, calls: str(r.calls), callsStatus: r.callsStatus },
     },
     cite: cite(r),
-    reproduce: `${render("2-authorization-used", { chainId: r.chainId, vault: r.vault })}\n${render("2-vault-transfer", { chainId: r.chainId, vault: r.vault, tx: r.txHash })}`,
+    // S251 (finding 22): both envelopeOf reads, at N-1 and N, when the indexer made them.
+    reproduce: [
+      render("2-authorization-used", { chainId: r.chainId, vault: r.vault }),
+      render("2-vault-transfer", { chainId: r.chainId, vault: r.vault, tx: r.txHash }),
+      r.reproduceEnvelopeAtPrev,
+      r.reproduceEnvelopeAtBlock,
+    ]
+      .filter((x): x is string => typeof x === "string" && x.length > 0)
+      .join("\n"),
   }));
 }
 
@@ -230,6 +422,27 @@ export function permissionFacts(rows: Row[]): Fact[] {
     cite: cite(r),
     reproduce: r.reproduce,
   }));
+}
+
+/**
+ * S251: an approval or revocation that is not the log its permission row cites (a revocation of an approved
+ * permission, or a later approval) is its own fact, citing its own log. The permission's label and shape apply.
+ */
+export function permissionEventFacts(events: Row[], permissions: Map<string, Row>): Fact[] {
+  return events.flatMap((e) => {
+    const p = permissions.get(String(e.permissionRowId));
+    if (p && lc(p.txHash as string) === lc(e.txHash as string) && Number(p.logIndex) === Number(e.logIndex)) return [];
+    return [
+      {
+        source: e.event === "revoked" ? "coinbase:spend_permission_revocation" : "coinbase:spend_permission_approval",
+        label: p?.label ?? SPM_LABEL,
+        shape: p?.shape ?? "a",
+        terms: { subject: e.subject, grantee: e.grantee, permissionId: e.permissionId, event: e.event, ...(e.terms as object) },
+        cite: cite(e),
+        reproduce: e.reproduce,
+      },
+    ];
+  });
 }
 
 /** A payment's label is its permission's label. */
@@ -385,6 +598,8 @@ export const FEEDBACK_URI_NOT_READ = "feedbackURI not read: proofOfPayment and t
 /** R-S191-11: the label of a grounding transfer that no permission object covers. */
 export const DIRECT_TRANSFER = "direct transfer, no permission object";
 export const PLAIN_TRANSFER_SOURCE = "erc20:transfer";
+/** S251: what a fact says when a chain read failed. The error itself goes to the server's log only. */
+export const READ_FAILED = "chain read failed";
 
 /** Payment facts this reader produces from its sources; a grounding transfer that is one keeps its label. */
 export const PAYMENT_SOURCES = ["nablaz:vault_payment", "coinbase:spend_permission_payment", "metamask:delegation_payment"] as const;
@@ -418,16 +633,25 @@ export type GroundingPayment = { fact: Fact; payer: Address; payee: Address; blo
  * recipient was not a candidate). Each keeps its permission label when it is one of the reader's payment facts;
  * otherwise it is (c), "direct transfer, no permission object". The label never decides whether a transfer
  * grounds. `preIdentity` lists candidate transfers made while the identity did not exist.
+ * S251: only a payment can ground. A transfer of zero never does; nor does one in a token that is not the chain's known
+ * payment token (`paymentTokens`, the chain's USDC) unless it is one of the reader's own payment facts (labelled).
  */
+/** The chain's known payment tokens for grounding (S251): its USDC, when it has one. */
+export const paymentTokensOf = (usdc: string | null): ReadonlySet<string> => new Set(usdc ? [usdc] : []);
+
 export function groundingTransfers(
   transfers: RaterTransfer[],
   bindingAt: (block: bigint) => Binding | undefined,
   labelled: LabelledPayment[],
+  paymentTokens: ReadonlySet<string>,
 ): { payments: GroundingPayment[]; preIdentity: RaterTransfer[] } {
   const byLog = new Map(labelled.map((l) => [`${lc(l.tx)}-${l.transferLogIndex}`, l.fact]));
+  const tokens = new Set([...paymentTokens].map(lc));
   const payments: GroundingPayment[] = [];
   const preIdentity: RaterTransfer[] = [];
   for (const t of transfers) {
+    if (t.amount === 0n) continue;
+    if (!tokens.has(lc(t.token)) && !byLog.has(`${lc(t.tx)}-${t.logIndex}`)) continue;
     const b = bindingAt(t.block);
     if (!b) continue;
     if (b.kind === "none") {
@@ -492,7 +716,8 @@ export function groundingFact(x: GroundingInput): Fact {
     reason = `transfers indexed up to ${x.transfersRange.to}; source starts at ${x.transfersRange.from}`;
   } else if ("error" in x.payments) {
     status = "not determinable";
-    reason = `the rater's transfers in ${range} could not be read (${x.payments.error})`;
+    // S251: the RPC's own error text is the server's, never the answer's: a fixed phrase here (READ_FAILED).
+    reason = `the rater's transfers in ${range} could not be read (${READ_FAILED})`;
   } else {
     const mine = x.payments.payments.filter((p) => same(p.payer, client));
     const preIdentity = x.payments.preIdentity.some((t) => same(t.from, client) && before(t, block, f.logIndex));
@@ -517,7 +742,7 @@ export function groundingFact(x: GroundingInput): Fact {
     x.walletAtFeedback === null
       ? "wallet at feedback: cleared"
       : typeof x.walletAtFeedback === "object"
-        ? `wallet at feedback: ${NOT_DETERMINABLE} (${x.walletAtFeedback.error})`
+        ? `wallet at feedback: ${NOT_DETERMINABLE} (${READ_FAILED})`
         : `wallet at feedback: ${getAddress(x.walletAtFeedback)}`;
   const sameController = (() => {
     if (!x.raterController || !x.subjectController) return `${NOT_DETERMINABLE}: the rater and the subject are not both NablaZ accounts on this chain`;
