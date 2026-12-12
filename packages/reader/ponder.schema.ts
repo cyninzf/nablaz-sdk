@@ -268,11 +268,12 @@ export const vaultPayments = onchainTable(
     // Grant, from logs: the latest PAY_AUTHORIZED for this vault and token before the settlement.
     grantIdFromLogs: t.hex(),
     fundingEntryId: t.text(),
-    /** S251: that funding entry's own log. */
+    /** S251: that funding entry's own log, and how many fundings of this vault+token came at or before it. */
     fundingBlockNumber: t.bigint(),
     fundingBlockTimestamp: t.bigint(),
     fundingTxHash: t.hex(),
     fundingLogIndex: t.integer(),
+    fundingCount: t.integer(),
     policyHash: t.hex(),
     policyVersion: t.bigint(),
 

@@ -367,14 +367,21 @@ export function signersView(
   };
 }
 
+/**
+ * S251 (finding 4): what grantIdFromLogs is. The reader does not pair a settlement with the entry that authorized it;
+ * it takes the PAY_AUTHORIZED that last funded this vault and token before the settlement.
+ */
+export const FUNDING_BASIS = "latest funding of this vault+token before the settlement";
 export const FUNDING_NOT_INDEXED = `${NOT_DETERMINABLE}: no PAY_AUTHORIZED for this vault+token indexed before the settlement`;
 
 /** The funding entry a vault payment row names, cited at its own log (S251), or why there is none. */
 export function fundingOf(r: Row): Record<string, unknown> {
   if (r.fundingEntryId === null || r.fundingEntryId === undefined || r.fundingBlockNumber === null || r.fundingBlockNumber === undefined)
-    return { status: FUNDING_NOT_INDEXED };
+    return { basis: FUNDING_BASIS, status: FUNDING_NOT_INDEXED };
   return {
+    basis: FUNDING_BASIS,
     fundingEntryId: r.fundingEntryId,
+    fundingCount: r.fundingCount ?? null,
     cite: cite({ chainId: r.chainId, blockNumber: r.fundingBlockNumber, blockTimestamp: r.fundingBlockTimestamp, txHash: r.fundingTxHash, logIndex: r.fundingLogIndex }),
   };
 }

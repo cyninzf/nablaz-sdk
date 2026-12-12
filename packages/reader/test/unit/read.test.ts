@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Address } from "viem";
 import { LABEL } from "../../src/labels";
 import {
+  FUNDING_BASIS,
   FUNDING_NOT_INDEXED,
   OUTSTANDING_AUTHORIZATIONS,
   SELF_DEALING_SENTENCE,
@@ -296,6 +297,19 @@ describe("vault payment funding, envelope reproduce lines and block time (S251)"
     // No envelope read (grantee key never seen): the two settlement lines only.
     const [g] = vaultPaymentFacts([{ ...funded, reproduceEnvelopeAtPrev: null, reproduceEnvelopeAtBlock: null }], null);
     expect(g!.reproduce.split("\n")).toEqual(lines.slice(0, 2));
+  });
+
+  it("finding 4: the funding is named as the latest of this vault+token before the settlement, with its count", () => {
+    const [f] = vaultPaymentFacts([funded], null);
+    expect((f!.terms.authorization as { funding: unknown }).funding).toMatchObject({
+      basis: "latest funding of this vault+token before the settlement",
+      fundingEntryId: "42161-0xfund-3",
+      fundingCount: 2,
+    });
+    expect(FUNDING_BASIS).toBe("latest funding of this vault+token before the settlement");
+    const [none] = vaultPaymentFacts([{ ...base, fundingEntryId: null }], null);
+    expect((none!.terms.authorization as { funding: unknown }).funding).toEqual({ basis: FUNDING_BASIS, status: FUNDING_NOT_INDEXED });
+    expect(JSON.stringify(none)).not.toMatch(/authorized this settlement|its authorization/);
   });
 
   it("finding 26: a citation carries its log's block time; a row without one has no time key", () => {

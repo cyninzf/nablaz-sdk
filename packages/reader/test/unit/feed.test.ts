@@ -82,8 +82,8 @@ describe("items", () => {
     const [paired, unpaired] = vaultPaymentItems([vpay(20, 4, 200, auth.id), vpay(21, 0, 201, "missing")], new Map([[auth.id, auth]]));
     expect(paired).toMatchObject({ kind: "payment", source: "nablaz:vault_payment", subject: A.toLowerCase(), block: "20", logIndex: 4 });
     expect(paired!.citations).toEqual([
-      // S251 (finding 26): each citation carries its own block time.
-      { role: "authorization", block: "12", time: "102", tx: TX(12_003), logIndex: 3 },
+      // S251 (findings 4, 26): the funding is named for what it is, and each citation carries its own block time.
+      { role: "authorization", block: "12", time: "102", tx: TX(12_003), logIndex: 3, basis: "latest funding of this vault+token before the settlement" },
       { role: "settlement", block: "20", time: "200", tx: TX(20_004), logIndex: 4 },
     ]);
     expect(unpaired!.citations[0]).toEqual({ role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED });

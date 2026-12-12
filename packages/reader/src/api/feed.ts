@@ -3,7 +3,8 @@
 //
 // Kinds:
 // - payment: the PAIR (R-S187-1). The settlement row is the item; its authorization is cited beside it. A NablaZ
-//   vault payment's authorization is its PAY_AUTHORIZED record entry (fundingEntryId); a spend-permission or
+//   vault payment's is the latest funding of this vault+token before the settlement, its PAY_AUTHORIZED record entry
+//   (fundingEntryId), and its citation says so (basis, S251); a spend-permission or
 //   delegation payment's is the log that first named its permission object (the external_permissions row). An
 //   authorization that is not indexed is cited as not determinable, never omitted.
 // - grant: a NablaZ GRANT_SET record entry, or a spend permission first seen by its SpendPermissionApproved
@@ -21,7 +22,7 @@
 // The cursor (`before`) is that key of the last item served, base64url-encoded; it is opaque to callers.
 
 import type { Hex } from "viem";
-import { NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "../read";
+import { FUNDING_BASIS, NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "../read";
 import { utcOf } from "./utc";
 import type { ActorIdentity } from "./actor-identity";
 
@@ -47,7 +48,7 @@ const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2, 
 export const PERMISSION_FEED_KIND: Record<string, FeedKind> = { approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" };
 
 export type FeedCitation =
-  | { role: "authorization" | "settlement" | "entry" | "permission"; block: string; time?: string; tx: Hex; logIndex: number }
+  | { role: "authorization" | "settlement" | "entry" | "permission"; block: string; time?: string; tx: Hex; logIndex: number; basis?: string }
   | { role: "authorization"; notDeterminable: string };
 
 export type FeedItem = {
@@ -155,7 +156,7 @@ export function vaultPaymentItems(rows: Row[], entries: Map<string, Row>): FeedI
   return rows.map((r, i) => {
     const auth = r.fundingEntryId ? entries.get(r.fundingEntryId) : undefined;
     return item("payment", r, r.account, sources[i]!, [
-      auth ? evidenceCite("authorization", auth) : { role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED },
+      auth ? { ...evidenceCite("authorization", auth), basis: FUNDING_BASIS } : { role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED },
       evidenceCite("settlement", r),
     ]);
   });

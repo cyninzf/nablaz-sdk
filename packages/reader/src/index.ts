@@ -695,6 +695,7 @@ ponder.on("Usdc:AuthorizationUsed", async ({ event, context }) => {
     fundingBlockTimestamp: funding?.blockTimestamp ?? null,
     fundingTxHash: funding?.txHash ?? null,
     fundingLogIndex: funding?.logIndex ?? null,
+    fundingCount: funding?.fundingCount ?? null,
     policyHash: funding?.policyHash ?? null,
     policyVersion: funding?.policyVersion ?? null,
     envelopeLabel: ENVELOPE_LABEL,

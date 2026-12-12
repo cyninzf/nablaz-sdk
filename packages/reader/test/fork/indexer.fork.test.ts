@@ -100,7 +100,8 @@ describe("vault_payments (P0-1, P0-2, R-S184-2, R-B0-1, R-D2B-6)", () => {
     const x = s.settlements.find((k) => k.label.startsWith("(iv-a)"))!;
     const row = t.vault_payments.find((r) => r.tx_hash === x.tx)!;
     expect(row.funding_entry_id).toBe(fundings[1]!.id);
-    // S251 (finding 22): the row carries that funding's own log.
+    // S251 (findings 4, 22): the row carries that funding's own log and how many fundings came at or before it.
+    expect(row.funding_count).toBe(2);
     expect([num(row.funding_block_number), num(row.funding_block_timestamp), row.funding_tx_hash, row.funding_log_index]).toEqual([
       num(fundings[1]!.block_number),
       num(fundings[1]!.block_timestamp),
