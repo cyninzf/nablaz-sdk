@@ -11,7 +11,9 @@ import {
   obligationPairs,
   recordEntries,
   recordHandoffs,
+  recordVerifierProposals,
   recordVerifiers,
+  signerMembers,
   subjectSigners,
   vaultFundings,
   vaultPayments,
@@ -21,7 +23,7 @@ import { BaseError, ContractFunctionRevertedError, ContractFunctionZeroDataError
 import { nablaOf } from "./chains";
 import { initialMandateOf } from "./labels";
 import { render } from "./oneliners";
-import { NO_V3_FIELDS, genesisId, idRef, setHash, v3Entry, type EvidenceFields } from "./record-v3";
+import { NO_V3_FIELDS, P256_WEBAUTHN_KEY_TYPE, genesisId, idRef, setHash, signerId, v3Entry, verifierOf, webPublicKeyId, type EvidenceFields } from "./record-v3";
 import {
   ACCOUNT_AUTHORITY_KINDS,
   COUNTERPARTY_KINDS,
@@ -362,9 +364,35 @@ ponder.on("NablaRecordV3:RecordEntryV3", async ({ event, context }) => {
 });
 
 // R5: a key or set subject's signers. GENESIS once (its id recomputed from the preimage), then each CHANGED.
+/**
+ * S251 A3: one signer_members row per member of a subject_signers row. A key member's webPublicKeyId is stored only
+ * when its verifier is an indexed P-256/WebAuthn verifier of the same record; a verifier must be added before a key
+ * using it can sign, so the lookup at this block finds it if it ever will.
+ */
+async function writeMembers(context: Context, ev: ReturnType<typeof evidence>, emitter: Address, signersRowId: string, subject: Hex, members: readonly Hex[]) {
+  for (const [position, member] of members.entries()) {
+    const verifier = verifierOf(member);
+    const v = verifier ? await context.db.find(recordVerifiers, { id: `${ev.chainId}-${lc(emitter)}-${verifier}` }) : null;
+    const webKey = v && lc(v.keyType) === lc(P256_WEBAUTHN_KEY_TYPE) ? webPublicKeyId(member) : null;
+    await context.db.insert(signerMembers).values({
+      id: `${signersRowId}-${position}`,
+      ...ev,
+      emitter,
+      signersRowId,
+      subject,
+      position,
+      member: lc(member),
+      signerId: lc(signerId(member)),
+      verifier,
+      webPublicKeyId: webKey ? lc(webKey) : null,
+    });
+  }
+}
+
 ponder.on("NablaRecordV3:SubjectGenesis", async ({ event, context }) => {
   const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
   const { subject, threshold, members } = event.args;
+  await writeMembers(context, ev, event.log.address, rowId(ev.chainId, ev.txHash, ev.logIndex), idRef(subject), members);
   await context.db.insert(subjectSigners).values({
     id: rowId(ev.chainId, ev.txHash, ev.logIndex),
     ...ev,
@@ -381,6 +409,7 @@ ponder.on("NablaRecordV3:SubjectGenesis", async ({ event, context }) => {
 ponder.on("NablaRecordV3:SignerSetChanged", async ({ event, context }) => {
   const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
   const { subject, seq, threshold, members } = event.args;
+  await writeMembers(context, ev, event.log.address, rowId(ev.chainId, ev.txHash, ev.logIndex), idRef(subject), members);
   await context.db.insert(subjectSigners).values({
     id: rowId(ev.chainId, ev.txHash, ev.logIndex),
     ...ev,
@@ -419,6 +448,19 @@ ponder.on("NablaRecordV3:VerifierAdded", async ({ event, context }) => {
     keyLength,
     codehash,
   });
+});
+
+// S251 A2 (#69 ruling 5): the verifier timelock's proposal and cancellation, each its own row.
+ponder.on("NablaRecordV3:VerifierProposed", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const { verifier, keyType, keyLength, codehash, eta } = event.args;
+  await context.db.insert(recordVerifierProposals).values({ id: rowId(ev.chainId, ev.txHash, ev.logIndex), ...ev, emitter: event.log.address, event: "PROPOSED", verifier, keyType, keyLength, codehash, eta });
+});
+
+ponder.on("NablaRecordV3:VerifierCancelled", async ({ event, context }) => {
+  const ev = evidence(context.chain.id, event.block, event.transaction.hash, event.log);
+  const { verifier, keyType } = event.args;
+  await context.db.insert(recordVerifierProposals).values({ id: rowId(ev.chainId, ev.txHash, ev.logIndex), ...ev, emitter: event.log.address, event: "CANCELLED", verifier, keyType, keyLength: null, codehash: null, eta: null });
 });
 
 // R8: V3's consents have new topic0s and bytes32 parties; a writer may be a key or set id. Same table as V2's,

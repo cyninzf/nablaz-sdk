@@ -35,6 +35,9 @@ export const NablaRecordV3Abi = parseAbi([
   "event SignerSetChanged(bytes32 indexed subject, uint64 indexed seq, uint64 threshold, bytes[] members)",
   "event AuthorityEpochAdvanced(bytes32 indexed subject, uint64 epoch)",
   "event VerifierAdded(address indexed verifier, bytes32 indexed keyType, uint16 keyLength, bytes32 codehash)",
+  // S251 A2 (#69 ruling 5): a verifier's timelocked proposal and its cancellation (NablaRecordV3 at b537f8b).
+  "event VerifierProposed(address indexed verifier, bytes32 indexed keyType, uint16 keyLength, bytes32 codehash, uint64 eta)",
+  "event VerifierCancelled(address indexed verifier, bytes32 indexed keyType)",
   "event ConsentRegistered(bytes32 indexed subject, bytes32 indexed consentId, bytes32 indexed writer, bytes32[] kinds, bytes32 counterparty, bytes32 scope, uint64 validAfter, uint64 validUntil, uint64 maxEntries)",
   "event ConsentRevoked(bytes32 indexed subject, bytes32 indexed consentId, bytes32 indexed writer, uint64 used)",
 ]);

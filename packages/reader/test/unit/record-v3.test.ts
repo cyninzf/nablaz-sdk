@@ -479,13 +479,13 @@ describe("S250: the reader's V3 ABI against NablaRecordV3 compiled at b537f8b", 
   const compiled = new Map(built.abi.filter((x) => x.type === "event").map((e) => [e.name!, toEventSelector(e as AbiEvent)]));
   it("every event the reader decodes has the compiled contract's topic0", () => {
     const ours = NablaRecordV3Abi.filter((x) => x.type === "event");
-    expect(ours.map((e) => e.name).sort()).toEqual(["AuthorityEpochAdvanced", "ConsentRegistered", "ConsentRevoked", "RecordEntryV3", "SignerSetChanged", "SubjectGenesis", "VerifierAdded"]);
+    expect(ours.map((e) => e.name).sort()).toEqual(["AuthorityEpochAdvanced", "ConsentRegistered", "ConsentRevoked", "RecordEntryV3", "SignerSetChanged", "SubjectGenesis", "VerifierAdded", "VerifierCancelled", "VerifierProposed"]);
     for (const e of ours) expect(toEventSelector(e), e.name).toBe(compiled.get(e.name));
     expect(RECORD_ENTRY_V3_TOPIC).toBe(compiled.get("RecordEntryV3"));
   });
   it("the compiled events the reader does not decode are governance only, none about a subject's record", () => {
     const ours = new Set<string>(NablaRecordV3Abi.filter((x) => x.type === "event").map((e) => e.name));
-    expect([...compiled.keys()].filter((n) => !ours.has(n)).sort()).toEqual(["EIP712DomainChanged", "GateSet", "OwnershipTransferred", "VerifierCancelled", "VerifierProposed"]);
+    expect([...compiled.keys()].filter((n) => !ours.has(n)).sort()).toEqual(["EIP712DomainChanged", "GateSet", "OwnershipTransferred"]);
   });
 });
 

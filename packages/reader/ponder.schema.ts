@@ -162,6 +162,55 @@ export const recordVerifiers = onchainTable("record_verifiers", (t) => ({
 }));
 
 /**
+ * S251 A2 (#69 ruling 5): NablaRecordV3's verifier governance before VerifierAdded. One row per VerifierProposed (with
+ * its eta) or VerifierCancelled. A proposal is pending until a VerifierAdded or a VerifierCancelled for the verifier
+ * follows it; the table keeps every event.
+ */
+export const recordVerifierProposals = onchainTable(
+  "record_verifier_proposals",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-tx-logIndex
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    event: t.text().notNull(), // PROPOSED | CANCELLED
+    verifier: t.hex().notNull(),
+    keyType: t.hex().notNull(),
+    /** PROPOSED only. */
+    keyLength: t.integer(),
+    codehash: t.hex(),
+    eta: t.bigint(),
+  }),
+  (t) => ({ byVerifier: index().on(t.chainId, t.emitter, t.verifier) }),
+);
+
+/**
+ * S251 A3 (#69 ruling 5): one row per member of each subject_signers row, so a member, and a passkey by its
+ * webPublicKeyId, can be looked up in reverse. webPublicKeyId only for a key member whose verifier is an indexed
+ * P-256/WebAuthn verifier of the same record (record_verifiers keyType), else null.
+ */
+export const signerMembers = onchainTable(
+  "signer_members",
+  (t) => ({
+    id: t.text().primaryKey(), // the subject_signers row id - member position
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    /** The subject_signers row this member is in. */
+    signersRowId: t.text().notNull(),
+    subject: t.hex().notNull(),
+    position: t.integer().notNull(),
+    member: t.hex().notNull(),
+    /** signerId(member): the address's topic form, or keccak256(verifier ‖ key). */
+    signerId: t.hex().notNull(),
+    verifier: t.hex(),
+    webPublicKeyId: t.hex(),
+  }),
+  (t) => ({
+    byWebPublicKeyId: index().on(t.chainId, t.webPublicKeyId),
+    bySignerId: index().on(t.chainId, t.signerId),
+  }),
+);
+
+/**
  * NablaRecordV3 AuthorityEpochAdvanced (record-v3.md §7 R5, #381): an address subject advanced its own authority epoch
  * (advanceEpoch). Not a record entry: no seq moves, nothing on the record changes. A key or set subject's epoch is the
  * count of its SignerSetChanged rows (subject_signers), never a row here.
