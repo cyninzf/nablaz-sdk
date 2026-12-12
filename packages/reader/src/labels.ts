@@ -88,9 +88,17 @@ function shapeOfFlat(cs: readonly DecodedCaveat[], table: EnforcerTable): ShapeR
   return { shape: "d", label: LABEL.d };
 }
 
-/** LogicalOrWrapperEnforcer takes the weakest group: (d) if any, else (c) if any, else any of {…}. */
-function weakest(results: ShapeResult[]): ShapeResult {
-  if (results.length === 1) return results[0]!;
+/**
+ * Weakest first: (d) no limit, (c) not determinable, (a) an amount bound with any call, (b) one exact call. S251: the
+ * result never depends on the order the wrapper lists its groups.
+ */
+const WEAKNESS: Shape[] = ["d", "c", "a", "b", "e", "f"];
+const byWeakness = (x: ShapeResult, y: ShapeResult) => WEAKNESS.indexOf(x.shape) - WEAKNESS.indexOf(y.shape) || (x.label < y.label ? -1 : x.label > y.label ? 1 : 0);
+
+/** LogicalOrWrapperEnforcer takes the weakest group: (d) if any, else (c) if any, else any of {…} with the weakest shape. */
+function weakest(input: ShapeResult[]): ShapeResult {
+  if (input.length === 1) return input[0]!;
+  const results = [...input].sort(byWeakness);
   const d = results.find((r) => r.shape === "d");
   if (d) return { ...d, anyOf: results };
   const c = results.find((r) => r.shape === "c");

@@ -195,6 +195,15 @@ describe("R-S189-3 AMENDED 2 precedence and AMENDED 3 rendering", () => {
     expect(label([limited(1), wrapper([[exact()], [exact(), limited(4)]])])).toBe(LABEL.bOnce);
     expect(label([cv(E.LogicalOrWrapper, "0x1234")])).toBe(LABEL.c);
   });
+  it("S251: mixed (a)/(b) groups give the same shape and label whatever order the wrapper lists them in", () => {
+    const ab = shapeOfDelegation([wrapper([[period()], [exact(), limited(2)]])]);
+    const ba = shapeOfDelegation([wrapper([[exact(), limited(2)], [period()]])]);
+    expect(ba.label).toBe(ab.label);
+    expect(ba.label).toBe("any of {(a) allowance, per period; (b) exact execution, 2 times}");
+    // The weaker of the two: an amount bound with any call is weaker than one exact call.
+    expect([ab.shape, ba.shape]).toEqual(["a", "a"]);
+    expect(ba.anyOf!.map((r) => r.shape)).toEqual(["a", "b"]);
+  });
 });
 
 // ── SpendPermissionManager (P0-4 fixtures) ──
