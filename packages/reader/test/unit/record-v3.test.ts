@@ -464,7 +464,8 @@ describe("alignment: web sign-in publicKeyId vs the V3 key subject id (test key 
     expect(qx).toBe("0x7268876e19db7d7a651d55d5f3cd08b0f14f0f2d99ac383d56e705cc58b2de09");
     expect(qy).toBe("0x272f3460d10844d9d8a77c0f6f5754c8e1c7fa3a58c6671f9199d8710af43878");
     expect(keccak256(concat(["0x04", qx, qy]))).toBe("0x86875f853c4c290866a591949f44a8a2690797f87d1310e0b6d95c1ee93849ad");
-    // the verifier at its b459c309 CREATE2 prediction (record-v3.md §9 §R3-2)
+    // the verifier, OZ's ERC7913WebAuthnVerifier, at its CREATE2 address on the current deploy sheet; independent of
+    // the record's bytecode, so it did not move with the record (b459c309 -> b537f8b)
     const member = concat(["0x2fdadE922a1b4A43069750c82945cFdf1d6e242E", qx, qy]);
     expect(signerId(member)).toBe("0xc1e98742f59ba72b7d44d7c97970963073af24d4839fa2c868dd908ee652445e");
     expect(webPublicKeyId(member)).toBe("0x86875f853c4c290866a591949f44a8a2690797f87d1310e0b6d95c1ee93849ad");
