@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 import { encodeCheckpoint } from "ponder";
 import { describe, expect, it } from "vitest";
+import { bannedHits } from "../../lib/wording";
 import {
   COUNT_CACHE_CONTROL,
   COUNT_CHUNK_GAP_MS,
@@ -12,7 +13,9 @@ import {
   COUNT_MIN_CHUNK_SECONDS,
   COUNT_REFRESH_MS,
   COUNT_RETRY_MS,
+  COUNT_STALE_MS,
   COUNT_TABLES,
+  countStaleNote,
   COUNT_WARMING_CACHE_CONTROL,
   DATED_COUNT,
   checkpointSql,
@@ -365,5 +368,48 @@ describe("count SQL (PGlite)", () => {
     expect(s.asOf.cutoff).toBe(top.toString());
     expect(Object.fromEntries(Object.entries(s.feedItems.byChain).map(([c, v]) => [c, v.byKind]))).toEqual(naive(items, top, [8453, 42161]));
     await pg.close();
+  });
+});
+
+describe("S251 finding 12: a ready count says when its refreshes have been failing", () => {
+  const utc = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+  it("checkedAt moves on every good check, even when nothing new settled; failed checks leave it and turn the count stale", async () => {
+    const r = rig(record());
+    await r.settle();
+    const t0 = 1_800_000_000_000;
+    expect(liveOf(r)).toMatchObject({ checkedAt: utc(t0), stale: false });
+    expect(liveOf(r)).not.toHaveProperty("staleNote");
+    // Nothing new settled, the check itself worked: checkedAt moves, countedAt does not.
+    r.tick(60_000);
+    expect(await r.counter.step()).toBe(COUNT_REFRESH_MS);
+    expect(liveOf(r)).toMatchObject({ checkedAt: utc(t0 + 60_000), countedAt: utc(t0), stale: false });
+    // Ponder stops answering ready: every step fails to check. Past two refreshes the count is stale and says since when.
+    r.state.ready = false;
+    for (let i = 0; i < 3; i++) {
+      r.tick(60_000);
+      expect(await r.counter.step()).toBe(COUNT_RETRY_MS);
+    }
+    const s = liveOf(r);
+    expect(Date.parse(s.checkedAt) + COUNT_STALE_MS).toBeLessThan(t0 + 4 * 60_000);
+    expect(s).toMatchObject({ ready: true, stale: true, checkedAt: utc(t0 + 60_000), staleNote: countStaleNote(utc(t0 + 60_000)) });
+    // It recovers on the next good check.
+    r.state.ready = true;
+    r.tick(60_000);
+    await r.counter.step();
+    expect(liveOf(r)).toMatchObject({ stale: false, checkedAt: utc(t0 + 5 * 60_000) });
+    expect(bannedHits(countStaleNote(utc(t0)))).toEqual([]);
+  });
+
+  it("a failing chunk after warm-up also leaves the count stale, never ready-and-silent", async () => {
+    const r = rig(record());
+    await r.settle();
+    const c = BigInt(liveOf(r).asOf.cutoff);
+    r.state.indexed = Object.fromEntries(r.chains.map((id) => [id, c + 3n * 3600n]));
+    r.state.fail = () => true;
+    for (let i = 0; i < 4; i++) {
+      r.tick(60_000);
+      await r.counter.step();
+    }
+    expect(liveOf(r)).toMatchObject({ ready: true, stale: true, asOf: { cutoff: c.toString() } });
   });
 });

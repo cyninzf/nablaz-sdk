@@ -23,7 +23,7 @@ import {
   vaultPayments,
   vaults,
 } from "ponder:schema";
-import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
+import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql } from "ponder";
 import { erc20Abi, getAddress, isAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
 import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, sourcesOn, type EnabledChain } from "../chains";
@@ -41,6 +41,7 @@ import {
   externalPaymentItems,
   feedEnabled,
   historyCacheControl,
+  pageBody,
   page,
   parseFeedInclude,
   parseFeedPosition,
@@ -53,8 +54,11 @@ import {
   vaultPaymentItems,
   type FeedKey,
 } from "./feed";
-import { readTx, txEnabled, type TxDeps } from "./tx";
+import { railAuthorizers, readTx, txEnabled, type TxDeps } from "./tx";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
+import { labelRaterPayments, raterPermissionIds } from "./rater-payments";
+import { vaultSettlementPayments } from "./self-dealing-input";
+import { BUDGET_EXHAUSTED, readBudget, readFailed } from "./read-budget";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
@@ -211,20 +215,27 @@ async function canonicalMandateHashes(client: PublicClient, chain: { nabla: { Co
   return hs.filter((h): h is Hex => h !== null);
 }
 
-async function controllerInput(chainId: number, account: Hex, canonicalImpl: boolean): Promise<ControllerInput> {
+/**
+ * S251 (finding 9): a row is part of a read only when its log is at or below the read's block. Every row query of
+ * GET /read and the tx door takes this ceiling, so no body carries a row above its asOfBlock (the checkpoint is read
+ * first; the indexer may have moved on by the time the rows are read).
+ */
+const atOrBelow = (t: { blockNumber: any }, block: bigint) => lte(t.blockNumber, block);
+
+async function controllerInput(chainId: number, account: Hex, canonicalImpl: boolean, ceiling: bigint): Promise<ControllerInput> {
   const rotations = await db
     .select()
     .from(recordEntries)
-    .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, account), eq(recordEntries.kindName, "CONTROLLER_ROTATED")));
-  const [f] = await db.select().from(factoryAccounts).where(eq(factoryAccounts.id, `${chainId}-${account}`));
+    .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, account), eq(recordEntries.kindName, "CONTROLLER_ROTATED"), atOrBelow(recordEntries, ceiling)));
+  const [f] = await db.select().from(factoryAccounts).where(and(eq(factoryAccounts.id, `${chainId}-${account}`), atOrBelow(factoryAccounts, ceiling)));
   return { rotations, factoryOwner: (f?.owner as Address) ?? null, canonicalImpl };
 }
 
-async function implementationsOf(chainId: number, account: Hex): Promise<Address[]> {
+async function implementationsOf(chainId: number, account: Hex, ceiling: bigint): Promise<Address[]> {
   const ups = await db
     .select()
     .from(implementationHistory)
-    .where(and(eq(implementationHistory.chainId, chainId), eq(implementationHistory.account, account), eq(implementationHistory.source, "Upgraded")))
+    .where(and(eq(implementationHistory.chainId, chainId), eq(implementationHistory.account, account), eq(implementationHistory.source, "Upgraded"), atOrBelow(implementationHistory, ceiling)))
     .orderBy(asc(implementationHistory.blockNumber), asc(implementationHistory.logIndex));
   return ups.map((u) => u.implementation as Address);
 }
@@ -236,7 +247,7 @@ async function nablaLabelOf(
   account: Hex,
   asOfBlock: bigint,
 ): Promise<NablaLabel> {
-  const implementations = await implementationsOf(chain.chainId, account);
+  const implementations = await implementationsOf(chain.chainId, account, asOfBlock);
   const deps = await client
     .readContract({ address: account, abi: NablaAccountV3_1Abi, functionName: "dependencies", blockNumber: asOfBlock })
     .catch(() => null);
@@ -370,8 +381,10 @@ app.get("/feed", async (c) => {
     if (when === null) return c.json({ ready: false }, 503);
     return c.body(json(datedBody({ asOfBlock, items, nextBefore: next }, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
   }
-  const cache = historyCacheControl(q.before, Date.now() / 1000);
-  return c.body(json({ asOfBlock, items, nextBefore: next }), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
+  const nowSeconds = Date.now() / 1000;
+  const cache = historyCacheControl(q.before, nowSeconds);
+  // S251 (finding 13): a cacheable page dates its own asOfBlock (readAt) and says it is history.
+  return c.body(json(pageBody({ asOfBlock, items, nextBefore: next }, cache !== null, nowSeconds)), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
 });
 
 /**
@@ -434,23 +447,49 @@ app.get("/read/:chainId/tx/:txHash", async (c) => {
     const client = (publicClients as Record<string, PublicClient>)[chain.name]!;
     return {
       asOfBlock: () => indexedBlock(c.req.url, chain),
-      rows: async (h) => {
+      rows: async (h, ceiling) => {
         const [records, vaultPayments_, permissions, payments, redemptions, creditLines] = await Promise.all([
-          db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.txHash, h))),
-          db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.txHash, h))),
-          db.select().from(externalPermissions).where(and(eq(externalPermissions.chainId, chainId), eq(externalPermissions.txHash, h))),
-          db.select().from(externalPayments).where(and(eq(externalPayments.chainId, chainId), eq(externalPayments.txHash, h))),
-          db.select().from(externalRedemptions).where(and(eq(externalRedemptions.chainId, chainId), eq(externalRedemptions.txHash, h))),
-          db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.txHash, h))),
+          db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.txHash, h), atOrBelow(recordEntries, ceiling))),
+          db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.txHash, h), atOrBelow(vaultPayments, ceiling))),
+          db.select().from(externalPermissions).where(and(eq(externalPermissions.chainId, chainId), eq(externalPermissions.txHash, h), atOrBelow(externalPermissions, ceiling))),
+          db.select().from(externalPayments).where(and(eq(externalPayments.chainId, chainId), eq(externalPayments.txHash, h), atOrBelow(externalPayments, ceiling))),
+          db.select().from(externalRedemptions).where(and(eq(externalRedemptions.chainId, chainId), eq(externalRedemptions.txHash, h), atOrBelow(externalRedemptions, ceiling))),
+          db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.txHash, h), atOrBelow(creditLineEvents, ceiling))),
         ]);
         const permIds = [...new Set(payments.map(permissionIdOf).filter((x): x is string => !!x))];
-        const perms = permIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, permIds)) : [];
-        return { records, vaultPayments: vaultPayments_, permissions, payments, redemptions, creditLines, paymentPermissions: new Map(perms.map((p) => [p.id, p])) };
+        const perms = permIds.length ? await db.select().from(externalPermissions).where(and(inArray(externalPermissions.id, permIds), atOrBelow(externalPermissions, ceiling))) : [];
+        // S251 (finding 23): rail settlements, by the authorizers the receipt names (src/api/tx.ts TX_RECEIPT_SEARCHED).
+        let rails: Record<string, any>[] | null = [];
+        const railToken = sourcesOn().has("external") ? chain.external.Eip3009Rail : null;
+        if (railToken) {
+          let authorizers: Hex[] | null;
+          try {
+            const receipt = await client.getTransactionReceipt({ hash: h });
+            authorizers = railAuthorizers(receipt.logs as { address: string; topics: readonly Hex[] }[], railToken);
+          } catch (e) {
+            // No receipt for an unknown or pending hash: nothing to find. Any other failure: not determinable (logged).
+            if ((e as Error)?.name === "TransactionReceiptNotFoundError") authorizers = [];
+            else {
+              console.error(`tx receipt read failed for ${chain.name}: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
+              authorizers = null;
+            }
+          }
+          rails =
+            authorizers === null
+              ? null
+              : authorizers.length
+                ? await db
+                    .select()
+                    .from(railSettlements)
+                    .where(and(eq(railSettlements.chainId, chainId), inArray(railSettlements.authorizer, authorizers), eq(railSettlements.txHash, h), atOrBelow(railSettlements, ceiling)))
+                : [];
+        }
+        return { records, vaultPayments: vaultPayments_, permissions, payments, redemptions, creditLines, rails, paymentPermissions: new Map(perms.map((p) => [p.id, p])) };
       },
       // As the subject page: a label only for an indexed NablaZ account on a chain carrying NablaZ.
       labelOf: async (a, asOfBlock) => {
         if (!hasNabla(chain)) return null;
-        const [acct] = await db.select().from(accounts).where(eq(accounts.id, `${chainId}-${a}`));
+        const [acct] = await db.select().from(accounts).where(and(eq(accounts.id, `${chainId}-${a}`), atOrBelow(accounts, asOfBlock)));
         return acct ? nablaLabelOf(client, chain, a, asOfBlock) : null;
       },
       txBlock: async (h) => {
@@ -495,16 +534,17 @@ app.get("/read/:chainId/:address", async (c) => {
   const notes: string[] = [];
 
   // Indexed rows.
-  const records = await db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a)));
-  const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a)));
+  const inRead = <T extends { blockNumber: any }>(t: T) => atOrBelow(t, asOfBlock);
+  const records = await db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a), inRead(recordEntries)));
+  const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a), inRead(vaultPayments)));
   const perms = await db
     .select()
     .from(externalPermissions)
-    .where(and(eq(externalPermissions.chainId, chainId), or(eq(externalPermissions.subject, a), eq(externalPermissions.grantee, a))));
+    .where(and(eq(externalPermissions.chainId, chainId), or(eq(externalPermissions.subject, a), eq(externalPermissions.grantee, a)), inRead(externalPermissions)));
   const pays = await db
     .select()
     .from(externalPayments)
-    .where(and(eq(externalPayments.chainId, chainId), or(eq(externalPayments.payer, a), eq(externalPayments.payee, a))));
+    .where(and(eq(externalPayments.chainId, chainId), or(eq(externalPayments.payer, a), eq(externalPayments.payee, a)), inRead(externalPayments)));
   const reds = await db
     .select()
     .from(externalRedemptions)
@@ -512,21 +552,22 @@ app.get("/read/:chainId/:address", async (c) => {
       and(
         eq(externalRedemptions.chainId, chainId),
         or(eq(externalRedemptions.rootDelegator, a), eq(externalRedemptions.delegator, a), eq(externalRedemptions.delegate, a)),
+        inRead(externalRedemptions),
       ),
     );
-  const credit = await db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.party, a)));
-  const rails = await db.select().from(railSettlements).where(and(eq(railSettlements.chainId, chainId), eq(railSettlements.authorizer, a)));
+  const credit = await db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.party, a), inRead(creditLineEvents)));
+  const rails = await db.select().from(railSettlements).where(and(eq(railSettlements.chainId, chainId), eq(railSettlements.authorizer, a), inRead(railSettlements)));
   const payPermIds = [...new Set(pays.map((p) => `${chainId}-${p.source === "spm" ? "spm" : "dm"}-${lc(p.permissionId ?? "0x")}`))];
-  const payPerms = payPermIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, payPermIds)) : [];
+  const payPerms = payPermIds.length ? await db.select().from(externalPermissions).where(and(inArray(externalPermissions.id, payPermIds), inRead(externalPermissions))) : [];
   const permById = new Map(payPerms.map((p) => [p.id, p]));
 
   // NablaZ account: label, self-dealing, exposure (Arbitrum only, R-S189-1).
   let nabla: NablaLabel | null = null;
   let selfDealingOut: unknown = null;
   let exposureOut: unknown = null;
-  const [acct] = hasNabla(chain) ? await db.select().from(accounts).where(eq(accounts.id, `${chainId}-${a}`)) : [];
+  const [acct] = hasNabla(chain) ? await db.select().from(accounts).where(and(eq(accounts.id, `${chainId}-${a}`), inRead(accounts))) : [];
   if (hasNabla(chain) && acct) {
-    const implementations = await implementationsOf(chainId, a);
+    const implementations = await implementationsOf(chainId, a, asOfBlock);
     const deps = await client
       .readContract({ address: subject, abi: NablaAccountV3_1Abi, functionName: "dependencies", blockNumber: asOfBlock })
       .catch(() => null);
@@ -537,33 +578,34 @@ app.get("/read/:chainId/:address", async (c) => {
     if (nabla.shape === "c") notes.push(`NablaZ label for ${subject}: ${nabla.label} (${nabla.reason})`);
 
     // Payments from the account: vault settlements (one per authorization, R-D2B-6) and its own PAY entries.
+    // S251 (finding 8): a settlement with no paired Transfer is left out, and the read says how many.
+    const vaultSettled = vaultSettlementPayments(chainId, vpay);
+    notes.push(...vaultSettled.notes);
     const payments: Payment[] = [
-      ...vpay
-        .filter((p) => p.payee !== null && p.value !== null)
-        .map((p) => ({ payee: p.payee as Address, token: p.token as Address, value: p.value as bigint, block: p.blockNumber, cite: { chainId, block: String(p.blockNumber), tx: p.txHash, logIndex: p.logIndex } })),
+      ...vaultSettled.payments,
       ...records
         .filter((r) => r.kindName === "PAY" && lc(r.writer) === a)
         .map((r) => ({ payee: r.counterparty as Address, token: r.asset as Address, value: r.amount, block: r.blockNumber, cite: { chainId, block: String(r.blockNumber), tx: r.txHash, logIndex: r.logIndex } })),
     ];
     const payees = [...new Set(payments.map((p) => lc(p.payee)))];
     const payeeAccounts = payees.length
-      ? await db.select().from(accounts).where(inArray(accounts.id, payees.map((p) => `${chainId}-${p}`)))
+      ? await db.select().from(accounts).where(and(inArray(accounts.id, payees.map((p) => `${chainId}-${p}`)), inRead(accounts)))
       : [];
     const payeeControllers = new Map<string, ControllerInput>();
     for (const pa of payeeAccounts) {
-      const impls = await implementationsOf(chainId, lc(pa.account));
+      const impls = await implementationsOf(chainId, lc(pa.account), asOfBlock);
       const ok = canonicalLineage({ implementations: impls }).ok;
-      payeeControllers.set(lc(pa.account), await controllerInput(chainId, lc(pa.account), ok));
+      payeeControllers.set(lc(pa.account), await controllerInput(chainId, lc(pa.account), ok, asOfBlock));
     }
     const withRecord = payees.length
       ? await db
           .selectDistinct({ subject: recordEntries.subject })
           .from(recordEntries)
-          .where(and(eq(recordEntries.chainId, chainId), inArray(recordEntries.subject, payees)))
+          .where(and(eq(recordEntries.chainId, chainId), inArray(recordEntries.subject, payees), inRead(recordEntries)))
       : [];
     const sd = selfDealing({
       subject,
-      subjectController: await controllerInput(chainId, a, nabla.canonicalImpl),
+      subjectController: await controllerInput(chainId, a, nabla.canonicalImpl, asOfBlock),
       payments,
       payeeControllers,
       payeesWithRecord: new Set(withRecord.map((r) => lc(r.subject))),
@@ -574,8 +616,8 @@ app.get("/read/:chainId/:address", async (c) => {
     // Exposure: per grant and token, min remaining over windows + vault balance; only on a canonical CAM (V4 or V5,
     // ABI-identical, so the V4 ABI reads both).
     const canonicalMandate = isCanonicalMandate(mandateCodeHash, canonicalMandateCodeHashes);
-    const gs = await db.select().from(grants).where(and(eq(grants.chainId, chainId), eq(grants.subject, a)));
-    const vs = await db.select().from(vaults).where(and(eq(vaults.chainId, chainId), eq(vaults.account, a)));
+    const gs = await db.select().from(grants).where(and(eq(grants.chainId, chainId), eq(grants.subject, a), inRead(grants)));
+    const vs = await db.select().from(vaults).where(and(eq(vaults.chainId, chainId), eq(vaults.account, a), inRead(vaults)));
     const eg: ExposureGrant[] = [];
     if (canonicalMandate) {
       for (const g of gs) {
@@ -620,18 +662,18 @@ app.get("/read/:chainId/:address", async (c) => {
     ? await db
         .selectDistinct({ agentId: agentWallets.agentId })
         .from(agentWallets)
-        .where(and(eq(agentWallets.chainId, chainId), isNotNull(agentWallets.wallet), eq(agentWallets.wallet, a)))
+        .where(and(eq(agentWallets.chainId, chainId), isNotNull(agentWallets.wallet), eq(agentWallets.wallet, a), inRead(agentWallets)))
     : [];
   const ownerRows = external
     ? await db
         .selectDistinct({ agentId: agentOwners.agentId })
         .from(agentOwners)
-        .where(and(eq(agentOwners.chainId, chainId), isNotNull(agentOwners.owner), eq(agentOwners.owner, a)))
+        .where(and(eq(agentOwners.chainId, chainId), isNotNull(agentOwners.owner), eq(agentOwners.owner, a), inRead(agentOwners)))
     : [];
   // R-S191-16: an agentId is the subject's when the subject has been its agentWallet or its owner.
   const agentIds = [...new Set([...walletRows, ...ownerRows].map((w) => w.agentId))];
   const fbs = agentIds.length
-    ? await db.select().from(feedbacks).where(and(eq(feedbacks.chainId, chainId), inArray(feedbacks.agentId, agentIds)))
+    ? await db.select().from(feedbacks).where(and(eq(feedbacks.chainId, chainId), inArray(feedbacks.agentId, agentIds), inRead(feedbacks)))
     : [];
   const groundingFacts: Fact[] = [];
   // Feedback rows exist only on a chain carrying the ERC-8004 registries; the null checks narrow the types.
@@ -642,10 +684,10 @@ app.get("/read/:chainId/:address", async (c) => {
     const nablaOn = hasNabla(chain) && sourcesOn().has("nabla");
     const controllerOf = async (who: Hex, block: bigint) => {
       if (!hasNabla(chain)) return null;
-      const [isAccount] = await db.select().from(accounts).where(eq(accounts.id, `${chainId}-${who}`));
+      const [isAccount] = await db.select().from(accounts).where(and(eq(accounts.id, `${chainId}-${who}`), inRead(accounts)));
       if (!isAccount) return null;
-      const ok = canonicalLineage({ implementations: await implementationsOf(chainId, who) }).ok;
-      return controllerAt(getAddress(who), block, await controllerInput(chainId, who, ok));
+      const ok = canonicalLineage({ implementations: await implementationsOf(chainId, who, asOfBlock) }).ok;
+      return controllerAt(getAddress(who), block, await controllerInput(chainId, who, ok, asOfBlock));
     };
     // Per rater: its transfers up to its latest feedback here, and its indexed payment facts (with labels).
     const raters = new Map<string, Promise<{ transfers: RaterTransfer[]; labelled: LabelledPayment[] } | { error: string }>>();
@@ -658,7 +700,7 @@ app.get("/read/:chainId/:address", async (c) => {
               const transfers = await transfersFrom(grounding, chainId, getAddress(rater), BigInt(transfersFromBlock), upTo);
               const labelled: LabelledPayment[] = [];
               if (nablaOn) {
-                const vout = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, rater)));
+                const vout = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, rater), inRead(vaultPayments)));
                 const label = vout.length ? await nablaLabelOf(client, chain as never, rater, asOfBlock) : null;
                 for (const v of vout) {
                   if (v.payee === null || v.value === null || v.transferLogIndex === null || v.blockNumber > upTo) continue;
@@ -668,20 +710,16 @@ app.get("/read/:chainId/:address", async (c) => {
                   transfers.push({ chainId, token: getAddress(v.token), from: getAddress(rater), to: getAddress(v.payee), amount: v.value, block: v.blockNumber, tx: v.txHash, logIndex: v.transferLogIndex });
                 }
               }
-              const out = await db.select().from(externalPayments).where(and(eq(externalPayments.chainId, chainId), eq(externalPayments.payer, rater)));
-              const facts = paymentFacts(out, permById);
-              out.forEach((p, i) => {
-                // A delegation payment row is its Transfer log; an SPM payment row is SpendPermissionUsed, so its
-                // Transfer is the one in the same tx to the same payee with the same amount.
-                const t =
-                  p.source === "spm"
-                    ? transfers.find((x) => lc(x.tx) === lc(p.txHash) && lc(x.to) === lc(p.payee) && x.amount === p.amount)
-                    : transfers.find((x) => lc(x.tx) === lc(p.txHash) && x.logIndex === p.logIndex);
-                if (t) labelled.push({ fact: facts[i]!, tx: p.txHash, transferLogIndex: t.logIndex });
-              });
+              const out = await db.select().from(externalPayments).where(and(eq(externalPayments.chainId, chainId), eq(externalPayments.payer, rater), inRead(externalPayments)));
+              // S251 (finding 6): the rater's own permission rows, not the subject's (src/api/rater-payments.ts).
+              const raterPermIds = raterPermissionIds(out);
+              const raterPerms = raterPermIds.length
+                ? await db.select().from(externalPermissions).where(and(inArray(externalPermissions.id, raterPermIds), inRead(externalPermissions)))
+                : [];
+              labelled.push(...labelRaterPayments(out, transfers, new Map(raterPerms.map((p) => [p.id, p]))));
               return { transfers, labelled };
             } catch (e) {
-              return { error: String((e as Error).message ?? e).split("\n")[0]! };
+              return readFailed(`grounding: rater read failed on ${chain.name}`, e);
             }
           })(),
         );
@@ -692,9 +730,14 @@ app.get("/read/:chainId/:address", async (c) => {
       const r = lc(f.client);
       if ((lastFeedback.get(r) ?? 0n) < f.blockNumber) lastFeedback.set(r, f.blockNumber);
     }
-    for (const f of fbs) {
+    // S251 (finding 14): a work budget per read (src/api/read-budget.ts); past it, a feedback is not determinable.
+    // Newest first, so the budget grounds the latest feedbacks; the facts are sorted by block below.
+    const budget = readBudget();
+    const newestFirst = [...fbs].sort((x, y) => (x.blockNumber === y.blockNumber ? y.logIndex - x.logIndex : x.blockNumber < y.blockNumber ? 1 : -1));
+    for (const f of newestFirst) {
       const rater = lc(f.client);
-      const data = await raterData(rater, lastFeedback.get(rater)!);
+      const within = budget.take();
+      const data = within ? await raterData(rater, lastFeedback.get(rater)!) : { error: BUDGET_EXHAUSTED };
       let payments: ReturnType<typeof groundingTransfers> | { error: string };
       if ("error" in data) payments = data;
       else {
@@ -704,10 +747,12 @@ app.get("/read/:chainId/:address", async (c) => {
           const { bound: candidates, mintBlock } = await boundHistoryAndMint(grounding, registry, f.agentId, BigInt(transfersFromBlock), f.blockNumber);
           payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled);
         } catch (e) {
-          payments = { error: String((e as Error).message ?? e).split("\n")[0]! };
+          payments = readFailed(`grounding: bindings read failed on ${chain.name}`, e);
         }
       }
-      const walletAtFeedback = await walletAt(grounding, registry, f.agentId, f.blockNumber).catch((e) => ({ error: String((e as Error).message ?? e).split("\n")[0]! }));
+      const walletAtFeedback = within
+        ? await walletAt(grounding, registry, f.agentId, f.blockNumber).catch((e) => readFailed(`grounding: wallet read failed on ${chain.name}`, e))
+        : { error: BUDGET_EXHAUSTED };
       groundingFacts.push(
         groundingFact({
           subject,
@@ -720,7 +765,7 @@ app.get("/read/:chainId/:address", async (c) => {
         }),
       );
     }
-    notes.push(FEEDBACK_URI_NOT_READ, NATIVE_NOT_READ);
+    notes.push(FEEDBACK_URI_NOT_READ, NATIVE_NOT_READ, ...budget.notes());
     for (const g of groundingFacts) {
       const t = g.terms as { grounding: string; reason?: string };
       if (t.grounding !== "grounded") notes.push(`${GROUNDING_SOURCE} at block ${g.cite.block} tx ${g.cite.tx} log ${g.cite.logIndex}: ${t.grounding}${t.reason ? ` (${t.reason})` : ""}`);

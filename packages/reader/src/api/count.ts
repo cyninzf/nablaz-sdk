@@ -43,6 +43,13 @@ export const COUNT_CHUNK_GAP_MS = 100;
 export const COUNT_RETRY_MS = 5_000;
 /** Once counted to the cutoff: how often the cutoff is read again and the newly settled range counted. */
 export const COUNT_REFRESH_MS = 60_000;
+/**
+ * S251 (finding 12): a ready count whose last good check (a cutoff read that found nothing new, or a counted chunk) is
+ * older than this is served with stale: true. "Nothing new" and "failing" no longer look the same.
+ */
+export const COUNT_STALE_MS = 2 * COUNT_REFRESH_MS;
+export const countStaleNote = (checkedAt: string) =>
+  `stale: the count has not refreshed since ${checkedAt}; the figure is as of asOf.cutoff and may be behind the indexer`;
 /** Cache headers on a counted answer: the figure changes at most once per refresh, and the body dates it. */
 export const COUNT_CACHE_CONTROL = "public, max-age=60";
 /** On the warming answer: no cache may hold it past the warm-up. */
@@ -144,6 +151,11 @@ export type LiveCount =
       asOf: { cutoff: string; cutoffUtc: string | null; settledSeconds: number };
       countedAt: string;
       refreshSeconds: number;
+      /** S251: the last time the counter confirmed it was current (UTC). */
+      checkedAt: string;
+      /** S251: true when checkedAt is more than COUNT_STALE_MS old: refreshes have been failing. */
+      stale: boolean;
+      staleNote?: string;
     }
   | {
       ready: false;
@@ -159,6 +171,7 @@ export function liveCounter(deps: CountDeps) {
   let target: bigint | null = null; // the cutoff being counted to
   let warm = false; // the baseline reached its cutoff once
   let countedAtMs = 0;
+  let checkedAtMs = 0; // S251: the last step that confirmed the count is current (a good cutoff read or a counted chunk)
   let span = COUNT_CHUNK_SECONDS;
 
   /** One unit of work; resolves to the pause before the next. Never throws. */
@@ -181,7 +194,11 @@ export function liveCounter(deps: CountDeps) {
       if (through >= target!) {
         if (!warm) return reached();
         const c = await deps.cutoff();
-        if (c === null || c <= target!) return COUNT_REFRESH_MS;
+        if (c === null) return COUNT_REFRESH_MS;
+        if (c <= target!) {
+          checkedAtMs = now(); // read the cutoff: nothing new settled
+          return COUNT_REFRESH_MS;
+        }
         target = c;
       }
       const to = through + span < target! ? through + span : target!;
@@ -202,7 +219,7 @@ export function liveCounter(deps: CountDeps) {
           else if (kind) log(`count: ${t} has items on chain ${String(r.chain_id)}, which is not enabled; not counted`);
         }
       through = to;
-      if (warm) countedAtMs = now(); // a catch-up chunk after the baseline: what is served moved now
+      if (warm) countedAtMs = checkedAtMs = now(); // a catch-up chunk after the baseline: what is served moved now
       span = span * 2n > COUNT_CHUNK_SECONDS ? COUNT_CHUNK_SECONDS : span * 2n;
       if (through >= target!) return reached();
       return COUNT_CHUNK_GAP_MS;
@@ -214,7 +231,7 @@ export function liveCounter(deps: CountDeps) {
 
   function reached(): number {
     warm = true;
-    countedAtMs = now();
+    countedAtMs = checkedAtMs = now();
     return COUNT_REFRESH_MS;
   }
 
@@ -248,7 +265,14 @@ export function liveCounter(deps: CountDeps) {
       asOf: { cutoff: through.toString(), cutoffUtc: utcOf(through), settledSeconds: HISTORY_SETTLED_SECONDS },
       countedAt: utcOf(Math.floor(countedAtMs / 1000))!,
       refreshSeconds: COUNT_REFRESH_MS / 1000,
+      ...staleness(),
     };
+  }
+
+  function staleness(): { checkedAt: string; stale: boolean; staleNote?: string } {
+    const checkedAt = utcOf(Math.floor(checkedAtMs / 1000))!;
+    const stale = now() - checkedAtMs > COUNT_STALE_MS;
+    return stale ? { checkedAt, stale, staleNote: countStaleNote(checkedAt) } : { checkedAt, stale };
   }
 
   return { step, snapshot };

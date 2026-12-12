@@ -202,6 +202,19 @@ export const HISTORY_SETTLED_SECONDS = 3600;
  */
 export const HISTORY_CACHE_CONTROL = "public, max-age=86400, immutable";
 
+/**
+ * S251 (finding 13): a page served with HISTORY_CACHE_CONTROL can reach a reader up to a day after it was read, so it
+ * says so: its items are settled, and asOfBlock and readAt are when this copy was read, not when it was received.
+ */
+export const HISTORY_PAGE_NOTE =
+  "history page: its items are settled and do not change; asOfBlock and readAt are when this copy was read, and a cache may serve it for up to a day after";
+
+/** The body of a page: a cacheable (history) page also carries readAt (UTC) and HISTORY_PAGE_NOTE. */
+export function pageBody<T extends object>(body: T, cacheable: boolean, nowSeconds: number): T | (T & { readAt: string; history: string }) {
+  if (!cacheable) return body;
+  return { ...body, readAt: new Date(Math.floor(nowSeconds) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z"), history: HISTORY_PAGE_NOTE };
+}
+
 /** HISTORY_CACHE_CONTROL for a page whose upper bound is settled history (above); null (no header, as before) else. */
 export function historyCacheControl(bound: FeedKey | null, nowSeconds: number): string | null {
   return bound !== null && bound[0] + BigInt(HISTORY_SETTLED_SECONDS) <= BigInt(Math.floor(nowSeconds)) ? HISTORY_CACHE_CONTROL : null;
