@@ -106,7 +106,7 @@ Each fact has `source`, `label`, `shape`, `terms`, `cite` (`chainId`, `block`, `
 |---|---|---|
 | `nablaz:record` | a `RecordEntry` (v1, V2) or `RecordEntryV3` about the subject; `terms.emitter` names the record contract | v1/V2: the account's NablaZ label if a NablaZ account wrote it about itself; (f), naming the writer, if any other address wrote it about itself; otherwise (e), naming the writer. V3: (f) if the subject wrote it, otherwise (e); never a NablaZ account label |
 | `nablaz:vault_payment` | a grantee-vault settlement: USDC `AuthorizationUsed` paired with its `Transfer` | the account's NablaZ label, or (c) when the account has no NablaZ label |
-| `coinbase:spend_permission` | a `SpendPermissionApproved` (status and use count included) | `(a) allowance, per period` |
+| `coinbase:spend_permission` | the first log that named the permission (usually its `SpendPermissionApproved`). `terms.status` is what that log shows; `terms.currentStatus` is the latest approval or revocation indexed, each of which is also its own `coinbase:spend_permission_approval` / `_revocation` fact; use count included | `(a) allowance, per period` |
 | `coinbase:spend_permission_payment` | a `SpendPermissionUsed` | its permission's label |
 | `metamask:delegation` | a redeemed delegation, with every caveat decoded | its shape from the caveats |
 | `metamask:delegation_payment` | an ERC-20 `Transfer` from the delegator in a redemption's transaction | its delegation's label, or (c) if that delegation row is not indexed |

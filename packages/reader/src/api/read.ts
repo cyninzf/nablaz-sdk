@@ -422,12 +422,27 @@ export function vaultPaymentFacts(rows: Row[], nablaFor: LabelFor): Fact[] {
   }));
 }
 
+/** S251 B1: the status the log a permission row cites shows (its firstSeen), not the permission's latest status. */
+const STATUS_AT_FIRST_SEEN: Record<string, string> = { approval: "approved", revocation: "revoked", use: "observed-by-use-only", redemption: "observed-by-use-only" };
+
+/**
+ * A permission, citing the first log that named it. `status` is what that log shows; `currentStatus` is the latest
+ * approval or revocation indexed up to the read block (each of those is its own fact, permissionEventFacts).
+ */
 export function permissionFacts(rows: Row[]): Fact[] {
   return rows.map((r) => ({
     source: r.source === "spm" ? "coinbase:spend_permission" : "metamask:delegation",
     label: r.label,
     shape: r.shape,
-    terms: { subject: r.subject, grantee: r.grantee, permissionId: r.permissionId, status: r.status, useCount: r.useCount, ...(r.terms as object) },
+    terms: {
+      subject: r.subject,
+      grantee: r.grantee,
+      permissionId: r.permissionId,
+      status: STATUS_AT_FIRST_SEEN[String(r.firstSeen)] ?? r.status,
+      currentStatus: r.status,
+      useCount: r.useCount,
+      ...(r.terms as object),
+    },
     cite: cite(r),
     reproduce: r.reproduce,
   }));
