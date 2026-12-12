@@ -232,11 +232,19 @@ export function v3Terms(r: Row, cite_: CiteResolution | undefined): Record<strin
  * write is (f), whoever the subject is, and evidence presence never moves the label. A v1/V2 authority entry after
  * the hand-off (R4) is not the account's authority, so it never takes the NablaZ label either.
  */
-export function recordFacts(rows: Row[], nabla: NablaLabel | null, cites: Map<string, CiteResolution> = new Map()): Fact[] {
+/**
+ * The account's NablaZ label for one row: one label for every row (null: the subject is no NablaZ account), or, S251,
+ * the label as it stood at each row's own log (nablaLabelAt).
+ */
+export type LabelFor = NablaLabel | null | ((r: Row) => NablaLabel);
+const labelAt = (nabla: LabelFor, r: Row): NablaLabel | null => (typeof nabla === "function" ? nabla(r) : nabla);
+
+export function recordFacts(rows: Row[], nablaFor: LabelFor, cites: Map<string, CiteResolution> = new Map()): Fact[] {
   return rows.map((r) => {
     const self = same(r.writer, r.subject);
     const v3 = isV3Row(r);
-    const grounded = nabla !== null && !v3 && !r.authorityIgnored;
+    const nabla = self && nablaFor !== null && !v3 && !r.authorityIgnored ? labelAt(nablaFor, r) : null;
+    const grounded = nabla !== null;
     const { label, shape } =
       self && grounded
         ? nabla
@@ -351,11 +359,11 @@ export function signersView(
 }
 
 /** Vault payment pairs (R-S187-1) with the authorization chain (R-D2B-4). */
-export function vaultPaymentFacts(rows: Row[], nabla: NablaLabel | null): Fact[] {
+export function vaultPaymentFacts(rows: Row[], nablaFor: LabelFor): Fact[] {
   return rows.map((r) => ({
     source: "nablaz:vault_payment",
-    label: nabla?.label ?? LABEL.c,
-    shape: nabla?.shape ?? "c",
+    label: labelAt(nablaFor, r)?.label ?? LABEL.c,
+    shape: labelAt(nablaFor, r)?.shape ?? "c",
     terms: {
       ...plain(r, ["vault", "payee", "value", "token", "nonce", "submitter", "transferLogIndex"]),
       authorization: plain(r, ["grantIdFromLogs", "fundingEntryId", "policyHash", "policyVersion", "envelopeStatus", "envelopeGrantId", "envelopeExpiry", "grantMatchesEnvelope"]),

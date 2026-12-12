@@ -34,7 +34,8 @@ import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, record
 import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
 import { recordV3Deployment, type RecordV3Deployment } from "./record-v3-deployment";
-import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "../labels";
+import { canonicalLineage, isCanonicalMandate, nablaLabel, nablaLabelAt, type LabelHistory, type NablaLabel } from "../labels";
+import { DEPENDENCY_FIELD_MANDATE } from "../derive";
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
 import { PROBE_MS, dbWatchdog, heartbeatSql } from "./db-watchdog";
@@ -229,6 +230,41 @@ async function controllerInput(chainId: number, account: Hex, canonicalImpl: boo
     .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, account), eq(recordEntries.kindName, "CONTROLLER_ROTATED"), eq(recordEntries.authorityIgnored, false)));
   const [f] = await db.select().from(factoryAccounts).where(eq(factoryAccounts.id, `${chainId}-${account}`));
   return { rotations, factoryOwner: (f?.owner as Address) ?? null, canonicalImpl };
+}
+
+/**
+ * S251: the account's label history from the indexed record (its Upgraded events and counted DEPENDENCY_SET field-0
+ * entries) and each candidate mandate's code hash at the read block, one read per address. Returns the label at a
+ * row's own log (nablaLabelAt).
+ */
+async function labelHistoryOf(
+  client: PublicClient,
+  chain: EnabledChain & { nabla: { ConsumerAIMandateV4: Address; ConsumerAIMandateV5: Address; NablaAccountV3_2: Address } },
+  account: Hex,
+  records: Record<string, unknown>[],
+  asOfBlock: bigint,
+  canonicalMandateCodeHashes: readonly Hex[],
+): Promise<(r: Record<string, unknown>) => NablaLabel> {
+  const ups = await db
+    .select()
+    .from(implementationHistory)
+    .where(and(eq(implementationHistory.chainId, chain.chainId), eq(implementationHistory.account, account), eq(implementationHistory.source, "Upgraded")))
+    .orderBy(asc(implementationHistory.blockNumber), asc(implementationHistory.logIndex));
+  const mandates = records
+    .filter((r) => r.kindName === "DEPENDENCY_SET" && lc(String(r.writerAuth)) === lc(DEPENDENCY_FIELD_MANDATE) && !r.authorityIgnored)
+    .map((r) => ({ block: BigInt(r.blockNumber as bigint), logIndex: Number(r.logIndex), mandate: getAddress(String(r.counterparty)) }))
+    .sort((x, y) => (x.block === y.block ? x.logIndex - y.logIndex : x.block < y.block ? -1 : 1));
+  const initial = { accountV3_2: chain.nabla.NablaAccountV3_2, camV4: chain.nabla.ConsumerAIMandateV4, camV5: chain.nabla.ConsumerAIMandateV5 };
+  const candidates = [...new Set([initial.camV4, initial.camV5, ...mandates.map((m) => m.mandate)].map((m) => getAddress(m)))];
+  const hashes = new Map(await Promise.all(candidates.map(async (m) => [m, await codeHash(client, m, asOfBlock)] as const)));
+  const history: LabelHistory = {
+    upgrades: ups.map((u) => ({ block: BigInt(u.blockNumber), logIndex: Number(u.logIndex), implementation: getAddress(u.implementation as Address) })),
+    mandates,
+    initial,
+    codeHashOf: (m) => hashes.get(getAddress(m)) ?? null,
+    canonicalMandateCodeHashes,
+  };
+  return (r) => nablaLabelAt(history, { block: BigInt(r.blockNumber as bigint), logIndex: Number(r.logIndex) });
 }
 
 async function implementationsOf(chainId: number, account: Hex): Promise<Address[]> {
@@ -633,6 +669,7 @@ app.get("/read/:chainId/:address", async (c) => {
 
   // NablaZ account: label, self-dealing, exposure (Arbitrum only, R-S189-1).
   let nabla: NablaLabel | null = null;
+  let nablaAt: ((r: Record<string, unknown>) => NablaLabel) | null = null;
   let selfDealingOut: unknown = null;
   let exposureOut: unknown = null;
   const [acct] = hasNabla(chain) ? await db.select().from(accounts).where(eq(accounts.id, `${chainId}-${a}`)) : [];
@@ -646,6 +683,8 @@ app.get("/read/:chainId/:address", async (c) => {
     const mandateCodeHash = mandate ? await codeHash(client, mandate, asOfBlock) : null;
     nabla = nablaLabel({ implementations, mandateCodeHash, canonicalMandateCodeHashes });
     if (nabla.shape === "c") notes.push(`NablaZ label for ${subject}: ${nabla.label} (${nabla.reason})`);
+    // S251: each own entry and vault payment takes the label as it stood at its own log (nablaLabelAt), not this one.
+    nablaAt = await labelHistoryOf(client, chain, a, records, asOfBlock, canonicalMandateCodeHashes);
 
     // Payments from the account: vault settlements (one per authorization, R-D2B-6) and its own PAY entries.
     const payments: Payment[] = [
@@ -839,8 +878,8 @@ app.get("/read/:chainId/:address", async (c) => {
   }
 
   const facts: Fact[] = [
-    ...recordFacts(records, nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
-    ...vaultPaymentFacts(vpay, nabla),
+    ...recordFacts(records, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
+    ...vaultPaymentFacts(vpay, nablaAt ?? nabla),
     ...permissionFacts(perms),
     ...permissionEventFacts(permEvents, new Map(perms.map((p) => [p.id, p]))),
     ...paymentFacts(pays, permById),

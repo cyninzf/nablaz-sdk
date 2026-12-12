@@ -237,3 +237,35 @@ export function nablaLabel(x: NablaCanonicalInput): NablaLabel {
     return { shape: "c", label: LABEL.c, canonicalImpl: true, reason: "dependencies().mandate code hash is neither CAM V4's nor CAM V5's" };
   return { shape: "a", label: LABEL.withinMandate, canonicalImpl: true };
 }
+
+// ── S251: the NablaZ label at a fact's own position ────────────────
+
+/** A log's position: block, then log index. */
+export type LogPosition = { block: bigint; logIndex: number };
+const strictlyBefore = (p: LogPosition, at: LogPosition) => p.block < at.block || (p.block === at.block && p.logIndex < at.logIndex);
+
+/**
+ * What the label at any position is computed from, all from the indexed record but the code hashes: the account's
+ * Upgraded events and its counted DEPENDENCY_SET (field 0) entries, oldest first; the initial-mandate rule's
+ * addresses; each candidate mandate's code hash (read once per address); the canonical CAMs' code hashes.
+ */
+export type LabelHistory = {
+  upgrades: readonly (LogPosition & { implementation: Address })[];
+  mandates: readonly (LogPosition & { mandate: Address })[];
+  initial: { bootstrap?: Address; accountV3_2: Address; camV4: Address; camV5: Address };
+  codeHashOf: (mandate: Address) => Hex | null;
+  canonicalMandateCodeHashes: readonly Hex[];
+  lineage?: readonly Address[];
+};
+
+/**
+ * S251: the account's NablaZ label as it stood at one log, not at the read block: the implementations its Upgraded
+ * events named before that log, and the mandate then in force (its latest counted DEPENDENCY_SET before the log, else
+ * the one it was initialized with, initialMandateOf). Same rule as nablaLabel, at that position.
+ */
+export function nablaLabelAt(h: LabelHistory, at: LogPosition): NablaLabel {
+  const implementations = h.upgrades.filter((u) => strictlyBefore(u, at)).map((u) => u.implementation);
+  const dep = [...h.mandates].reverse().find((m) => strictlyBefore(m, at));
+  const mandate = dep ? dep.mandate : initialMandateOf(implementations, h.initial);
+  return nablaLabel({ implementations, lineage: h.lineage, bootstrap: h.initial.bootstrap, mandateCodeHash: h.codeHashOf(mandate), canonicalMandateCodeHashes: h.canonicalMandateCodeHashes });
+}
