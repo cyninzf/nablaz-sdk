@@ -28,7 +28,7 @@ function fake(o: { rows?: TxRows; asOf?: bigint | null; block?: bigint | "pendin
   const calls: string[] = [];
   const deps: TxDeps = {
     asOfBlock: async () => (calls.push("asOf"), o.asOf === undefined ? 1_000n : o.asOf),
-    rows: async (h) => (calls.push(`rows ${h}`), o.rows ?? NONE),
+    rows: async (h, ceiling) => (calls.push(`rows ${h} <= ${ceiling}`), o.rows ?? NONE),
     labelOf: async (a, b) => (calls.push(`label ${a} ${b}`), o.label ?? null),
     txBlock: async (h) => {
       calls.push(`txBlock ${h}`);
@@ -104,7 +104,7 @@ describe("hit", () => {
     expect(JSON.stringify(ser(body.facts))).toContain("dueAtUtc");
     expect(body.notes[0]).toBe(TX_SCOPE_NOTE);
     // The hash is looked up lower-case; the label read only for the account whose own row it is; no chain lookup on a hit.
-    expect(f.calls).toEqual(["asOf", `rows ${H}`, `label ${A} 1000`]);
+    expect(f.calls).toEqual(["asOf", `rows ${H} <= 1000`, `label ${A} 1000`]);
   });
 
   it("an account's own record entry carries its NablaZ label, as on the subject page; a (c) label is noted", async () => {
@@ -180,7 +180,7 @@ describe("a hash the record does not hold: 404, the body says why (S222)", () =>
   it("unknown-hash: the chain has no such transaction", async () => {
     const { body, calls } = await body404({ block: null });
     expect(body).toEqual({ error: `chain 42161 has no transaction ${H}`, reason: "unknown-hash", txBlock: null, txHash: H, chainId: 42161, asOfBlock: "1000", notes: [TX_SCOPE_NOTE] });
-    expect(calls).toEqual(["asOf", `rows ${H}`, `txBlock ${H}`]);
+    expect(calls).toEqual(["asOf", `rows ${H} <= 1000`, `txBlock ${H}`]);
   });
 
   it("not-indexed: above the indexed block, or pending", async () => {
@@ -231,5 +231,48 @@ describe("other answers", () => {
 
   it("the searched tables are the six the subject page renders from rows alone (the next schema event's tx_hash indexes)", () => {
     expect([...TX_SEARCHED]).toEqual(["record_entries", "vault_payments", "external_permissions", "external_payments", "external_redemptions", "credit_line_events"]);
+  });
+});
+
+describe("S251 finding 9: the block ceiling", () => {
+  it("the rows query gets the read's block, and a row above it is never served, whatever the database returned", async () => {
+    const above = { ...record(5, A), id: "r-above", blockNumber: 1_001n };
+    const f = fake({ asOf: 1_000n, rows: { ...NONE, records: [record(0, A), above], vaultPayments: [{ ...vpay(1), blockNumber: 1_001n }] } });
+    const a = await run(f);
+    expect(f.calls).toContain(`rows ${H} <= 1000`);
+    expect(a.status).toBe(200);
+    const facts = (a.body as { facts: { cite: { block: string } }[] }).facts;
+    expect(facts.map((x) => x.cite.block)).toEqual(["100"]);
+    expect(facts.every((x) => BigInt(x.cite.block) <= 1_000n)).toBe(true);
+  });
+
+  it("a hash whose only rows are above the read's block answers as not indexed yet, never with those rows", async () => {
+    const f = fake({ asOf: 1_000n, block: 1_001n, rows: { ...NONE, records: [{ ...record(0, A), blockNumber: 1_001n }] } });
+    const a = await run(f);
+    expect(a.status).toBe(404);
+    expect(a.body).toMatchObject({ reason: "not-indexed", txBlock: "1001" });
+  });
+
+  it("every row query of GET /read and of the tx door carries the ceiling (source)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../../src/api/index.ts", import.meta.url), "utf8");
+    const part = (from: string, to: string) => src.slice(src.indexOf(from), src.indexOf(to, src.indexOf(from) + from.length));
+    const scoped = [
+      part("async function controllerInput(", "/** The NablaZ label of an account"),
+      part('app.get("/read/:chainId/tx/:txHash"', "// P-GTM-4: a read served at a door"),
+      part('app.get("/read/:chainId/:address"', "\napp.get(") || src.slice(src.indexOf('app.get("/read/:chainId/:address"')),
+    ];
+    let n = 0;
+    for (const body of scoped) {
+      expect(body.length).toBeGreaterThan(100);
+      // Each query: from its .from( to the end of its statement (the next ";" or the next query).
+      for (const m of body.matchAll(/\.from\(([A-Za-z]+)\)/g)) {
+        const rest = body.slice(m.index!);
+        const end = Math.min(...[rest.indexOf(";"), rest.indexOf(".from(", 1)].filter((i) => i > 0));
+        expect(rest.slice(0, end), `${m[1]} at ${src.indexOf(rest.slice(0, 80))}`).toMatch(/atOrBelow\(|inRead\(/);
+        n++;
+      }
+    }
+    expect(n).toBeGreaterThanOrEqual(25);
   });
 });

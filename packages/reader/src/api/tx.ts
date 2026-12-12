@@ -64,8 +64,8 @@ export type TxRows = {
 export type TxDeps = {
   /** The chain's indexed block, or null while the indexer has no checkpoint. */
   asOfBlock: () => Promise<bigint | null>;
-  /** Every searched row with this (lowercase) tx hash on the chain. */
-  rows: (txHash: Hex) => Promise<TxRows>;
+  /** Every searched row with this (lowercase) tx hash on the chain, at or below `ceiling` (S251, finding 9). */
+  rows: (txHash: Hex, ceiling: bigint) => Promise<TxRows>;
   /** The NablaZ label of an account at the read block, or null when it is not a NablaZ account on this chain. */
   labelOf: (account: Hex, asOfBlock: bigint) => Promise<NablaLabel | null>;
   /** The transaction's block; "pending" when it is in no block yet; null when the chain has no such transaction. Throws when the lookup fails. */
@@ -108,6 +108,20 @@ function paired(rows: Row[], build: (row: Row) => Fact[], field: string | null):
   });
 }
 
+/** Every row of `r` whose log is at or below `block`; the permission map is left whole (it names, it is not served). */
+export function atOrBelowBlock(r: TxRows, block: bigint): TxRows {
+  const keep = (rows: Row[]) => rows.filter((x) => BigInt(x.blockNumber) <= block);
+  return {
+    records: keep(r.records),
+    vaultPayments: keep(r.vaultPayments),
+    permissions: keep(r.permissions),
+    payments: keep(r.payments),
+    redemptions: keep(r.redemptions),
+    creditLines: keep(r.creditLines),
+    paymentPermissions: r.paymentPermissions,
+  };
+}
+
 export type TxAnswer = { status: 200 | 400 | 404 | 503; body: unknown };
 
 export const NOT_READY = { ready: false } as const;
@@ -127,7 +141,8 @@ export async function readTx(
   const asOfBlock = await d.asOfBlock();
   if (asOfBlock === null) return { status: 503, body: { error: "indexer has no checkpoint for this chain yet" } };
 
-  const r = await d.rows(txHash);
+  // S251 (finding 9): rows above the read's block are never served, whatever the database returned.
+  const r = atOrBelowBlock(await d.rows(txHash, asOfBlock), asOfBlock);
   // Labels as on the subject page: an account's own record entries and its vault payments carry its NablaZ label.
   const owners = [...new Set([...r.records.filter((e) => lc(e.writer) === lc(e.subject)).map((e) => lc(e.subject)), ...r.vaultPayments.map((p) => lc(p.account))])];
   const labels = new Map<string, NablaLabel | null>();
