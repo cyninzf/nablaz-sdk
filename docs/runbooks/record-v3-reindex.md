@@ -1,8 +1,8 @@
 # Record V3 reader: reindex and cutover runbook (S250)
 
-**Status: NOT EXECUTED.** Nothing below has run. Every act waits for its own word. The vehicle is #65 (stacked on #64),
-and it is a **full reindex**: it moves Ponder's build id, so the build indexes into a new schema from scratch, never a
-resume (`hosted-read.md`, "Resuming a schema").
+**Status: F1 RESTORE STARTED (S251); nothing after it has run.** Every act waits for its own word. What has run is
+recorded in "Executed" below. The vehicle is #65 (stacked on #64), and it is a **full reindex**: it moves Ponder's
+build id, so the build indexes into a new schema from scratch, never a resume (`hosted-read.md`, "Resuming a schema").
 
 **Path A (CTO ruling, S250).** The V3 source starts at block **531,718,896**, not at the deploy block. Only code whose
 init code hashes to `0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8` can ever sit there (CREATE2), so no V3 log can exist
@@ -30,6 +30,17 @@ Standing rules this runbook keeps:
   same pass.
 - R-S208-1: no duration is carried as a constant. The figures in "Duration" are measured points used to plan; the
   dispatch-time estimate is computed per chain.
+
+## Executed
+
+| When (UTC) | Act | Record |
+|---|---|---|
+| 2026-12-12T16:34:07Z | F1 (S-a) restore started, by the founder with `record-v3-fly.sh restore` | from backup `20261212-000047F_20261212-160020I` of `zp2wjrelx350dn4q`; new cluster `nablaz-reader-v3-db` = **`nvwq9oz34g4r3kl1`** |
+
+- Before it, `record-v3-fly.sh check` and `check <backup>` were GREEN.
+- Not yet recorded: the restore's end time, and the new cluster's `storage_used_bytes` (`fly mpg list --org
+  nablaz-labs --json`). Both are read at the script's `cluster` step.
+- `<NEW_CLUSTER_ID>` below is `nvwq9oz34g4r3kl1`.
 
 ## 0. What is serving today, and what this does not touch
 
@@ -149,28 +160,28 @@ never a Codespace (S249 rule: a Codespace idle-stops after 45 min and kills poll
 For the CTO to hand over. Run from the founder's Mac, logged in to Fly as an owner of `nablaz-labs` (`fly auth whoami`).
 `fly` and `flyctl` are the same binary.
 
-**F0. Version first.** Run `fly version`. Then, for each command below, `fly <command> --help` before its first use.
-- These forms were read from flyctl **v0.5.13** (built 2026-11-18) in the Codespace, and match Fly's current command
-  docs (docs.fly.io/flyctl/cmd/fly_mpg_restore.md, …_fork.md).
-- Known differences:
-  - Fly's docs list a `Dev-256` plan under `mpg fork --plan`; v0.5.13's help does not. It is not used here.
-  - `mpg restore --pitr-time` is not available for v1 clusters, per the docs. It is not used here.
-- A flyctl older than v0.5.13 may lack `mpg restore` or `mpg backup list`. If `fly mpg --help` does not list both,
-  run `fly version upgrade` first.
-- Nothing else here was found to differ by version.
+**F0. Version first.** Run `fly version`; it must be **v0.5.32** (commit `a7aa7739e5f6`, built 2026-12-11).
+- Every form below was read from `flyctl <command> --help` of v0.5.32 in the Codespace, with no Fly token in the
+  environment (no API call). F1, F3 and F4 are run by `record-v3-fly.sh` (S251), which refuses any other version and
+  turns off flyctl's self-update between steps (`FLY_NO_UPDATE_CHECK=1`).
+- A different version: STOP and report. The forms are re-read against it before anything runs.
+- `mpg restore --pitr-time` is not available for v1 clusters or the Developer plan (v0.5.32 help). It is not used here.
 
-**F1. The cluster, seeded (the CTO picks S-a or S-b).**
+**F1. The cluster, seeded. S-a was run (S251, "Executed" above); S-b stays written as the fallback.**
 
 - **S-a (recommended): restore Fly's own backup into a new cluster.** This does not connect to the serving cluster:
   it restores "from a backup … into a new cluster, leaving the source cluster unchanged" (Fly's docs). Every input is
   verified today.
   ```
-  fly mpg backup list zp2wjrelx350dn4q --all          # pick the newest "completed" ID
-  fly mpg restore zp2wjrelx350dn4q --backup-id <ID> --name nablaz-reader-v3-db
-  fly mpg status <NEW_CLUSTER_ID>                     # repeat until ready; record start and end (UTC)
+  fly mpg backup list zp2wjrelx350dn4q --all --json   # pick the newest "completed" ID
+  fly mpg restore zp2wjrelx350dn4q --backup-id <ID> --name nablaz-reader-v3-db   # prints "Cluster ID: <id>"
+  fly mpg list --org nablaz-labs --json               # repeat until ready; record start and end (UTC)
   ```
-  - The restored cluster holds everything the backup held (419.2 GB used today), not only the cache. F2 trims it.
-  - `mpg restore` takes no `--plan`. Read the plan from `fly mpg status`; if it is not Launch, report before going on.
+  - The restored cluster holds everything the backup held (419.2 GB used at S250), not only the cache. F2 trims it.
+  - `mpg restore` takes no `--plan`. The plan, status, region and `storage_used_bytes` are read from the `mpg list
+    --json` entry named `nablaz-reader-v3-db`. A plan that is not Launch, or an answer that cannot be read: STOP and
+    report before going on.
+  - `fly mpg status --json` is not used: its answer includes the cluster's credentials.
 - **S-b: create an empty cluster and restore the cache from the off-platform dump.**
   ```
   fly mpg create --name nablaz-reader-v3-db --org nablaz-labs --region iad --plan Launch --pg-major-version <the serving cluster's>
@@ -182,34 +193,52 @@ For the CTO to hand over. Run from the founder's Mac, logged in to Fly as an own
 - **Not used: `fly mpg fork`.** Fly's docs describe it as "from the source's current data", which reads the live
   serving cluster. S244 rule.
 
-**F2 (S-a only). Trim the new cluster to the cache.** Connect to the NEW cluster only (`fly mpg connect
-<NEW_CLUSTER_ID>`), check `SELECT current_database(), inet_server_addr();` is not the serving cluster, then drop every
-schema except `ponder_rpc_cache_1`, `public` and the system schemas:
-- each `deployment-…` schema;
-- the `reader` views schema;
-- any other Ponder schema.
+**F2 (S-a only). Trim the new cluster to the cache.** Three parts, in order; none is in `record-v3-fly.sh`.
 
-The SE writes the exact `DROP SCHEMA … CASCADE` list from the new cluster's `\dn` before this runs; it is read back by
-the CTO first. Storage is billed on usage, so the drop is also what brings the bill down.
+1. **Read (founder, changes nothing).** On the NEW cluster only, by its ID:
+   ```
+   fly mpg connect nvwq9oz34g4r3kl1 --json -c 'select nspname from pg_namespace order by 1'
+   ```
+   - `--json` runs the query with flyctl's own client: no psql needed (v0.5.32 help).
+   - The answer is schema names only. The founder sends it to the SE.
+2. **The list (SE, then the CTO).**
+   - From that answer, the SE writes the exact `DROP SCHEMA "<name>" CASCADE;` list: every schema except
+     `ponder_rpc_cache_1`, `public` and the system schemas (`pg_*`, `information_schema`). That covers each
+     `deployment-…` schema, the `reader` views schema and any other Ponder schema.
+   - The list is written only from the new cluster's own answer, never from the serving cluster's.
+   - The CTO reads it back before it runs.
+   - A schema the SE cannot place (neither Ponder's nor a system schema): STOP and report; it is not dropped.
+3. **Drop (founder, on the CTO's word).** The approved list, as one file, on the new cluster's ID only:
+   ```
+   fly mpg connect nvwq9oz34g4r3kl1 -f <approved list>.sql
+   ```
+   - With `-f`, psql stops at the first SQL error.
+   - Then re-run part 1. The answer must equal the kept schemas exactly.
+
+Storage is billed on usage, so the drop is also what brings the bill down. Record `storage_used_bytes` (`mpg list
+--json`) before and after.
 
 **F3. The app, attached.**
 ```
 fly apps create nablaz-reader-v3 --org nablaz-labs
-fly mpg attach <NEW_CLUSTER_ID> -a nablaz-reader-v3            # sets DATABASE_URL
-fly secrets set -a nablaz-reader-v3 --stage \
-  READER_ARBITRUM_RPC_URL=… READER_ARBITRUM_GROUNDING_RPC_URL=… READER_BASE_RPC_URL=… READER_BASE_GROUNDING_RPC_URL=… \
-  READER_POLYGON_RPC_URL=… READER_POLYGON_GROUNDING_RPC_URL=… READER_OPTIMISM_RPC_URL=… READER_OPTIMISM_GROUNDING_RPC_URL=… \
-  READER_LINEA_RPC_URL=… READER_LINEA_GROUNDING_RPC_URL=… MCP_CLIENT_IP_HEADER=… NABLAZ_FEED=on NABLAZ_TX=on
-fly secrets list -a nablaz-reader-v3                           # names only; every one listed
+fly mpg attach nvwq9oz34g4r3kl1 -a nablaz-reader-v3 > /dev/null   # sets DATABASE_URL; its stdout carries the password
+<NAME=VALUE lines on stdin> | fly secrets import -a nablaz-reader-v3 --stage > /dev/null
+fly secrets list -a nablaz-reader-v3 --json                     # names only are read; every one listed
 ```
+- `secrets import` reads `NAME=VALUE` lines from stdin, so no value is ever a process argument or in shell history.
+- `--stage` saves the secrets without updating any Machine: nothing deploys at this step (v0.5.32 help).
+- The 13 lines: the ten `READER_*_RPC_URL`, `MCP_CLIENT_IP_HEADER`, `NABLAZ_FEED=on`, `NABLAZ_TX=on`.
+  - `record-v3-fly.sh secrets` asks for each value without echoing it, fills the last two itself, and prints none.
+  - The founder's list of the 13 names, with where each value is read, was handed over with the script.
 - The values are -next's. Fly does not show secret values, so they come from where the founder keeps them.
 - The Codespace holds only four of the ten RPC URLs.
-- `--stage`: nothing deploys at this step.
 
 **F4. The token (name only; the value never enters a chat, a log or a file in the repo).**
 ```
 fly tokens create deploy -a nablaz-reader-v3 -n "se-codespace nablaz-reader-v3" -x 720h
 ```
+`record-v3-fly.sh token` sends the token (the command's only stdout) to the clipboard, never the screen. `post` clears
+the clipboard.
 Its value goes into the GitHub Codespaces secret **`FLY_API_TOKEN_V3`** for `cyninzf/nablaz-sdk`, beside
 `FLY_API_TOKEN` (`nablaz-reader`) and `FLY_API_TOKEN_NEXT` (`nablaz-reader-next`). It is scoped to the one app: deploy,
 logs, status, certs. It cannot create, restore or destroy clusters, so F1, F2 and F7 stay the founder's. The Codespace
@@ -295,6 +324,5 @@ reader can serve V3 one to two days from now, without regard to when tonight's d
 
 ## 5. What this runbook does not decide
 
-- S-a or S-b (F1).
 - The date of F7.
 - Opening the hosted write door to V3 (R-S250-1): after step 9, on its own word.
