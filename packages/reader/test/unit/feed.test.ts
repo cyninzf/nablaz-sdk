@@ -30,7 +30,7 @@ const record = (kindName: string, b: number, l: number, ts: number) => ({
   id: `42161-${b}-${l}`, ...ev(42161, b, l, ts), kindName, subject: A, writer: A, kind: "0x01", writerAuth: "0x", counterparty: "0x", counterpartyAuth: "0x", policyHash: "0x", policyVersion: 1n, asset: "0x", amount: 7n, obligationRef: "0x", seq: 1n,
 });
 const vpay = (b: number, l: number, ts: number, fundingEntryId: string | null) => ({ id: `v-${b}`, ...ev(42161, b, l, ts), account: A, vault: "0x01", payee: "0x02", value: 9n, token: "0x03", nonce: "0x", submitter: "0x04", transferLogIndex: l + 1, fundingEntryId, settlements: 1, settlementOrdinalInTx: 0, settlementsInTx: 1, calls: null, callsStatus: "x" });
-const perm = (source: "spm" | "delegation_manager", pid: string, b: number, l: number, ts: number) => ({ id: `8453-${source === "spm" ? "spm" : "dm"}-${pid}`, ...ev(8453, b, l, ts), source, subject: A, grantee: "0x05", permissionId: pid, shape: "a", label: "(a) allowance, per period", terms: {}, status: "approved", useCount: 3 });
+const perm = (source: "spm" | "delegation_manager", pid: string, b: number, l: number, ts: number) => ({ id: `8453-${source === "spm" ? "spm" : "dm"}-${pid}`, ...ev(8453, b, l, ts), source, subject: A, grantee: "0x05", permissionId: pid, shape: "a", label: "(a) allowance, per period", terms: {}, status: "approved", firstSeen: source === "spm" ? "approval" : "redemption", useCount: 3 });
 const xpay = (source: "spm" | "delegation_manager", pid: string | null, b: number, l: number, ts: number) => ({ id: `x-${b}-${l}`, ...ev(8453, b, l, ts), source, payer: A, payee: "0x06", token: "0x07", amount: 11n, permissionId: pid, redemptionTx: null, redemptionLogIndex: null });
 
 describe("gate (S213-SE7)", () => {
@@ -98,8 +98,13 @@ describe("items", () => {
     expect(dm!.citations[0]).toEqual({ role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED });
     expect(permissionItems([p, perm("delegation_manager", "0xcd", 33, 0, 303)]).map((i) => [i.kind, i.source, i.citations[0]!.role])).toEqual([
       ["grant", "coinbase:spend_permission", "permission"],
-      ["grant", "metamask:delegation", "permission"],
+      ["grant-seen-at-use", "metamask:delegation", "permission"],
     ]);
+  });
+
+  it("S251: only a permission first named by its approval is a grant; one first seen by use or revocation is not", () => {
+    const kinds = (["approval", "use", "redemption", "revocation"] as const).map((firstSeen, i) => permissionItems([{ ...perm("spm", `0x0${i}`, 40 + i, 0, 400 + i), firstSeen }])[0]!.kind);
+    expect(kinds).toEqual(["grant", "grant-seen-at-use", "grant-seen-at-use", "revocation"]);
   });
 
   it("no amount, value, count or total reaches an item, though the rows carry them; no banned word either", () => {

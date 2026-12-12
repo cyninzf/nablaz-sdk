@@ -31,15 +31,21 @@ import {
 import { HISTORY_SETTLED_SECONDS } from "../../src/api/feed.ts";
 
 const DAY = 86_400n;
+/** kindName: record_entries' kind_name, or external_permissions' first_seen (S251). */
 type Item = { table: CountTable; chainId: number; ts: bigint; kindName?: string };
 
 /** The feed kind of an item as the feed defines it (src/api/feed.ts), or null when the feed does not carry it. */
 const feedKind = (i: Item) =>
-  i.table === "record_entries" ? ({ ACCOUNT_OPENED: "account", GRANT_SET: "grant" } as Record<string, string>)[i.kindName!] ?? null : i.table === "external_permissions" ? "grant" : "payment";
+  i.table === "record_entries"
+    ? ({ ACCOUNT_OPENED: "account", GRANT_SET: "grant" } as Record<string, string>)[i.kindName!] ?? null
+    : i.table === "external_permissions"
+      ? ({ approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" } as Record<string, string>)[i.kindName!]!
+      : "payment";
+const ZERO_KINDS = { account: 0, grant: 0, payment: 0, "grant-seen-at-use": 0, revocation: 0 };
 
 /** The naive answer: every feed item before the cutoff, by chain and kind. */
 function naive(items: Item[], cutoff: bigint, chains: number[]) {
-  const byChain: Record<string, Record<string, number>> = Object.fromEntries(chains.map((c) => [String(c), { account: 0, grant: 0, payment: 0 }]));
+  const byChain: Record<string, Record<string, number>> = Object.fromEntries(chains.map((c) => [String(c), { ...ZERO_KINDS }]));
   for (const i of items) {
     const k = feedKind(i);
     if (k && i.ts < cutoff && byChain[String(i.chainId)]) byChain[String(i.chainId)]![k]!++;
@@ -81,7 +87,7 @@ function rig(items: Item[], o: { chains?: number[]; indexed?: Record<number, big
         if (i.table !== t || i.ts < from || i.ts >= to) continue;
         if (t === "record_entries" && !feedKind(i)) continue;
         const key = `${i.chainId}:${i.kindName ?? ""}`;
-        const g = groups.get(key) ?? { chain_id: i.chainId, ...(t === "record_entries" ? { k: i.kindName } : {}), n: 0 };
+        const g = groups.get(key) ?? { chain_id: i.chainId, ...(t === "record_entries" || t === "external_permissions" ? { k: i.kindName } : {}), n: 0 };
         g.n++;
         groups.set(key, g);
       }
@@ -105,7 +111,8 @@ function record(): Item[] {
     for (let h = 0n; h < 24n; h += 5n) {
       const ts = base + d * DAY + h * 3600n;
       out.push({ table: "external_payments", chainId: 8453, ts }, { table: "external_payments", chainId: 42161, ts: ts + 7n });
-      if (h % 2n === 0n) out.push({ table: "external_permissions", chainId: 8453, ts: ts + 1n });
+      // S251: a permission's kind is the log that first named it; only an approval is a grant.
+      if (h % 2n === 0n) out.push({ table: "external_permissions", chainId: 8453, ts: ts + 1n, kindName: (["approval", "use", "redemption", "revocation"] as const)[Number(d % 4n)] });
       if (d % 9n === 0n) out.push({ table: "vault_payments", chainId: 42161, ts: ts + 2n });
     }
   }
@@ -175,7 +182,10 @@ describe("live counter", () => {
     expect(s.asOf).toEqual({ cutoff: cutoff.toString(), cutoffUtc: new Date(Number(cutoff) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z"), settledSeconds: 3600 });
     expect(byChainCounts(s)).toEqual(naive(items, cutoff, r.chains));
     expect(s.feedItems.byKind.account).toBe(1);
-    expect(s.feedItems.total).toBe(Object.values(naive(items, cutoff, r.chains)).reduce((a, k) => a + k.account! + k.grant! + k.payment!, 0));
+    expect(s.feedItems.total).toBe(Object.values(naive(items, cutoff, r.chains)).reduce((a, k) => a + Object.values(k).reduce((x, y) => x + y, 0), 0));
+    // S251: only a permission first seen by its approval is a grant; the rest are counted under their own kinds.
+    expect(s.feedItems.byKind["grant-seen-at-use"]).toBeGreaterThan(0);
+    expect(s.feedItems.byKind.revocation).toBeGreaterThan(0);
     expect(s.feedItems.total).toBeLessThan(items.length - 2); // items after the cutoff exist and are not in it
     expect(s.refreshSeconds).toBe(COUNT_REFRESH_MS / 1000);
   });
@@ -272,7 +282,7 @@ describe("live counter", () => {
     const r = rig([]);
     await r.settle();
     const s = liveOf(r);
-    expect(s.feedItems).toEqual({ total: 0, byKind: { account: 0, grant: 0, payment: 0 }, byChain: { "8453": { total: 0, byKind: { account: 0, grant: 0, payment: 0 } }, "42161": { total: 0, byKind: { account: 0, grant: 0, payment: 0 } } } });
+    expect(s.feedItems).toEqual({ total: 0, byKind: ZERO_KINDS, byChain: { "8453": { total: 0, byKind: ZERO_KINDS }, "42161": { total: 0, byKind: ZERO_KINDS } } });
   });
 
   it("items on a chain that is not enabled are not counted, and logged", async () => {
@@ -322,7 +332,7 @@ describe("count SQL (PGlite)", () => {
     const S = "deployment-test";
     await pg.exec(`create schema "${S}"`);
     for (const t of COUNT_TABLES) {
-      await pg.exec(`create table "${S}".${t} (chain_id integer not null, block_timestamp numeric(78) not null, block_number numeric(78) not null, log_index integer not null${t === "record_entries" ? ", kind_name text not null, authority_ignored boolean not null default false" : ""})`);
+      await pg.exec(`create table "${S}".${t} (chain_id integer not null, block_timestamp numeric(78) not null, block_number numeric(78) not null, log_index integer not null${t === "record_entries" ? ", kind_name text not null, authority_ignored boolean not null default false" : t === "external_permissions" ? ", first_seen text not null" : ""})`);
       await pg.exec(`create index ${t}_feed on "${S}".${t} (block_timestamp, chain_id, block_number, log_index)`);
     }
     await pg.exec(`create table "${S}"._ponder_meta (key text primary key, value jsonb not null)`);
@@ -330,7 +340,7 @@ describe("count SQL (PGlite)", () => {
     await pg.exec(`create table "${S}"._ponder_checkpoint (chain_name text primary key, chain_id bigint not null, latest_checkpoint varchar(75) not null)`);
     const items = record();
     for (const i of items)
-      await pg.query(`insert into "${S}".${i.table} values (${i.chainId}, ${i.ts}, 1, 0${i.table === "record_entries" ? `, '${i.kindName}'` : ""})`);
+      await pg.query(`insert into "${S}".${i.table} values (${i.chainId}, ${i.ts}, 1, 0${i.kindName ? `, '${i.kindName}'` : ""})`);
     const top = 1_990_000_000n - 7n * DAY;
     for (const [name, id] of [["base", 8453], ["arbitrum", 42161]] as const)
       await pg.query(`insert into "${S}"._ponder_checkpoint values ('${name}', ${id}, '${encodeCheckpoint({ blockTimestamp: top + 3600n, chainId: BigInt(id), blockNumber: 5n, transactionIndex: 0n, eventType: 5, eventIndex: 0n })}')`);
@@ -346,6 +356,8 @@ describe("count SQL (PGlite)", () => {
     expect(readyOf((await pg.query(readySql(S))).rows[0] as never)).toBe(true);
 
     for (const t of COUNT_TABLES) expect(countSql(S, t, 1n, 2n)).toMatch(/where block_timestamp >= 1::numeric\(78\) and block_timestamp < 2::numeric\(78\)( and kind_name in \('ACCOUNT_OPENED','GRANT_SET'\) and not authority_ignored)? group by/);
+    // S251: permissions are counted by the log that first named them.
+    expect(countSql(S, "external_permissions", 1n, 2n)).toMatch(/group by chain_id, first_seen$/);
 
     // S248 ruling 3: an entry the reader ignored (authority after a hand-off to NablaRecordV3) is never counted. One
     // ignored GRANT_SET per chain, inside the counted window and as the earliest row (so firstSql must skip it too);

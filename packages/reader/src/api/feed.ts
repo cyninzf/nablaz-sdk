@@ -6,7 +6,11 @@
 //   vault payment's authorization is its PAY_AUTHORIZED record entry (fundingEntryId); a spend-permission or
 //   delegation payment's is the log that first named its permission object (the external_permissions row). An
 //   authorization that is not indexed is cited as not determinable, never omitted.
-// - grant: a NablaZ GRANT_SET record entry, or a spend permission / delegation (external_permissions).
+// - grant: a NablaZ GRANT_SET record entry, or a spend permission first seen by its SpendPermissionApproved
+//   (external_permissions, firstSeen "approval").
+// - grant-seen-at-use (S251): a spend permission or delegation the reader first saw when it was used or redeemed
+//   (firstSeen "use" or "redemption"): its grant is not on chain in the indexed range, so it is not served as one.
+// - revocation (S251): a spend permission first seen by its SpendPermissionRevoked (firstSeen "revocation").
 // - account: a NablaZ account's first appearance on the record, its ACCOUNT_OPENED entry.
 // Every item: chainId, kind, subject, source (verbatim from the fact builders in src/read.ts), block, logIndex,
 // timestamp (epoch seconds) and timestampUtc (R-S205-5), and its citations. No amount field, and no count or
@@ -36,8 +40,11 @@ export const AUTHORIZATION_NOT_INDEXED = `${NOT_DETERMINABLE}: authorization not
 export const FEED_ENV = "NABLAZ_FEED";
 export const feedEnabled = (env: Record<string, string | undefined> = process.env) => env[FEED_ENV] === "on";
 
-export type FeedKind = "account" | "grant" | "payment";
-const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2 };
+export type FeedKind = "account" | "grant" | "payment" | "grant-seen-at-use" | "revocation";
+// The ranks are in the cursor: existing kinds keep theirs.
+const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2, "grant-seen-at-use": 3, revocation: 4 };
+/** external_permissions.firstSeen → feed kind (S251): only an approval is a grant. */
+export const PERMISSION_FEED_KIND: Record<string, FeedKind> = { approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" };
 
 export type FeedCitation =
   | { role: "authorization" | "settlement" | "entry" | "permission"; block: string; tx: Hex; logIndex: number }
@@ -134,10 +141,10 @@ export function recordItems(rows: Row[]): FeedItem[] {
   });
 }
 
-/** Spend permissions and delegations: grants. The source comes from permissionFacts. */
+/** Spend permissions and delegations, by the log that first named them (PERMISSION_FEED_KIND). The source comes from permissionFacts. */
 export function permissionItems(rows: Row[]): FeedItem[] {
   const sources = permissionFacts(rows).map((f) => f.source);
-  return rows.map((r, i) => item("grant", r, r.subject, sources[i]!, [evidenceCite("permission", r)]));
+  return rows.map((r, i) => item(PERMISSION_FEED_KIND[String(r.firstSeen)] ?? "grant-seen-at-use", r, r.subject, sources[i]!, [evidenceCite("permission", r)]));
 }
 
 /** NablaZ vault payments, each paired with its PAY_AUTHORIZED entry (`entries` by record_entries.id). */

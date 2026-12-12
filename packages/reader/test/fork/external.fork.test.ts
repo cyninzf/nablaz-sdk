@@ -317,9 +317,13 @@ describe.each([42161, 8453] as const)("GET /feed and GET /ready/head, chain %i (
     }
   });
 
-  it("one item per spend permission or delegation (grant) and per payment, each from the tables; payments cite both halves", () => {
+  it("one item per spend permission or delegation and per payment, each from the tables; payments cite both halves", () => {
     const all = items();
-    const grants = all.filter((i) => i.kind === "grant");
+    // S251: a permission's kind is the log that first named it; only an approval is a grant.
+    const PERMISSION_KINDS = ["grant", "grant-seen-at-use", "revocation"];
+    const grants = all.filter((i) => PERMISSION_KINDS.includes(i.kind));
+    const firstSeen = new Map(t().external_permissions.map((r) => [`${r.tx_hash}-${r.log_index}`, String(r.first_seen)]));
+    for (const g of grants) expect(g.kind).toBe(({ approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" } as Record<string, string>)[firstSeen.get(`${g.citations[0].tx}-${g.citations[0].logIndex}`)!]);
     const payments = all.filter((i) => i.kind === "payment");
     expect(all.filter((i) => i.kind === "account")).toEqual([]); // external sources only: no NablaZ record
     expect(grants.length).toBe(t().external_permissions.length);
