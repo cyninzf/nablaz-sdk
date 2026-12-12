@@ -119,11 +119,13 @@ is a read over public logs.
   source starts at Y" while the indexer is below the source's start), and every fact that is not
   determinable, stated as text.
 
-Every permission label has one of five shapes:
+Every permission label has one of five shapes. An EIP-3009 authorized transfer (`eip3009:authorized_transfer`) is
+not a permission object: its fact carries the shape `rail` and the label `EIP-3009 authorized transfer`, never
+(a)–(e).
 
 | Shape | Label | Where it comes from |
 |---|---|---|
-| (a) | allowance, per period / total / per call / per execution / streamed | Coinbase spend permissions; MetaMask amount enforcers; NablaZ CAM V4 windows ("within mandate by construction" for a canonical NablaZ account) |
+| (a) | allowance, per period / total / per call / per execution / streamed | Coinbase spend permissions; MetaMask amount enforcers; NablaZ CAM windows ("within mandate by construction" for a canonical NablaZ account whose mandate is CAM V4 or V5) |
 | (b) | exact execution, once / N times / count unbounded | MetaMask exact-call enforcers; the count from `LimitedCallsEnforcer` or a single-use enforcer |
 | (c) | not determinable | an enforcer in no vendor list, terms that do not decode, a non-canonical NablaZ account |
 | (d) | no limit on amount or call | a delegation whose caveats only restrict the call or the redeemer |
@@ -202,11 +204,12 @@ may still answer, from the last checkpoint the index settled, and every such ans
 - through MCP, the first text part reads `chain <chainId>, as of block <asOfBlock>, NOT CURRENT: indexed as of <asOf>`
   and the second is the dated body.
 
-An answer without `"current": false` is a current one, byte for byte the answer the door gave before. A reader
-with nothing settled to date (a fresh deploy still backfilling, an index rebuilding after a restart, or a
-`/count` still warming) answers 503 `{"ready":false}` as before. `GET /ready` itself is unchanged: 503
-`{"ready":false}` whenever the index is not current. `GET /read/:chainId/tx/:txHash` does not date: it answers
-503 `{"ready":false}` until the index is current.
+An answer without `"current": false` is a current one, byte for byte the answer the door gave before. When the index
+is behind and has nothing settled to date (a fresh deploy still backfilling, an index rebuilding after a restart,
+or a `/count` still warming), the door answers 503 `{"ready":false}` instead of a dated answer. A warming `/count` on
+a current index is not dated: it answers 200 with `live.ready: false` and its progress, and gives no number.
+`GET /ready` itself is unchanged: 503 `{"ready":false}` whenever the index is not current.
+`GET /read/:chainId/tx/:txHash` does not date: it answers 503 `{"ready":false}` until the index is current.
 
 Admission entries for gateways and sandboxes (Bifrost, Kong AI Gateway, LiteLLM, NemoClaw/OpenShell):
 [docs/reader/gateway-admission.md](docs/reader/gateway-admission.md).
@@ -300,6 +303,10 @@ pnpm --silent mcp                    # = cd packages/mcp && pnpm start
 
 stdout carries the protocol, so launch it without anything that prints to stdout first (`pnpm` without
 `--silent` prints a banner). For an MCP client that launches stdio servers from a JSON config:
+
+The server's name is `nablaz-read` (the key below, and the name it reports to the client). The MCP Registry lists
+the same server as `io.nablaz/reader` (`server.json`): the registry's reverse-DNS form of the name, not a second
+server.
 
 ```json
 {

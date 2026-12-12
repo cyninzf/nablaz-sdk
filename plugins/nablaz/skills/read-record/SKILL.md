@@ -92,13 +92,14 @@ Each fact has `source`, `label`, `shape`, `terms`, `cite` (`chainId`, `block`, `
 |---|---|---|
 | `nablaz:record` | a `RecordEntry` about the address | the account's NablaZ label if the account wrote it; otherwise (e), naming the writer |
 | `nablaz:vault_payment` | a grantee-vault settlement: USDC `AuthorizationUsed` paired with its `Transfer` | the account's NablaZ label, or (c) when the account has no NablaZ label |
-| `coinbase:spend_permission` | a `SpendPermissionApproved` (status and use count included) | `(a) allowance, per period` |
+| `coinbase:spend_permission` | a Coinbase spend permission, first written by its `SpendPermissionApproved`, by its `SpendPermissionRevoked`, or, when the approval is before the indexed range, by its first `SpendPermissionUsed` (`status: observed-by-use-only`, terms not seen); status and use count included | `(a) allowance, per period` |
 | `coinbase:spend_permission_payment` | a `SpendPermissionUsed` | its permission's label |
 | `metamask:delegation` | a redeemed delegation, with every caveat decoded | its shape from the caveats |
 | `metamask:delegation_payment` | an ERC-20 `Transfer` from the delegator in a redemption's transaction | its delegation's label, or (c) if that delegation row is not indexed |
 | `metamask:redemption` | a `RedeemedDelegation`, whether or not it moved value | its shape from the caveats |
 | `agent_credit_lines` | `Borrowed`, `Repaid` or `Defaulted` at a registered lender | (e), naming the lender |
 | `erc8004:feedback_grounding` | an ERC-8004 `NewFeedback` about an agentId whose agentWallet or owner the subject has been, with its grounding | (e), naming the rater |
+| `eip3009:authorized_transfer` | an EIP-3009 `AuthorizationUsed` on the chain's USDC (Base), with the paired `Transfer`, the final receiver and the executor; on the authorizer's page | `EIP-3009 authorized transfer`, shape `rail` (below) |
 
 To cite a fact, give `cite` and `reproduce`. `reproduce` is a `cast` command. It reads the RPC URL from
 the chain's variable: `$ARB_ONE_RPC_URL` (42161), `$BASE_RPC_URL` (8453), `$POLYGON_RPC_URL` (137), `$OPTIMISM_RPC_URL` (10) and `$LINEA_RPC_URL` (59144) (`packages/reader/src/oneliners.ts`, `RPC_VAR`; README, "Citation rule"). A vault payment's citation has two parts:
@@ -110,11 +111,13 @@ counterparty. The counterparty is `terms.payee`, the `Transfer` recipient (READM
 
 ## The five label shapes
 
-Every label has one of five shapes (`packages/reader/src/labels.ts`, `LABEL`; R-S189-3 AMENDED 3):
+Every permission label has one of five shapes (`packages/reader/src/labels.ts`, `LABEL`; R-S189-3 AMENDED 3). An
+EIP-3009 authorized transfer is not a permission object: its fact carries `shape: "rail"` and the label
+`EIP-3009 authorized transfer`, never (a)–(e) (`packages/reader/src/read.ts`, `RAIL_SHAPE`). Relay it as written.
 
 - **(a) allowance.** The amount is bounded. The label lists how: per period, total, per call, per
   execution or streamed, for example `(a) allowance, per period`. A NablaZ account whose implementation is
-  canonical and whose mandate is CAM V4 carries `(a) within mandate by construction`.
+  canonical and whose mandate is CAM V4 or CAM V5 carries `(a) within mandate by construction`.
 - **(b) exact execution once / N times / count unbounded.** The call is fixed. The count comes from
   `LimitedCallsEnforcer` or from a single-use enforcer: `(b) exact execution, once`,
   `(b) exact execution, 3 times`, or `(b) exact execution, count unbounded` when nothing bounds the count.
@@ -122,7 +125,7 @@ Every label has one of five shapes (`packages/reader/src/labels.ts`, `LABEL`; R-
   `(b) exact execution: approval revocation, no value` (R-S189-7).
 - **(c) not determinable.** The reader cannot state the bound: an enforcer in no vendor list, terms that
   do not decode, or a NablaZ account whose implementation is not canonical or whose mandate code hash is
-  not CAM V4's. `notes` gives the reason for each such fact.
+  not CAM V4's or CAM V5's. `notes` gives the reason for each such fact.
 - **(d) no limit on amount or call.** The caveats restrict only the call target or the redeemer, so they
   limit neither the amount nor the call.
 - **(e) third-party attestation, writer named.** Another party wrote the fact, and the label ends with that
@@ -133,10 +136,10 @@ group is (d), otherwise (c) if any group is (c), otherwise `any of {…}`, with 
 `anyOf` (`labels.ts`, `weakest`).
 
 A NablaZ account is canonical when its `Upgraded` events name only implementations in the
-`currentAccountImpl` lineage, {NablaAccountV3, NablaAccountV3_1}, after at most one first `Upgraded` to
+`currentAccountImpl` lineage, {NablaAccountV3, NablaAccountV3_1, NablaAccountV3_2}, after at most one first `Upgraded` to
 the bootstrap (R-S189-4 AMENDED 2). The lineage is
 `packages/reader/src/generated/account-lineage.json`, copied from nablaz-protocol
-`script/expected/permanent-arbitrum.txt` at d6aaba99. Any other implementation makes the account's
+`script/expected/permanent-arbitrum.txt` at 1ab54ecd. Any other implementation makes the account's
 label `(c) not determinable`.
 
 ## Rules
@@ -217,7 +220,8 @@ relay a read:
 - no score, verdict or ranking of an address;
 - no "trust", "reputation" or "credit bureau" wording;
 <!-- banned:end -->
-- no label beyond the five shapes, and no shape inferred where the reader wrote (c);
+- no label beyond the five shapes (and `rail` for an EIP-3009 authorized transfer), and no shape inferred where the
+  reader wrote (c);
 - never "an agent" for a payer;
 - never a claim that nothing happened, only "nothing indexed" in the stated range;
 - never a conclusion that two payees are or are not the same person: chain data cannot show it.
