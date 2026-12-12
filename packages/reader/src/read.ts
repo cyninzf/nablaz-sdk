@@ -20,7 +20,14 @@ export const OUTSTANDING_AUTHORIZATIONS =
 export const NOT_DETERMINABLE = "not determinable";
 
 /** R-S190-5: a redemption with no same-transaction Transfer, stated as the fact. */
-export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this tx; not a payment (R-S189-5)";
+/** S251 A1: a redemption's own executions are its batch's window, not the whole tx (src/delegation.ts redemptionWindow). */
+export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)";
+/** S251 A1: the delegator's Transfers in the batch went to another redemption of the batch, or are ambiguous. */
+export const TRANSFER_NOT_THIS_REDEMPTION =
+  "the delegator's ERC-20 Transfers in this redemption's executions are assigned to another redemption of the same batch, or are ambiguous; see the delegation_payment facts in this tx";
+/** S251 A1: an ambiguous delegation payment names no permission; the read says which redemptions it could be. */
+export const ambiguousPayment = (candidates: number[]) =>
+  `${NOT_DETERMINABLE}: the evidence does not identify which redemption made this Transfer (RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx); no permission is assigned`;
 
 /** A source's indexed range: from its start block to the block the read is taken at. */
 export type IndexedRange = { from: number | null; to: bigint };
@@ -455,7 +462,12 @@ export function paymentFacts(rows: Row[], permissions: Map<string, Row>): Fact[]
       shape: p?.shape ?? "c",
       terms: {
         ...plain(r, ["payer", "payee", "token", "amount", "permissionId", "redemptionTx", "redemptionLogIndex"]),
-        ...(p ? {} : { permission: `${NOT_DETERMINABLE}: permission row not indexed` }),
+        ...(r.assignment ? { assignment: r.assignment } : {}),
+        ...(r.assignment === "ambiguous"
+          ? { permission: ambiguousPayment((r.candidateRedemptions as number[]) ?? []) }
+          : p
+            ? {}
+            : { permission: `${NOT_DETERMINABLE}: permission row not indexed` }),
       },
       cite: cite(r),
       reproduce: r.reproduce,
@@ -486,7 +498,7 @@ export function redemptionFacts(rows: Row[]): Fact[] {
       ...plain(r, ["rootDelegator", "redeemer", "delegate", "delegator", "authority", "hop", "delegationHash", "hadTransfer"]),
       enforcers: r.enforcers,
       ...(r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
-      payment: r.hadTransfer ? "see the delegation_payment facts in this tx" : NO_TRANSFER,
+      payment: r.hadTransfer ? "see the delegation_payment facts in this tx" : Number(r.windowTransfers ?? 0) > 0 ? TRANSFER_NOT_THIS_REDEMPTION : NO_TRANSFER,
     },
     cite: cite(r),
     reproduce: r.reproduce,

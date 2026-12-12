@@ -3,10 +3,13 @@
 // (test/fixtures/s251-dm-redemption-receipts.json) and asserts the stored payment rows.
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { Hex } from "viem";
+import { encodeAbiParameters, getAbiItem, type Hex } from "viem";
 import { handlers, memoryDb, ponder } from "./handler-harness";
-import { REDEEMED_DELEGATION_TOPIC, decodeRedeemedDelegation, delegationHash, type ReceiptLogLike } from "../../src/delegation";
+import { DelegationManagerAbi, REDEEMED_DELEGATION_TOPIC, decodeRedeemedDelegation, delegationHash, type ReceiptLogLike } from "../../src/delegation";
 import * as schema from "../../ponder.schema";
+
+import { NO_TRANSFER, TRANSFER_NOT_THIS_REDEMPTION, ambiguousPayment, paymentFacts, redemptionFacts } from "../../src/read";
+import { bannedHits } from "../../lib/wording";
 import fx from "../fixtures/s251-dm-redemption-receipts.json" with { type: "json" };
 
 vi.mock("ponder:registry", () => ({ ponder }));
@@ -16,8 +19,8 @@ type Fx = { chainId: number; blockNumber: string | number; logs: ReceiptLogLike[
 const receipts = fx.receipts as unknown as Record<string, Fx>;
 
 /** Every RedeemedDelegation in the tx through the handler, in log order; the rows stored. */
-async function index(txHash: string) {
-  const r = receipts[txHash]!;
+async function index(txHash: string, logsOf: (logs: ReceiptLogLike[]) => ReceiptLogLike[] = (l) => l) {
+  const r = { ...receipts[txHash]!, logs: logsOf(receipts[txHash]!.logs) };
   const { db, rows } = memoryDb();
   const context = { chain: { id: r.chainId }, client: { getTransactionReceipt: async () => ({ logs: r.logs }) }, db };
   const run = handlers.get("DelegationManager:RedeemedDelegation")!;
@@ -55,5 +58,52 @@ describe("S251 A1: a batch's Transfers go to the redemption their terms identify
     expect(one.payments.map((p) => [p.logIndex, p.redemptionLogIndex]).sort()).toEqual([[6, 8], [9, 10]]);
     const after = await index("0xf43b6dae76386f7b673e1041064c2841180c0c251dd9a99ae58aecca1b4ac711");
     expect(after.payments).toEqual([]);
+  });
+});
+
+// The same receipt with every RedeemedDelegation's caveats filtered: the batch, its window and its Transfers unchanged.
+const RD_DATA = getAbiItem({ abi: DelegationManagerAbi, name: "RedeemedDelegation" }).inputs.filter((i) => !("indexed" in i && i.indexed));
+const withCaveats = (keep: (enforcer: string) => boolean) => (logs: ReceiptLogLike[]) =>
+  logs.map((l) => {
+    if (l.topics[0] !== REDEEMED_DELEGATION_TOPIC) return l;
+    const d = decodeRedeemedDelegation(l).delegation;
+    return { ...l, data: encodeAbiParameters(RD_DATA, [{ ...d, caveats: d.caveats.filter((c) => keep(c.enforcer)) }]) };
+  });
+const EXACT_EXECUTION = "0x146713078d39ecc1f5338309c28405ccf85abfbb";
+
+describe("S251 A1: where the evidence does not identify exactly one redemption", () => {
+  it("no exact-call term: both Transfers are stored once, ambiguous, with no permission guessed", async () => {
+    const { payments, redemptions } = await index(TWO_IN_ONE, withCaveats((e) => e.toLowerCase() !== EXACT_EXECUTION));
+    expect(payments.map((p) => [p.logIndex, p.permissionId, p.redemptionLogIndex, p.assignment, p.candidateRedemptions]).sort()).toEqual([
+      [2, null, null, "ambiguous", [5, 6]],
+      [4, null, null, "ambiguous", [5, 6]],
+    ]);
+    expect(Object.fromEntries(redemptions.map((r) => [r.logIndex, [r.hadTransfer, r.windowTransfers]]))).toEqual({ 5: [false, 2], 6: [false, 2] });
+  });
+
+  it("the read says so: the payment is (c) with the candidate redemptions, and each redemption points to the payments", async () => {
+    const { payments, redemptions } = await index(TWO_IN_ONE, withCaveats((e) => e.toLowerCase() !== EXACT_EXECUTION));
+    const [f] = paymentFacts([payments[0]!], new Map());
+    expect(f!.shape).toBe("c");
+    expect(f!.terms).toMatchObject({ assignment: "ambiguous", permission: ambiguousPayment([5, 6]), permissionId: null });
+    expect(ambiguousPayment([5, 6])).toBe(
+      "not determinable: the evidence does not identify which redemption made this Transfer (RedeemedDelegation logs 5, 6 in this tx); no permission is assigned",
+    );
+    expect(redemptionFacts(redemptions).map((x) => (x.terms as { payment: string }).payment)).toEqual([TRANSFER_NOT_THIS_REDEMPTION, TRANSFER_NOT_THIS_REDEMPTION]);
+    expect(bannedHits(ambiguousPayment([5, 6]) + TRANSFER_NOT_THIS_REDEMPTION + NO_TRANSFER)).toEqual([]);
+  });
+
+  it("a redemption whose own window is empty says its executions, not the tx, had no Transfer (0xf43b6dae…: Transfer@6 is after it)", async () => {
+    const { redemptions } = await index("0xf43b6dae76386f7b673e1041064c2841180c0c251dd9a99ae58aecca1b4ac711");
+    expect(redemptionFacts(redemptions).map((x) => (x.terms as { payment: string }).payment)).toEqual([NO_TRANSFER]);
+    expect(NO_TRANSFER).toBe("no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)");
+  });
+
+  it("assigned by terms, the payment says how it was assigned", async () => {
+    const { payments } = await index(TWO_IN_ONE);
+    expect(payments.map((p) => [p.logIndex, p.assignment, p.candidateRedemptions]).sort()).toEqual([
+      [2, "terms", [5]],
+      [4, "terms", [6]],
+    ]);
   });
 });

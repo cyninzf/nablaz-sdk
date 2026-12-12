@@ -12,6 +12,7 @@ import { cShareOverIndex, formatShare } from "../../lib/c-share";
 import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from "../../src/grounding-rpc";
 import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type LabelledPayment } from "../../src/read";
 import { CHAINS } from "../../src/chains";
+import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, type ReceiptLogLike } from "../../src/delegation";
 import { render } from "../../src/oneliners";
 import { EPOCH_KEYS, utcOf } from "../../src/api/utc";
 import { UPSTREAM, UPSTREAM_BASE, indexOnce, redact, stopAndDump, type Served, type Tables } from "./harness";
@@ -140,10 +141,39 @@ describe.each([42161, 8453] as const)("chain %i, external sources", (chainId) =>
       const ours = t().external_payments.filter((p) => p.redemption_tx === r.tx_hash && p.payer === r.root_delegator);
       expect(ours.length, r.tx_hash as string).toBe(erc20.length);
     }
-    // A redemption with no Transfer writes no payment row.
+    // A redemption with no Transfer writes no payment row against itself.
     for (const r of t().external_redemptions.filter((x) => !x.had_transfer)) {
-      expect(t().external_payments.filter((p) => p.redemption_tx === r.tx_hash && p.payer === r.delegator)).toEqual([]);
+      expect(t().external_payments.filter((p) => p.redemption_tx === r.tx_hash && Number(p.redemption_log_index) === Number(r.log_index))).toEqual([]);
     }
+  });
+
+  it("(5) payments, S251 A1: each Transfer's redemption_log_index is the assignment the receipt's own logs give", async () => {
+    const client = createPublicClient({ transport: http(chainId === 8453 ? UPSTREAM_BASE! : UPSTREAM!) }) as PublicClient;
+    const manager = CHAINS[chainId]!.external.DelegationManager as Address;
+    const txs = [...new Set(t().external_payments.filter((p) => p.source === "delegation_manager").map((p) => p.tx_hash as Hex))];
+    expect(txs.length).toBeGreaterThan(0);
+    let compared = 0;
+    for (const tx of txs) {
+      const receipt = await client.getTransactionReceipt({ hash: tx });
+      const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
+      const expected = new Map<number, number | null>();
+      for (const rd of logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(manager)))
+        for (const a of assignBatchTransfers(logs, manager, rd.logIndex).assignments) expected.set(a.transfer.logIndex, a.redemptionLogIndex);
+      const ours = t().external_payments.filter((p) => p.source === "delegation_manager" && p.tx_hash === tx);
+      expect(new Map(ours.map((p) => [Number(p.log_index), p.redemption_log_index === null ? null : Number(p.redemption_log_index)])), tx).toEqual(expected);
+      for (const p of ours) {
+        if (p.redemption_log_index === null) {
+          expect(p.assignment, tx).toBe("ambiguous");
+          expect(p.permission_id, tx).toBeNull();
+          continue;
+        }
+        const red = t().external_redemptions.find((r) => r.tx_hash === tx && Number(r.log_index) === Number(p.redemption_log_index));
+        expect(red, `${tx} log ${p.log_index}`).toBeDefined();
+        expect(lc(p.permission_id), `${tx} log ${p.log_index}`).toBe(lc(red!.delegation_hash));
+        compared++;
+      }
+    }
+    expect(compared).toBeGreaterThan(0);
   });
 
   it("(4) SpendPermissionUsed by account: the rendered line through cast equals the reader's payment rows", () => {

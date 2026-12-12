@@ -5,7 +5,7 @@ import { ponder, type Context } from "ponder:registry";
 import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissionEvents, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
-import { delegationHash, hopOf, redemptionTransfersFrom, type Delegation, type ReceiptLogLike } from "./delegation";
+import { assignBatchTransfers, delegationHash, hopOf, type Delegation, type ReceiptLogLike } from "./delegation";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
@@ -143,14 +143,18 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   const from = sourceStart(chainId, "DelegationManager");
   const ev = evidence(chainId, event.block, event.transaction.hash, event.log, render("5-redeemed-delegation", { chainId, rootDelegator, from }));
 
-  // A redemption is not a payment. Only an ERC-20 Transfer from the delegator, or the root delegator, inside this
-  // redemption's executions is (S251: after the previous batch's RedeemedDelegation, before this batch's; a Transfer
-  // elsewhere in the tx is not this redemption's). The manager emits one event per hop with the root as topic1, so
-  // each Transfer is written once: by the hop whose delegator sent it.
+  // A redemption is not a payment. Only an ERC-20 Transfer from a delegator inside its batch's executions is (S251:
+  // after the previous batch's RedeemedDelegation, before this batch's first). S251 A1: a batch can hold several
+  // redemptions (one per hop, or several delegations redeemed together), so each Transfer is assigned to the one
+  // redemption whose decoded terms identify it, or marked ambiguous (src/delegation.ts assignBatchTransfers). Every
+  // handler of the batch computes the same assignment; each writes its own Transfers, and the batch's first
+  // redemption by the sender writes the ambiguous ones.
   const receipt = await context.client.getTransactionReceipt({ hash: ev.txHash });
   const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
-  const fromEither = redemptionTransfersFrom(logs, event.log.address, ev.logIndex, [d.delegator, rootDelegator]);
-  const fromThisHop = fromEither.filter((t) => lc(t.from) === lc(d.delegator));
+  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex);
+  const bySender = assignments.filter((a) => lc(a.transfer.from) === lc(d.delegator));
+  const mine = bySender.filter((a) => a.redemptionLogIndex === ev.logIndex);
+  const ambiguousHere = bySender.filter((a) => a.redemptionLogIndex === null && Math.min(...a.candidates) === ev.logIndex);
 
   const enforcers = json(shape.enforcers);
   await context.db.insert(externalRedemptions).values({
@@ -166,7 +170,8 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     enforcers,
     shape: shape.shape,
     label: shape.label,
-    hadTransfer: fromEither.length > 0,
+    hadTransfer: mine.length > 0,
+    windowTransfers: bySender.length,
   });
 
   const pid = `${chainId}-dm-${hash}`;
@@ -189,23 +194,25 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
       useCount: 1,
     });
 
-  for (const t of fromThisHop) {
+  for (const a of [...mine, ...ambiguousHere]) {
+    const t = a.transfer;
     const tLog = logs.find((l) => l.logIndex === t.logIndex)!;
-    await context.db
-      .insert(externalPayments)
-      .values({
-        id: rowId(chainId, ev.txHash, t.logIndex),
-        ...evidence(chainId, event.block, ev.txHash, tLog, render("5-delegator-transfer", { chainId, tx: ev.txHash, rootDelegator: t.from })),
-        source: "delegation_manager",
-        payer: t.from,
-        payee: t.to,
-        token: t.token,
-        amount: t.amount,
-        permissionId: hash,
-        redemptionTx: ev.txHash,
-        redemptionLogIndex: ev.logIndex,
-      })
-      .onConflictDoNothing();
+    const ambiguous = a.redemptionLogIndex === null;
+    await context.db.insert(externalPayments).values({
+      id: rowId(chainId, ev.txHash, t.logIndex),
+      ...evidence(chainId, event.block, ev.txHash, tLog, render("5-delegator-transfer", { chainId, tx: ev.txHash, rootDelegator: t.from })),
+      source: "delegation_manager",
+      payer: t.from,
+      payee: t.to,
+      token: t.token,
+      amount: t.amount,
+      // S251 A1: an ambiguous Transfer names no permission: none is guessed.
+      permissionId: ambiguous ? null : hash,
+      redemptionTx: ev.txHash,
+      redemptionLogIndex: a.redemptionLogIndex,
+      assignment: a.assignment,
+      candidateRedemptions: a.candidates,
+    });
   }
 });
 

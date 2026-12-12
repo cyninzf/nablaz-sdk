@@ -5,8 +5,9 @@
 // binding at each candidate transfer's block (agentWallet, else owner; candidates from the agentWallet and owner
 // histories); the wallet at the feedback block, reported beside it. Labels
 // come from decoding the grounding transaction (SpendPermissionUsed; a delegator's Transfer beside a
-// RedeemedDelegation); any other transfer is (c), direct transfer. The comparison is written to
-// docs/reader/afg-agreement-2026-10-20.csv (AFG_WRITE=1, replacing it) and otherwise must equal it.
+// RedeemedDelegation); any other transfer is (c), direct transfer. The comparison is checked against
+// docs/reader/afg-agreement-2026-10-20.csv and must equal it (AFG_WRITE=1 also writes the run's result to
+// afg-agreement-2026-10-20.proposed.csv, never over the expected file).
 // R-S214-5 (S213 A2): binding reads before the identity's mint block skip ownerOf (src/grounding-rpc.ts bindingAt).
 // The CSV equality above shows the skip changes no result; the second test re-reads skipped (agentId, block) pairs
 // without the mint block, the pre-S214 path, and requires the same binding, "none" (a spread sample; every pair with
@@ -16,7 +17,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createPublicClient, decodeEventLog, getAddress, http, type Address, type Hex, type Log, type PublicClient } from "viem";
 import { CHAINS } from "../../src/chains";
-import { decodeRedeemedDelegation, delegationHash, erc20TransfersFrom, type Delegation, type ReceiptLogLike } from "../../src/delegation";
+import { assignBatchTransfers, decodeRedeemedDelegation, delegationHash, type Delegation, type ReceiptLogLike } from "../../src/delegation";
 import { ReputationRegistryAbi, SpendPermissionManagerAbi } from "../../src/external-abis";
 import { bindingAt, bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../../src/grounding-rpc";
 import { SPM_LABEL, shapeOfDelegation } from "../../src/labels";
@@ -30,6 +31,8 @@ if (!UPSTREAM_BASE) throw new Error(`${BASE_RPC_ENV} is not set: the fork tests 
 
 const FIXTURE = new URL("../fixtures/afg/erc8004-base-grounded-feedback-2026-10-20.derived.csv", import.meta.url);
 const RESULT = new URL("../../../../docs/reader/afg-agreement-2026-10-20.csv", import.meta.url);
+/** AFG_WRITE=1 output: a proposed replacement for RESULT, never RESULT itself. */
+const PROPOSED = new URL("../../../../docs/reader/afg-agreement-2026-10-20.proposed.csv", import.meta.url);
 const BASE = CHAINS[8453]!.external;
 const ZERO = "0x0000000000000000000000000000000000000000";
 /**
@@ -100,8 +103,14 @@ async function paymentsIn(tx: Hex): Promise<TxPayment[]> {
       const hash = delegationHash(r.delegation as unknown as Delegation);
       const shape = shapeOfDelegation(r.delegation.caveats);
       perms.set(`8453-dm-${lc(hash)}`, { label: shape.label, shape: shape.shape });
-      for (const t of erc20TransfersFrom(like, [r.delegation.delegator, r.rootDelegator]).filter((x) => lc(x.from) === lc(r.delegation.delegator)))
-        rows.push({ ...ev, logIndex: t.logIndex, source: "delegation_manager", payer: t.from, payee: t.to, token: t.token, amount: t.amount, permissionId: hash });
+      // S251 A1: the indexer's assignment (src/delegation.ts assignBatchTransfers), so the labels are the reader's.
+      for (const a of assignBatchTransfers(like, BASE.DelegationManager!, l.logIndex!).assignments) {
+        const t = a.transfer;
+        if (lc(t.from) !== lc(r.delegation.delegator)) continue;
+        const here = a.redemptionLogIndex === l.logIndex! || (a.redemptionLogIndex === null && Math.min(...a.candidates) === l.logIndex!);
+        if (!here) continue;
+        rows.push({ ...ev, logIndex: t.logIndex, source: "delegation_manager", payer: t.from, payee: t.to, token: t.token, amount: t.amount, permissionId: a.redemptionLogIndex === null ? null : hash, assignment: a.assignment, candidateRedemptions: a.candidates });
+      }
     }
   }
   return paymentFacts(rows, perms).map((fact, i) => ({
@@ -208,8 +217,13 @@ describe("AFG fixture (Base, 816 grounded feedback entries)", () => {
     for (const r of results) if (r.ours !== "grounded") byReason.set(`${r.ours}: ${r.reason.replace(/0x[0-9a-fA-F]{40}/g, "<address>")}`, (byReason.get(`${r.ours}: ${r.reason.replace(/0x[0-9a-fA-F]{40}/g, "<address>")}`) ?? 0) + 1);
     console.log(`AFG agreement: ${agree}/${rows.length} rows grounded by this reader (${((agree * 100) / rows.length).toFixed(2)}%)`);
     for (const [k, v] of byReason) console.log(`  disagreement x${v}: ${k}`);
-    if (process.env.AFG_WRITE) writeFileSync(RESULT, csv);
-    expect(csv).toBe(readFileSync(RESULT, "utf8"));
+    // S251: compared with the committed result, never written over it first. AFG_WRITE=1 writes the run's result beside
+    // it (PROPOSED), for review and an explicit copy; the comparison runs either way.
+    try {
+      expect(csv).toBe(readFileSync(RESULT, "utf8"));
+    } finally {
+      if (process.env.AFG_WRITE) writeFileSync(PROPOSED, csv);
+    }
   }, 1_200_000);
 
   it("every ownerOf the mint block skipped would have answered the same binding, none (R-S214-5)", async () => {

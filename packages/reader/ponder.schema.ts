@@ -419,7 +419,12 @@ export const externalPayments = onchainTable(
     permissionId: t.hex(),
     /** DelegationManager: the redemption log this Transfer sits beside. Null for SPM. */
     redemptionTx: t.hex(),
+    /** DelegationManager: the RedeemedDelegation log the Transfer is assigned to; null when ambiguous (S251 A1). */
     redemptionLogIndex: t.integer(),
+    /** DelegationManager (S251 A1): "terms" | "only-redemption" | "ambiguous" (src/delegation.ts assignBatchTransfers). Null for SPM. */
+    assignment: t.text(),
+    /** DelegationManager (S251 A1): the RedeemedDelegation log indexes that could have made it. Null for SPM. */
+    candidateRedemptions: t.json(),
   }),
   (t) => ({
     byPayer: index().on(t.chainId, t.payer),
@@ -481,7 +486,10 @@ export const externalRedemptions = onchainTable(
     enforcers: t.json().notNull(),
     shape: t.text().notNull(),
     label: t.text().notNull(),
+    /** S251 A1: a Transfer from this hop's delegator is assigned to this redemption. */
     hadTransfer: t.boolean().notNull(),
+    /** S251 A1: ERC-20 Transfers from this hop's delegator inside its batch's window, assigned to it or not. */
+    windowTransfers: t.integer().notNull(),
   }),
   (t) => ({
     byRoot: index().on(t.chainId, t.rootDelegator),

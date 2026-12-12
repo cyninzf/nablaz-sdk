@@ -21,3 +21,4 @@ generated/schema.graphql
 .DS_Store
 .vscode/
 .idea/
+docs/reader/*.proposed.csv

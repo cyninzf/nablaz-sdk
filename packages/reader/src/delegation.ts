@@ -382,3 +382,101 @@ export function redemptionTransfersFrom(logs: readonly ReceiptLogLike[], manager
   const w = redemptionWindow(logs, manager, logIndex);
   return erc20TransfersFrom(logs, froms).filter((t) => t.logIndex > w.after && t.logIndex < w.before);
 }
+
+// ── Which redemption made a Transfer (S251 A1) ──────────────────────
+
+export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
+
+/**
+ * What one delegation's decoded caveats say about one ERC-20 Transfer:
+ * - "identified": an exact-call term (ExactExecution, ExactCalldata, or their batch forms) names this transfer:
+ *   token (where the term carries the target), recipient and amount;
+ * - "excluded": a term rules it out (an exact-call term naming other transfers only, or a token-bound term:
+ *   ERC20TransferAmount, ERC20PeriodTransfer, ERC20Streaming, MultiTokenPeriod, AllowedTargets, on another token);
+ * - "possible": neither.
+ * Caveats inside a LogicalOrWrapper are not read here: the redeemer picks the group, so they identify nothing.
+ */
+export function transferMatch(caveats: readonly Caveat[], t: { token: Address; to: Address; amount: bigint }, table: EnforcerTable = ENFORCER_TABLE): "identified" | "excluded" | "possible" {
+  const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
+  const fits = (x: { token?: string; to: string; amount: string }) => (x.token === undefined || same(x.token, t.token)) && same(x.to, t.to) && BigInt(x.amount) === t.amount;
+  let identified = false;
+  for (const c of caveats) {
+    const d = decodeCaveat(c, table);
+    const terms = d.terms as Record<string, any> | null;
+    if (!terms || !d.name) continue;
+    switch (d.name) {
+      case "ExactExecutionEnforcer":
+      case "ExactCalldataEnforcer": {
+        const x = terms.erc20Transfer as { token?: string; to: string; amount: string } | undefined;
+        if (!x) return "excluded"; // the one call this delegation allows is not an ERC-20 transfer
+        if (!fits(x)) return "excluded";
+        identified = true;
+        break;
+      }
+      case "ExactExecutionBatchEnforcer":
+      case "ExactCalldataBatchEnforcer": {
+        const xs = (terms.executions as { erc20Transfer?: { token?: string; to: string; amount: string } }[]).map((e) => e.erc20Transfer).filter((x) => !!x);
+        if (!xs.some((x) => fits(x!))) return "excluded";
+        identified = true;
+        break;
+      }
+      case "ERC20TransferAmountEnforcer":
+      case "ERC20PeriodTransferEnforcer":
+      case "ERC20StreamingEnforcer":
+        if (!same(terms.token, t.token)) return "excluded";
+        break;
+      case "MultiTokenPeriodEnforcer":
+        if (!(terms.periods as { token: string }[]).some((p) => same(p.token, t.token))) return "excluded";
+        break;
+      case "AllowedTargetsEnforcer":
+        if (!(terms.targets as string[]).some((a) => same(a, t.token))) return "excluded";
+        break;
+    }
+  }
+  return identified ? "identified" : "possible";
+}
+
+export type TransferAssignment = {
+  transfer: BatchTransfer;
+  /** The RedeemedDelegation log the Transfer is stored against; null when ambiguous. */
+  redemptionLogIndex: number | null;
+  /** "terms": the delegation's terms identify it; "only-redemption": the only redemption of its sender in the batch;
+   *  "ambiguous": the evidence does not identify exactly one. */
+  assignment: "terms" | "only-redemption" | "ambiguous";
+  /** The RedeemedDelegation logs that could have made it (the sender's redemptions in the batch, minus excluded). */
+  candidates: number[];
+};
+
+/**
+ * S251 A1: every ERC-20 Transfer from a delegator inside one batch's window (redemptionWindow), each assigned to one
+ * redemption of that batch, or marked ambiguous. A batch is the run of RedeemedDelegation events that share a window.
+ * A Transfer's candidates are the batch's redemptions whose delegator sent it, less those whose terms exclude it.
+ * Exactly one identified by its terms: that one. Else exactly one candidate left: that one. Else ambiguous (two or
+ * more left, or every one ruled out): no redemption, and so no permission, is guessed.
+ */
+export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number, decode: (l: ReceiptLogLike) => Redemption = decodeRedeemedDelegation, table: EnforcerTable = ENFORCER_TABLE) {
+  const window = redemptionWindow(logs, manager, logIndex);
+  const batch = logs
+    .filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && l.address.toLowerCase() === manager.toLowerCase())
+    .filter((l) => {
+      const w = redemptionWindow(logs, manager, l.logIndex);
+      return w.after === window.after && w.before === window.before;
+    })
+    .map((l) => ({ logIndex: l.logIndex, delegation: decode(l).delegation }))
+    .sort((a, b) => a.logIndex - b.logIndex);
+  const senders = [...new Set(batch.map((b) => b.delegation.delegator))];
+  const transfers = erc20TransfersFrom(logs, senders).filter((t) => t.logIndex > window.after && t.logIndex < window.before);
+  const assignments: TransferAssignment[] = transfers.map((t) => {
+    const mine = batch.filter((b) => b.delegation.delegator.toLowerCase() === t.from.toLowerCase());
+    const judged = mine.map((b) => ({ logIndex: b.logIndex, m: transferMatch(b.delegation.caveats, t, table) }));
+    const open = judged.filter((j) => j.m !== "excluded");
+    const identified = judged.filter((j) => j.m === "identified");
+    const candidates = (open.length ? open : judged).map((j) => j.logIndex);
+    if (identified.length === 1) return { transfer: t, redemptionLogIndex: identified[0]!.logIndex, assignment: "terms" as const, candidates };
+    // One left open: the only redemption of its sender, or the others are ruled out by their own terms.
+    if (identified.length === 0 && open.length === 1)
+      return { transfer: t, redemptionLogIndex: open[0]!.logIndex, assignment: mine.length === 1 ? ("only-redemption" as const) : ("terms" as const), candidates };
+    return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
+  });
+  return { window, batch: batch.map((b) => b.logIndex), assignments };
+}

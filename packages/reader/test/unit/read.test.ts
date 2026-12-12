@@ -156,7 +156,7 @@ describe("notes (R-S189-6, R-S190-5, R-S190-6)", () => {
       { ...ev(5, 2), reproduce: "x", rootDelegator: OTHER, redeemer: OTHER, delegate: OTHER, delegator: OTHER, authority: "0x", hop: "root", delegationHash: "0x", hadTransfer: false, shape: "c", label: LABEL.c, enforcers: [{ enforcer: "0x29fcBBa852439616c4D614A2fa6411E42b760153", name: null }] },
     ]);
     expect(notDeterminableNotes(f)[0]).toMatch(/block 5 .* log 2: \(c\) not determinable \(enforcer not in the table: 0x29fc/);
-    expect((f[0]!.terms as any).payment).toBe("no ERC-20 Transfer from the delegator in this tx; not a payment (R-S189-5)");
+    expect((f[0]!.terms as any).payment).toBe("no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)");
   });
 });
 
