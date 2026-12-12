@@ -58,6 +58,7 @@ import { railAuthorizers, readTx, txEnabled, type TxDeps } from "./tx";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { labelRaterPayments, raterPermissionIds } from "./rater-payments";
 import { vaultSettlementPayments } from "./self-dealing-input";
+import { BUDGET_EXHAUSTED, readBudget, readFailed } from "./read-budget";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
@@ -718,7 +719,7 @@ app.get("/read/:chainId/:address", async (c) => {
               labelled.push(...labelRaterPayments(out, transfers, new Map(raterPerms.map((p) => [p.id, p]))));
               return { transfers, labelled };
             } catch (e) {
-              return { error: String((e as Error).message ?? e).split("\n")[0]! };
+              return readFailed(`grounding: rater read failed on ${chain.name}`, e);
             }
           })(),
         );
@@ -729,9 +730,14 @@ app.get("/read/:chainId/:address", async (c) => {
       const r = lc(f.client);
       if ((lastFeedback.get(r) ?? 0n) < f.blockNumber) lastFeedback.set(r, f.blockNumber);
     }
-    for (const f of fbs) {
+    // S251 (finding 14): a work budget per read (src/api/read-budget.ts); past it, a feedback is not determinable.
+    // Newest first, so the budget grounds the latest feedbacks; the facts are sorted by block below.
+    const budget = readBudget();
+    const newestFirst = [...fbs].sort((x, y) => (x.blockNumber === y.blockNumber ? y.logIndex - x.logIndex : x.blockNumber < y.blockNumber ? 1 : -1));
+    for (const f of newestFirst) {
       const rater = lc(f.client);
-      const data = await raterData(rater, lastFeedback.get(rater)!);
+      const within = budget.take();
+      const data = within ? await raterData(rater, lastFeedback.get(rater)!) : { error: BUDGET_EXHAUSTED };
       let payments: ReturnType<typeof groundingTransfers> | { error: string };
       if ("error" in data) payments = data;
       else {
@@ -741,10 +747,12 @@ app.get("/read/:chainId/:address", async (c) => {
           const { bound: candidates, mintBlock } = await boundHistoryAndMint(grounding, registry, f.agentId, BigInt(transfersFromBlock), f.blockNumber);
           payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled);
         } catch (e) {
-          payments = { error: String((e as Error).message ?? e).split("\n")[0]! };
+          payments = readFailed(`grounding: bindings read failed on ${chain.name}`, e);
         }
       }
-      const walletAtFeedback = await walletAt(grounding, registry, f.agentId, f.blockNumber).catch((e) => ({ error: String((e as Error).message ?? e).split("\n")[0]! }));
+      const walletAtFeedback = within
+        ? await walletAt(grounding, registry, f.agentId, f.blockNumber).catch((e) => readFailed(`grounding: wallet read failed on ${chain.name}`, e))
+        : { error: BUDGET_EXHAUSTED };
       groundingFacts.push(
         groundingFact({
           subject,
@@ -757,7 +765,7 @@ app.get("/read/:chainId/:address", async (c) => {
         }),
       );
     }
-    notes.push(FEEDBACK_URI_NOT_READ, NATIVE_NOT_READ);
+    notes.push(FEEDBACK_URI_NOT_READ, NATIVE_NOT_READ, ...budget.notes());
     for (const g of groundingFacts) {
       const t = g.terms as { grounding: string; reason?: string };
       if (t.grounding !== "grounded") notes.push(`${GROUNDING_SOURCE} at block ${g.cite.block} tx ${g.cite.tx} log ${g.cite.logIndex}: ${t.grounding}${t.reason ? ` (${t.reason})` : ""}`);
