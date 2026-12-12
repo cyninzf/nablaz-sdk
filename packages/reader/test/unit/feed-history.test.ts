@@ -110,7 +110,7 @@ describe("settled-history cache headers (S233 2a)", () => {
   it("the route sets the header only from historyCacheControl, and the front passes it through", () => {
     const src = readFileSync(new URL("../../src/api/index.ts", import.meta.url), "utf8");
     const route = src.slice(src.indexOf('app.get("/feed"'), src.indexOf("async function withActorIdentity"));
-    expect(route).toContain("const cache = historyCacheControl(q.before, Date.now() / 1000);");
+    expect(route).toContain("const cache = historyCacheControl(q.before, nowSeconds);");
     expect(route.match(/cache-control/g)).toHaveLength(1);
   });
 });
@@ -160,5 +160,23 @@ describe("?include=settledValue (S233 Task 3)", () => {
     const src = readFileSync(new URL("../../src/api/index.ts", import.meta.url), "utf8");
     expect(src).toContain("if (include.settledValue) attachSettledValues(items, settledValues(vpays, xpays));");
     expect(src.match(/attachSettledValues\(/g)).toHaveLength(1);
+  });
+});
+
+describe("S251 finding 13: a cacheable page dates its own readiness", () => {
+  it("a history page carries readAt and says a cache may serve it for up to a day; the now-edge page is unchanged", async () => {
+    const { pageBody, HISTORY_PAGE_NOTE } = await import("../../src/api/feed");
+    const body = { asOfBlock: { "8453": "100" }, items: [], nextBefore: null };
+    expect(pageBody(body, false, 1_800_000_000)).toEqual(body);
+    expect(pageBody(body, true, 1_800_000_000.9)).toEqual({ ...body, readAt: "2027-01-15T08:00:00Z", history: HISTORY_PAGE_NOTE });
+    expect(HISTORY_PAGE_NOTE).toContain("asOfBlock and readAt are when this copy was read");
+    const { bannedHits } = await import("../../lib/wording");
+    expect(bannedHits(HISTORY_PAGE_NOTE)).toEqual([]);
+  });
+
+  it("GET /feed builds its body with pageBody, cacheable exactly when it sends the history cache header (source)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../../src/api/index.ts", import.meta.url), "utf8");
+    expect(src).toMatch(/json\(pageBody\(\{ asOfBlock, items, nextBefore: next \}, cache !== null, nowSeconds\)\)/);
   });
 });

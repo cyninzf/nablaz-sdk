@@ -41,6 +41,7 @@ import {
   externalPaymentItems,
   feedEnabled,
   historyCacheControl,
+  pageBody,
   page,
   parseFeedInclude,
   parseFeedPosition,
@@ -379,8 +380,10 @@ app.get("/feed", async (c) => {
     if (when === null) return c.json({ ready: false }, 503);
     return c.body(json(datedBody({ asOfBlock, items, nextBefore: next }, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
   }
-  const cache = historyCacheControl(q.before, Date.now() / 1000);
-  return c.body(json({ asOfBlock, items, nextBefore: next }), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
+  const nowSeconds = Date.now() / 1000;
+  const cache = historyCacheControl(q.before, nowSeconds);
+  // S251 (finding 13): a cacheable page dates its own asOfBlock (readAt) and says it is history.
+  return c.body(json(pageBody({ asOfBlock, items, nextBefore: next }, cache !== null, nowSeconds)), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
 });
 
 /**
