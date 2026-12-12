@@ -28,11 +28,13 @@ import {
   notDeterminableNotes,
   paymentFacts,
   permissionFacts,
+  railFacts,
   recordFacts,
   redemptionFacts,
   vaultPaymentFacts,
   type Fact,
 } from "../read";
+import { AUTHORIZATION_USED_TOPIC } from "../derive";
 import { withUtc } from "./utc";
 
 export const TX_ENV = "NABLAZ_TX";
@@ -43,9 +45,27 @@ export const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 /** The tables the door searches by (chain_id, tx_hash): every table whose rows GET /read renders without a chain read. */
 export const TX_SEARCHED = ["record_entries", "vault_payments", "external_permissions", "external_payments", "external_redemptions", "credit_line_events"] as const;
 
+/**
+ * S251 (finding 23): rail settlements, which GET /read serves on the authorizer's page, are found by the authorizers
+ * the transaction's own receipt names (AuthorizationUsed on the chain's rail token), through the table's
+ * (chain_id, authorizer) index; the table has no tx_hash index and adding one would move the build id.
+ */
+export const TX_RECEIPT_SEARCHED = ["rail_settlements"] as const;
+
+/** The authorizers of the rail token's AuthorizationUsed logs in a receipt, lower-case, each once. */
+export function railAuthorizers(logs: readonly { address: string; topics: readonly Hex[] }[], railToken: string): Hex[] {
+  const out = logs
+    .filter((l) => l.address.toLowerCase() === railToken.toLowerCase() && l.topics[0] === AUTHORIZATION_USED_TOPIC && l.topics[1] !== undefined)
+    .map((l) => `0x${l.topics[1]!.slice(26)}`.toLowerCase() as Hex);
+  return [...new Set(out)];
+}
+
 /** On every answer past the flag: what was searched, and what the door does not render. */
 export const TX_SCOPE_NOTE =
-  "searched: NablaZ record entries and vault payments, spend permissions and delegations (their first log), their payments and redemptions, credit-line events; ERC-8004 feedback grounding is read on the subject's own page only";
+  "searched: NablaZ record entries and vault payments, spend permissions and delegations (their first log), their payments and redemptions, credit-line events, EIP-3009 rail settlements (by the authorizers the transaction's receipt names); ERC-8004 feedback grounding is read on the subject's own page only";
+
+/** When the receipt could not be read, the rail settlements of the transaction are not known. */
+export const TX_RAILS_NOT_DETERMINABLE = "rail settlements: not determinable (the transaction's receipt could not be read)";
 
 type Row = Record<string, any>;
 
@@ -56,6 +76,8 @@ export type TxRows = {
   payments: Row[];
   redemptions: Row[];
   creditLines: Row[];
+  /** S251: EIP-3009 rail settlements in the tx; null when the chain has a rail and its receipt could not be read. */
+  rails: Row[] | null;
   /** The permission rows of `payments`, by external_permissions id (as GET /read). */
   paymentPermissions: Map<string, Row>;
 };
@@ -85,6 +107,7 @@ export const TX_SUBJECT_FIELD = {
   payments: "payer",
   redemptions: "delegator",
   creditLines: "party",
+  rails: "authorizer",
 } as const satisfies Record<Exclude<keyof TxRows, "paymentPermissions">, string>;
 
 export type TxSubject = { subject: Hex; subjectField: string } | { subject: null; subjectField: null; subjectReason: string };
@@ -118,6 +141,7 @@ export function atOrBelowBlock(r: TxRows, block: bigint): TxRows {
     payments: keep(r.payments),
     redemptions: keep(r.redemptions),
     creditLines: keep(r.creditLines),
+    rails: r.rails === null ? null : keep(r.rails),
     paymentPermissions: r.paymentPermissions,
   };
 }
@@ -158,14 +182,16 @@ export async function readTx(
     ...paired(r.payments, (p) => paymentFacts([p], r.paymentPermissions), F.payments),
     ...paired(r.redemptions, (d) => redemptionFacts([d]), F.redemptions),
     ...paired(r.creditLines, (c) => creditLineFacts([c]), F.creditLines),
+    ...paired(r.rails ?? [], (x) => railFacts([x]), F.rails),
   ].sort((a, b) => (BigInt(a.cite.block) === BigInt(b.cite.block) ? a.cite.logIndex - b.cite.logIndex : BigInt(a.cite.block) < BigInt(b.cite.block) ? -1 : 1));
 
+  const railsNote = r.rails === null ? [TX_RAILS_NOT_DETERMINABLE] : [];
   if (facts.length) {
-    notes.push(TX_SCOPE_NOTE, ...notDeterminableNotes(facts));
+    notes.push(TX_SCOPE_NOTE, ...railsNote, ...notDeterminableNotes(facts));
     return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), facts: withUtc(facts), notes } };
   }
 
-  const base = { txHash, chainId, asOfBlock: asOfBlock.toString(), notes: [TX_SCOPE_NOTE] };
+  const base = { txHash, chainId, asOfBlock: asOfBlock.toString(), notes: [TX_SCOPE_NOTE, ...railsNote] };
   let block: bigint | "pending" | null;
   try {
     block = await d.txBlock(txHash);

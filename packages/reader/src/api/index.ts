@@ -53,7 +53,7 @@ import {
   vaultPaymentItems,
   type FeedKey,
 } from "./feed";
-import { readTx, txEnabled, type TxDeps } from "./tx";
+import { railAuthorizers, readTx, txEnabled, type TxDeps } from "./tx";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { labelRaterPayments, raterPermissionIds } from "./rater-payments";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
@@ -453,7 +453,33 @@ app.get("/read/:chainId/tx/:txHash", async (c) => {
         ]);
         const permIds = [...new Set(payments.map(permissionIdOf).filter((x): x is string => !!x))];
         const perms = permIds.length ? await db.select().from(externalPermissions).where(and(inArray(externalPermissions.id, permIds), atOrBelow(externalPermissions, ceiling))) : [];
-        return { records, vaultPayments: vaultPayments_, permissions, payments, redemptions, creditLines, paymentPermissions: new Map(perms.map((p) => [p.id, p])) };
+        // S251 (finding 23): rail settlements, by the authorizers the receipt names (src/api/tx.ts TX_RECEIPT_SEARCHED).
+        let rails: Record<string, any>[] | null = [];
+        const railToken = sourcesOn().has("external") ? chain.external.Eip3009Rail : null;
+        if (railToken) {
+          let authorizers: Hex[] | null;
+          try {
+            const receipt = await client.getTransactionReceipt({ hash: h });
+            authorizers = railAuthorizers(receipt.logs as { address: string; topics: readonly Hex[] }[], railToken);
+          } catch (e) {
+            // No receipt for an unknown or pending hash: nothing to find. Any other failure: not determinable (logged).
+            if ((e as Error)?.name === "TransactionReceiptNotFoundError") authorizers = [];
+            else {
+              console.error(`tx receipt read failed for ${chain.name}: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
+              authorizers = null;
+            }
+          }
+          rails =
+            authorizers === null
+              ? null
+              : authorizers.length
+                ? await db
+                    .select()
+                    .from(railSettlements)
+                    .where(and(eq(railSettlements.chainId, chainId), inArray(railSettlements.authorizer, authorizers), eq(railSettlements.txHash, h), atOrBelow(railSettlements, ceiling)))
+                : [];
+        }
+        return { records, vaultPayments: vaultPayments_, permissions, payments, redemptions, creditLines, rails, paymentPermissions: new Map(perms.map((p) => [p.id, p])) };
       },
       // As the subject page: a label only for an indexed NablaZ account on a chain carrying NablaZ.
       labelOf: async (a, asOfBlock) => {

@@ -2,8 +2,9 @@
 // chain lookups. The queries themselves need the tx_hash indexes of the next schema event; the door is off until then.
 
 import { describe, expect, it } from "vitest";
-import { NOT_READY, TX_ENV, TX_HASH, TX_SCOPE_NOTE, TX_SEARCHED, TX_SUBJECT_FIELD, readTx, subjectOf, txEnabled, type TxDeps, type TxRows } from "../../src/api/tx";
-import { creditLineFacts, paymentFacts, permissionFacts, recordFacts, redemptionFacts, vaultPaymentFacts } from "../../src/read";
+import { NOT_READY, TX_ENV, TX_HASH, TX_RAILS_NOT_DETERMINABLE, TX_RECEIPT_SEARCHED, TX_SCOPE_NOTE, TX_SEARCHED, TX_SUBJECT_FIELD, railAuthorizers, readTx, subjectOf, txEnabled, type TxDeps, type TxRows } from "../../src/api/tx";
+import { creditLineFacts, paymentFacts, permissionFacts, railFacts, recordFacts, redemptionFacts, vaultPaymentFacts } from "../../src/read";
+import { AUTHORIZATION_USED_TOPIC } from "../../src/derive";
 import { withUtc } from "../../src/api/utc";
 import type { NablaLabel } from "../../src/labels";
 import { bannedHits } from "../../lib/wording";
@@ -20,7 +21,7 @@ const xpay = (l: number, pid: string | null) => ({ id: `x-${l}`, ...ev(42161, l)
 const red = (l: number) => ({ id: `d-${l}`, ...ev(42161, l), label: "(b) x", shape: "b", rootDelegator: A, redeemer: "0x08", delegate: "0x08", delegator: A, authority: "0x", hop: 0, delegationHash: "0x09", hadTransfer: false, enforcers: [] });
 const credit = (l: number) => ({ id: `c-${l}`, ...ev(42161, l), label: "(e) lender", lender: "0x0a", agentId: 1n, loanId: 2n, kind: "Borrowed", party: A, principal: 5n, fee: 1n, dueAt: 1_800_000_000n });
 
-const NONE: TxRows = { records: [], vaultPayments: [], permissions: [], payments: [], redemptions: [], creditLines: [], paymentPermissions: new Map() };
+const NONE: TxRows = { records: [], vaultPayments: [], permissions: [], payments: [], redemptions: [], creditLines: [], rails: [], paymentPermissions: new Map() };
 const LABEL: NablaLabel = { shape: "a", label: "(a) NablaZ account, canonical", canonicalImpl: true };
 
 /** Deps that record every call; `block` is the chain lookup's answer (an Error is thrown). */
@@ -81,6 +82,7 @@ describe("hit", () => {
       payments: [xpay(2, "0xp1")],
       redemptions: [red(4)],
       creditLines: [credit(0)],
+      rails: [],
       paymentPermissions: new Map([[p.id, p]]),
     };
     const f = fake({ rows, label: LABEL });
@@ -130,6 +132,7 @@ describe("subject (R-S231-8)", () => {
     payments: [{ ...xpay(2, "0xp1"), payer: M }],
     redemptions: [{ ...red(4), rootDelegator: R, delegator: M }],
     creditLines: [{ ...credit(0), party: M }],
+    rails: [],
     paymentPermissions: new Map([[p.id, p]]),
   };
   const served = async () => ((await run(fake({ rows, label: LABEL }))).body as { facts: Record<string, unknown>[] }).facts;
@@ -274,5 +277,57 @@ describe("S251 finding 9: the block ceiling", () => {
       }
     }
     expect(n).toBeGreaterThanOrEqual(25);
+  });
+});
+
+describe("S251 finding 23: the tx door finds rail settlements, as the subject page does", () => {
+  const USDC_BASE = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+  const AUTH = "0x00000000000000000000000000000000000000Ee";
+  const rail = (l: number) => ({
+    id: `rail-${l}`, chainId: 8453, blockNumber: 100n, blockTimestamp: 1_700_000_000n, txHash: H, logIndex: l, token: USDC_BASE.toLowerCase(), authorizer: AUTH.toLowerCase(),
+    nonce: `0x${"0c".repeat(32)}`, amount: 1_000_000n, intake: "0x00000000000000000000000000000000000000f1", transferLogIndex: l + 1, finalReceiver: null, finalLogIndex: null,
+    forwardHops: 0, executor: "0x00000000000000000000000000000000000000f2", executorKind: "tx.from", executorLogIndex: null,
+  });
+
+  it("the receipt's AuthorizationUsed logs on the rail token name the authorizers, each once, lower-case", () => {
+    const pad = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}` as `0x${string}`;
+    const logs = [
+      { address: USDC_BASE, topics: [AUTHORIZATION_USED_TOPIC, pad(AUTH), pad("0x01")] },
+      { address: USDC_BASE.toLowerCase(), topics: [AUTHORIZATION_USED_TOPIC, pad(AUTH), pad("0x02")] },
+      { address: "0x00000000000000000000000000000000000000aa", topics: [AUTHORIZATION_USED_TOPIC, pad(W), pad("0x03")] }, // another token
+      { address: USDC_BASE, topics: [`0x${"dd".repeat(32)}`, pad(W)] }, // another event
+    ] as { address: string; topics: `0x${string}`[] }[];
+    expect(railAuthorizers(logs, USDC_BASE)).toEqual([AUTH.toLowerCase()]);
+    expect(TX_RECEIPT_SEARCHED).toEqual(["rail_settlements"]);
+  });
+
+  it("a rail settlement in the tx is served as the subject page's fact, its subject the authorizer", async () => {
+    const f = fake({ rows: { ...NONE, rails: [rail(7)] } });
+    const a = await run(f, "8453");
+    expect(a.status).toBe(200);
+    const body = a.body as { facts: Record<string, unknown>[]; notes: string[] };
+    expect(body.facts.map(strip)).toEqual(ser(withUtc(railFacts([rail(7)]))));
+    expect(body.facts[0]).toMatchObject({ subject: AUTH.toLowerCase(), subjectField: "authorizer" });
+    expect(TX_SUBJECT_FIELD.rails).toBe("authorizer");
+    expect(body.notes[0]).toBe(TX_SCOPE_NOTE);
+    expect(TX_SCOPE_NOTE).toContain("EIP-3009 rail settlements");
+  });
+
+  it("an unreadable receipt is said, never read as no rail settlement; a rail above the read's block is dropped", async () => {
+    const hit = await run(fake({ rows: { ...NONE, records: [record(0, W)], rails: null } }));
+    expect((hit.body as { notes: string[] }).notes).toContain(TX_RAILS_NOT_DETERMINABLE);
+    const miss = await run(fake({ rows: { ...NONE, rails: null }, block: 50n }));
+    expect(miss.status).toBe(404);
+    expect((miss.body as { notes: string[] }).notes).toEqual([TX_SCOPE_NOTE, TX_RAILS_NOT_DETERMINABLE]);
+    const above = await run(fake({ asOf: 99n, block: 100n, rows: { ...NONE, rails: [rail(7)] } }), "8453");
+    expect(above.status).toBe(404);
+  });
+
+  it("the door reads rails by (chain, authorizer from the receipt, tx), under the ceiling (source)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../../src/api/index.ts", import.meta.url), "utf8");
+    const door = src.slice(src.indexOf('app.get("/read/:chainId/tx/:txHash"'), src.indexOf("// P-GTM-4: a read served at a door"));
+    expect(door).toMatch(/getTransactionReceipt\(\{ hash: h \}\)/);
+    expect(door).toMatch(/inArray\(railSettlements\.authorizer, authorizers\), eq\(railSettlements\.txHash, h\), atOrBelow\(railSettlements, ceiling\)/);
   });
 });
