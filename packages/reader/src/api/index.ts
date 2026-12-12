@@ -55,6 +55,7 @@ import {
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
+import { labelRaterPayments, raterPermissionIds } from "./rater-payments";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
@@ -678,16 +679,12 @@ app.get("/read/:chainId/:address", async (c) => {
                 }
               }
               const out = await db.select().from(externalPayments).where(and(eq(externalPayments.chainId, chainId), eq(externalPayments.payer, rater), inRead(externalPayments)));
-              const facts = paymentFacts(out, permById);
-              out.forEach((p, i) => {
-                // A delegation payment row is its Transfer log; an SPM payment row is SpendPermissionUsed, so its
-                // Transfer is the one in the same tx to the same payee with the same amount.
-                const t =
-                  p.source === "spm"
-                    ? transfers.find((x) => lc(x.tx) === lc(p.txHash) && lc(x.to) === lc(p.payee) && x.amount === p.amount)
-                    : transfers.find((x) => lc(x.tx) === lc(p.txHash) && x.logIndex === p.logIndex);
-                if (t) labelled.push({ fact: facts[i]!, tx: p.txHash, transferLogIndex: t.logIndex });
-              });
+              // S251 (finding 6): the rater's own permission rows, not the subject's (src/api/rater-payments.ts).
+              const raterPermIds = raterPermissionIds(out);
+              const raterPerms = raterPermIds.length
+                ? await db.select().from(externalPermissions).where(and(inArray(externalPermissions.id, raterPermIds), inRead(externalPermissions)))
+                : [];
+              labelled.push(...labelRaterPayments(out, transfers, new Map(raterPerms.map((p) => [p.id, p]))));
               return { transfers, labelled };
             } catch (e) {
               return { error: String((e as Error).message ?? e).split("\n")[0]! };
