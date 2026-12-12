@@ -121,7 +121,11 @@ describe("R-S191-16: the payment address is resolved at the payment block, agent
   });
   it("no payment address at any payment block: not grounded, not not determinable", () => {
     const f = ground([transfer(85n, 2), transfer(90n, 1)], [], { walletAtFeedback: null });
-    expect(terms(f)).toMatchObject({ grounding: "not grounded", reason: "no ERC-20 Transfer from the rater to the address bound at its block (agentWallet, else owner), before the feedback (blocks 1..100)" });
+    // S251 B9: the two Transfers exist; the reason says so and why neither counts, never "no ERC-20 Transfer".
+    expect(terms(f)).toMatchObject({
+      grounding: "not grounded",
+      reason: "2 ERC-20 Transfers from the rater before the feedback (blocks 1..100), none to the address bound at its block (agentWallet, else owner) in a payment token: 2 to an address not bound at its block",
+    });
   });
 });
 

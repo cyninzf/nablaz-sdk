@@ -689,26 +689,42 @@ export type GroundingPayment = { fact: Fact; payer: Address; payee: Address; blo
 /** The chain's known payment tokens for grounding (S251): its USDC, when it has one. */
 export const paymentTokensOf = (usdc: string | null): ReadonlySet<string> => new Set(usdc ? [usdc] : []);
 
+/** S251 B9: why a Transfer from the rater does not ground a feedback. */
+export type TransferExclusion = "zero amount" | "not a payment token" | "binding at its block not read" | "to an address not bound at its block";
+
 export function groundingTransfers(
   transfers: RaterTransfer[],
   bindingAt: (block: bigint) => Binding | undefined,
   labelled: LabelledPayment[],
   paymentTokens: ReadonlySet<string>,
-): { payments: GroundingPayment[]; preIdentity: RaterTransfer[] } {
+): { payments: GroundingPayment[]; preIdentity: RaterTransfer[]; excluded: { transfer: RaterTransfer; why: TransferExclusion }[] } {
   const byLog = new Map(labelled.map((l) => [`${lc(l.tx)}-${l.transferLogIndex}`, l.fact]));
   const tokens = new Set([...paymentTokens].map(lc));
   const payments: GroundingPayment[] = [];
   const preIdentity: RaterTransfer[] = [];
+  const excluded: { transfer: RaterTransfer; why: TransferExclusion }[] = [];
   for (const t of transfers) {
-    if (t.amount === 0n) continue;
-    if (!tokens.has(lc(t.token)) && !byLog.has(`${lc(t.tx)}-${t.logIndex}`)) continue;
+    if (t.amount === 0n) {
+      excluded.push({ transfer: t, why: "zero amount" });
+      continue;
+    }
+    if (!tokens.has(lc(t.token)) && !byLog.has(`${lc(t.tx)}-${t.logIndex}`)) {
+      excluded.push({ transfer: t, why: "not a payment token" });
+      continue;
+    }
     const b = bindingAt(t.block);
-    if (!b) continue;
+    if (!b) {
+      excluded.push({ transfer: t, why: "binding at its block not read" });
+      continue;
+    }
     if (b.kind === "none") {
       preIdentity.push(t);
       continue;
     }
-    if (!same(t.to, b.address)) continue;
+    if (!same(t.to, b.address)) {
+      excluded.push({ transfer: t, why: "to an address not bound at its block" });
+      continue;
+    }
     payments.push({
       fact:
         byLog.get(`${lc(t.tx)}-${t.logIndex}`) ?? {
@@ -727,15 +743,15 @@ export function groundingTransfers(
       binding: b.kind,
     });
   }
-  return { payments, preIdentity };
+  return { payments, preIdentity, excluded };
 }
 
 export type GroundingInput = {
   subject: Address;
   /** A feedbacks row. */
   feedback: Row;
-  /** groundingTransfers' result, or the read that could not be made. */
-  payments: { payments: GroundingPayment[]; preIdentity: RaterTransfer[] } | { error: string };
+  /** groundingTransfers' result, or the read that could not be made. `excluded` (S251 B9) may be absent. */
+  payments: { payments: GroundingPayment[]; preIdentity: RaterTransfer[]; excluded?: { transfer: RaterTransfer; why: TransferExclusion }[] } | { error: string };
   /** The block range the rater's transfers were read over (it ends at the feedback block). */
   transfersRange: { from: number; to: bigint };
   /** R-S191-12/16: getAgentWallet at the feedback block (null: cleared or never set). Reported, never the test. */
@@ -785,7 +801,16 @@ export function groundingFact(x: GroundingInput): Fact {
       reason = IDENTITY_DID_NOT_EXIST;
     } else {
       status = "not grounded";
-      reason = `no ERC-20 Transfer from the rater to the address bound at its block (agentWallet, else owner), before the feedback (${range})`;
+      // S251 B9: when the rater did send Transfers before the feedback, say how many and why none counts, never "no
+      // ERC-20 Transfer".
+      const set = (x.payments.excluded ?? []).filter((e) => same(e.transfer.from, client) && before(e.transfer, block, f.logIndex));
+      if (set.length === 0) reason = `no ERC-20 Transfer from the rater to the address bound at its block (agentWallet, else owner), before the feedback (${range})`;
+      else {
+        const why = new Map<string, number>();
+        for (const e of set) why.set(e.why, (why.get(e.why) ?? 0) + 1);
+        const parts = [...why].map(([w, n]) => `${n} ${w}`).join(", ");
+        reason = `${set.length} ERC-20 Transfer${set.length === 1 ? "" : "s"} from the rater before the feedback (${range}), none to the address bound at its block (agentWallet, else owner) in a payment token: ${parts}`;
+      }
     }
   }
   const walletAtFeedback =
