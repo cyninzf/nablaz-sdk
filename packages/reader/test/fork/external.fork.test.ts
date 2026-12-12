@@ -10,7 +10,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { createPublicClient, getAddress, http, type Address, type Hex, type PublicClient } from "viem";
 import { cShareOverIndex, formatShare } from "../../lib/c-share";
 import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from "../../src/grounding-rpc";
-import { groundingFact, groundingTransfers, paymentFacts, type LabelledPayment } from "../../src/read";
+import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type LabelledPayment } from "../../src/read";
 import { CHAINS } from "../../src/chains";
 import { render } from "../../src/oneliners";
 import { EPOCH_KEYS, utcOf } from "../../src/api/utc";
@@ -220,7 +220,7 @@ describe.each([42161, 8453] as const)("chain %i, ERC-8004 and the (c) share", (c
           if (tr) labelled.push({ fact: facts[i]!, tx: tr.tx, transferLogIndex: tr.logIndex });
         });
         const candidates = await boundHistory(client, registry, agentId, identityStart, block);
-        payments = groundingTransfers(transfers, await bindingsAtTransferBlocks(client, registry, agentId, transfers, candidates), labelled);
+        payments = groundingTransfers(transfers, await bindingsAtTransferBlocks(client, registry, agentId, transfers, candidates), labelled, paymentTokensOf(CHAINS[chainId]!.usdc));
       } catch (e) {
         payments = { error: String((e as Error).message).split("\n")[0]! };
       }

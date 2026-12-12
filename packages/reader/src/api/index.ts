@@ -78,6 +78,7 @@ import {
   exposure,
   notDeterminableNotes,
   paymentFacts,
+  paymentTokensOf,
   permissionEventFacts,
   permissionFacts,
   railFacts,
@@ -852,7 +853,7 @@ app.get("/read/:chainId/:address", async (c) => {
           const prior = data.transfers.filter((t) => t.block <= f.blockNumber);
           // R-S214-5: the mint block skips the ownerOf calls that can only revert (src/grounding-rpc.ts bindingAt).
           const { bound: candidates, mintBlock } = await boundHistoryAndMint(grounding, registry, f.agentId, BigInt(transfersFromBlock), f.blockNumber);
-          payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled);
+          payments = groundingTransfers(prior, await bindingsAtTransferBlocks(grounding, registry, f.agentId, prior, candidates, mintBlock), data.labelled, paymentTokensOf(chain.usdc));
         } catch (e) {
           payments = { error: String((e as Error).message ?? e).split("\n")[0]! };
         }

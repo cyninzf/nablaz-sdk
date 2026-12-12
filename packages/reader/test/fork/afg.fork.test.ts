@@ -20,7 +20,7 @@ import { decodeRedeemedDelegation, delegationHash, erc20TransfersFrom, type Dele
 import { ReputationRegistryAbi, SpendPermissionManagerAbi } from "../../src/external-abis";
 import { bindingAt, bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../../src/grounding-rpc";
 import { SPM_LABEL, shapeOfDelegation } from "../../src/labels";
-import { groundingFact, groundingTransfers, paymentFacts, type GroundingPayment, type LabelledPayment, type RaterTransfer } from "../../src/read";
+import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type GroundingPayment, type LabelledPayment, type RaterTransfer } from "../../src/read";
 import { UPSTREAM_BASE } from "./harness";
 
 // The reader's four RPC env names come from their one home, src/chains.ts (CI's env-names guard).
@@ -159,7 +159,7 @@ async function evaluate(row: Row): Promise<Result> {
   const g = groundingFact({
     subject: fb.clientAddress,
     feedback: { chainId: 8453, blockNumber: block, txHash: tx, logIndex: log.logIndex, reproduce: "", agentId: fb.agentId, client: fb.clientAddress, feedbackIndex: fb.feedbackIndex },
-    payments: groundingTransfers(prior, bindings, labelled),
+    payments: groundingTransfers(prior, bindings, labelled, paymentTokensOf(CHAINS[8453]!.usdc)),
     transfersRange: { from: Number(IDENTITY_START), to: block },
     walletAtFeedback: await walletAt(client, BASE.IdentityRegistry!, fb.agentId, block),
     raterController: null,

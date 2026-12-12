@@ -592,16 +592,25 @@ export type GroundingPayment = { fact: Fact; payer: Address; payee: Address; blo
  * recipient was not a candidate). Each keeps its permission label when it is one of the reader's payment facts;
  * otherwise it is (c), "direct transfer, no permission object". The label never decides whether a transfer
  * grounds. `preIdentity` lists candidate transfers made while the identity did not exist.
+ * S251: only a payment can ground. A transfer of zero never does; nor does one in a token that is not the chain's known
+ * payment token (`paymentTokens`, the chain's USDC) unless it is one of the reader's own payment facts (labelled).
  */
+/** The chain's known payment tokens for grounding (S251): its USDC, when it has one. */
+export const paymentTokensOf = (usdc: string | null): ReadonlySet<string> => new Set(usdc ? [usdc] : []);
+
 export function groundingTransfers(
   transfers: RaterTransfer[],
   bindingAt: (block: bigint) => Binding | undefined,
   labelled: LabelledPayment[],
+  paymentTokens: ReadonlySet<string>,
 ): { payments: GroundingPayment[]; preIdentity: RaterTransfer[] } {
   const byLog = new Map(labelled.map((l) => [`${lc(l.tx)}-${l.transferLogIndex}`, l.fact]));
+  const tokens = new Set([...paymentTokens].map(lc));
   const payments: GroundingPayment[] = [];
   const preIdentity: RaterTransfer[] = [];
   for (const t of transfers) {
+    if (t.amount === 0n) continue;
+    if (!tokens.has(lc(t.token)) && !byLog.has(`${lc(t.tx)}-${t.logIndex}`)) continue;
     const b = bindingAt(t.block);
     if (!b) continue;
     if (b.kind === "none") {
