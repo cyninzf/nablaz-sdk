@@ -31,14 +31,18 @@
 // ponder.schema.ts (external_redemptions.possibly_moved). S252 (R2 against the protocol-side enforcer table; same
 // vehicle, still its one reindex) bbcbe40a9d to cbc7aeba6c: src/delegation.ts only (ExactCalldata needs an
 // AllowedTargets of exactly the token, ExactCalldataBatch rules nothing out, MultiTokenPeriod sums its entries; more
-// than one run of events, or a Transfer from a redeemer, is ambiguous). The pin always equals scripts/bid.mjs at the
-// PR's head.
+// than one run of events, or a Transfer from a redeemer, is ambiguous). S252 A1 re-check (R6-R9; same vehicle, still
+// its one reindex) cbc7aeba6c to 7230e6136b: src/delegation.ts (amount and exact-call exclusions, terms and
+// hadTransfer only for a listed token; the root's own tx ambiguous; repeated stateful caveats on one link prove no
+// amount; a Transfer needs 32 bytes of data) and the new src/standard-tokens.ts (native USDC on Arbitrum One and Base,
+// checked by implementation code hash at the Transfer's block); src/external.ts reads that evidence. The pin always
+// equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "cbc7aeba6c";
+const PINNED = "7230e6136b";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
