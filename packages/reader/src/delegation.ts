@@ -344,12 +344,13 @@ export type ReceiptLogLike = { address: Address; topics: readonly Hex[]; data: H
 export function erc20TransfersFrom(logs: readonly ReceiptLogLike[], froms: readonly Address[]) {
   const set = new Set(froms.map((f) => f.toLowerCase()));
   return logs
-    .filter((l) => l.topics.length === 3 && l.topics[0] === TRANSFER_TOPIC)
+    // S252 R9: an ERC-20 Transfer log carries its amount as one 32-byte word; any other data is not a payment fact.
+    .filter((l) => l.topics.length === 3 && l.topics[0] === TRANSFER_TOPIC && l.data.length === 66)
     .map((l) => ({
       token: getAddress(l.address),
       from: getAddress(slice(l.topics[1]!, 12)),
       to: getAddress(slice(l.topics[2]!, 12)),
-      amount: l.data === "0x" ? 0n : hexToBigInt(l.data),
+      amount: hexToBigInt(l.data),
       logIndex: l.logIndex,
     }))
     .filter((t) => set.has(t.from.toLowerCase()));
@@ -389,13 +390,44 @@ export function redemptionTransfersFrom(logs: readonly ReceiptLogLike[], manager
 
 export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
 
+export type MatchEvidence = {
+  /** S252 R6: whether a token is on the verified-standard list at the Transfer's block (src/standard-tokens.ts). None
+   *  given: no token is, so nothing is excluded or named. */
+  standard?: (token: Address) => boolean;
+  /** S252 R8: the caveats link by link (the same caveats as the flat list); none given: one link. */
+  links?: readonly (readonly Caveat[])[];
+};
+
+/** S252 R8: the stateful enforcers whose state one link's repeated caveats share: their amount caps prove nothing there. */
+function repeatedState(link: readonly Caveat[], table: EnforcerTable, token: Address): Set<string> {
+  const out = new Set<string>();
+  const decoded = link.map((c) => decodeCaveat(c, table));
+  for (const name of ["ERC20PeriodTransferEnforcer", "ERC20StreamingEnforcer"])
+    if (decoded.filter((d) => d.name === name).length > 1) out.add(name); // state keyed by delegation hash alone
+  // MultiTokenPeriod keys its state by (manager, token, delegation hash, index): two caveats with this token at one index.
+  const seen = new Set<number>();
+  for (const d of decoded.filter((x) => x.name === "MultiTokenPeriodEnforcer" && x.terms)) {
+    const periods = d.terms!.periods as { token: string }[];
+    for (let i = 0; i < periods.length; i++) {
+      if (periods[i]!.token.toLowerCase() !== token.toLowerCase()) continue;
+      if (seen.has(i)) out.add("MultiTokenPeriodEnforcer");
+      seen.add(i);
+    }
+  }
+  return out;
+}
+
 /**
- * What a delegation chain's caveats (every link's, together) say about one ERC-20 Transfer from its root delegator.
- * S251 A1 exclusion rules (ruling R1-R3). A Transfer can be caused by a call that is not an ERC-20 transfer on its token
- * (a router pulling it with transferFrom), so only a term that makes the chain's one call an ERC-20 transfer can rule
- * a Transfer out. The reading assumes such a call, transfer(to, amount) on a contract, makes that contract's Transfer
- * of `amount` to `to` from the caller, and no other.
- * - "excluded" (R2: the caveats provably prevent it):
+ * What a delegation chain's caveats (every link's, each hooking the one execution) say about one ERC-20 Transfer from
+ * its root delegator: S251 A1 exclusion rules R1-R3, R2 checked against the protocol-side table (S252), and the S252
+ * re-check rules R6 and R8. A Transfer can be caused by a call that is not an ERC-20 transfer on its token (a router
+ * pulling it with transferFrom), so only a term that makes the chain's one call an ERC-20 transfer can rule a Transfer
+ * out.
+ * R6: everything here rests on the token's Transfer log being exact, so a Transfer of a token not on the
+ * verified-standard list (`evidence.standard`) is "possible": never excluded, never named. And an exclusion that rests
+ * on a call to another contract (a cap on another token, a pinned transfer on another token) needs that contract on
+ * the list too: a lookalike's `transfer` can move the root's tokens by its side effects.
+ * - "excluded" (the caveats provably prevent it):
  *   - ExactExecution whose call is an ERC-20 transfer not naming (token, to, amount); ExactExecutionBatch whose every
  *     listed call is an ERC-20 transfer and none names it;
  *   - ExactCalldata whose calldata is an ERC-20 transfer not naming (to, amount), only where an AllowedTargets of
@@ -403,10 +435,12 @@ export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
  *     the target (protocol-side table row 15; fork: transfer(payee, 1.00) bytes sent to a lookalike moved 5.00), and
  *     ExactCalldataBatch never compares targets (row 14): neither rules anything out;
  *   - ERC20TransferAmount, ERC20PeriodTransfer, ERC20Streaming (each: single call, target == its token, the transfer
- *     selector, amount at most its cap): another token, or an amount above maxTokens, periodAmount or maxAmount;
+ *     selector, amount at most its cap): another token, or an amount above maxTokens, periodAmount or maxAmount. R8:
+ *     with a PeriodTransfer or Streaming caveat twice on one link, that link's cap of that enforcer proves nothing;
  *   - MultiTokenPeriod with no native entry (single call, an ERC-20 transfer on a listed token): a token it does not
  *     list, or an amount above the sum of the periodAmounts listed for it (protocol-side table row 21). A native
- *     entry lets the call be a value send to any address, which proves nothing.
+ *     entry lets the call be a value send to any address, which proves nothing. R8: two of its caveats on one link
+ *     with this token at one index share one budget, so the amount proves nothing there.
  *   AllowedTargets alone, and an exact-call term whose call is not an ERC-20 transfer, rule nothing out (R1).
  * - "identified" (a positive fit): an exact-call term names this transfer: token, recipient and amount. ExactExecution
  *   and ExactExecutionBatch enforce the target, so their listed token is the token; ExactCalldata names it only when
@@ -414,57 +448,72 @@ export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
  * - "possible": neither.
  * Caveats inside a LogicalOrWrapper are not read here: the redeemer picks the group, so they prove nothing.
  */
-export function transferMatch(caveats: readonly Caveat[], t: { token: Address; to: Address; amount: bigint }, table: EnforcerTable = ENFORCER_TABLE): "identified" | "excluded" | "possible" {
+export function transferMatch(
+  caveats: readonly Caveat[],
+  t: { token: Address; to: Address; amount: bigint },
+  table: EnforcerTable = ENFORCER_TABLE,
+  evidence: MatchEvidence = {},
+): "identified" | "excluded" | "possible" {
   const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
+  const standard = evidence.standard ?? (() => false);
+  // R6: the Transfer's own token first; a call to another token proves something only if that token is listed too.
+  if (!standard(t.token)) return "possible";
+  const otherStandard = (token: unknown) => typeof token === "string" && (same(token, t.token) || standard(token as Address));
   const fitsCall = (x: { to: string; amount: string }) => same(x.to, t.to) && BigInt(x.amount) === t.amount;
   const fits = (x: { token?: string; to: string; amount: string }) => same(x.token, t.token) && fitsCall(x);
   const above = (cap: unknown) => t.amount > BigInt(String(cap));
-  const decoded = caveats.map((c) => decodeCaveat(c, table));
-  // The single call's target, where an AllowedTargets of exactly one address fixes it.
-  const pinned = decoded.find((d) => d.name === "AllowedTargetsEnforcer" && (d.terms?.targets as string[] | undefined)?.length === 1)?.terms!.targets as string[] | undefined;
+  const links = evidence.links ?? [caveats];
+  // The single call's target, where an AllowedTargets of exactly one address fixes it (any link: all hook one call).
+  const pinned = caveats.map((c) => decodeCaveat(c, table)).find((d) => d.name === "AllowedTargetsEnforcer" && (d.terms?.targets as string[] | undefined)?.length === 1)?.terms!
+    .targets as string[] | undefined;
   type Listed = { erc20Transfer?: { token?: string; to: string; amount: string } };
   let identified = false;
-  for (const d of decoded) {
-    const terms = d.terms as Record<string, any> | null;
-    if (!terms || !d.name) continue;
-    switch (d.name) {
-      case "ExactExecutionEnforcer": {
-        const x = terms.erc20Transfer as { token: string; to: string; amount: string } | undefined;
-        if (!x) break; // R1: a call that is not an ERC-20 transfer can still move the token
-        if (!fits(x)) return "excluded";
-        identified = true;
-        break;
-      }
-      case "ExactCalldataEnforcer": {
-        // S252: only an AllowedTargets of exactly the Transfer's token fixes the target; otherwise the bytes can go to
-        // any contract (a lookalike can move the token), so they prove nothing.
-        const x = terms.erc20Transfer as { to: string; amount: string } | undefined;
-        if (!x || !pinned || !same(pinned[0], t.token)) break;
-        if (!fitsCall(x)) return "excluded";
-        identified = true;
-        break;
-      }
-      case "ExactExecutionBatchEnforcer": {
-        const xs = terms.executions as Listed[];
-        if (xs.some((e) => e.erc20Transfer && fits(e.erc20Transfer))) identified = true;
-        else if (xs.every((e) => e.erc20Transfer)) return "excluded";
-        break;
-      }
-      case "ERC20TransferAmountEnforcer":
-        if (!same(terms.token, t.token) || above(terms.maxTokens)) return "excluded";
-        break;
-      case "ERC20PeriodTransferEnforcer":
-        if (!same(terms.token, t.token) || above(terms.periodAmount)) return "excluded";
-        break;
-      case "ERC20StreamingEnforcer":
-        if (!same(terms.token, t.token) || above(terms.maxAmount)) return "excluded";
-        break;
-      case "MultiTokenPeriodEnforcer": {
-        const periods = terms.periods as { token: string; periodAmount: string }[];
-        if (periods.some((p) => BigInt(p.token) === 0n)) break; // a native entry: the call may be a value send to anything
-        const mine = periods.filter((p) => same(p.token, t.token));
-        if (mine.length === 0 || above(mine.reduce((sum, p) => sum + BigInt(p.periodAmount), 0n))) return "excluded";
-        break;
+  for (const link of links) {
+    const repeated = repeatedState(link, table, t.token);
+    for (const d of link.map((c) => decodeCaveat(c, table))) {
+      const terms = d.terms as Record<string, any> | null;
+      if (!terms || !d.name) continue;
+      switch (d.name) {
+        case "ExactExecutionEnforcer": {
+          const x = terms.erc20Transfer as { token: string; to: string; amount: string } | undefined;
+          if (!x) break; // R1: a call that is not an ERC-20 transfer can still move the token
+          if (fits(x)) identified = true;
+          else if (otherStandard(x.token)) return "excluded";
+          break;
+        }
+        case "ExactCalldataEnforcer": {
+          // S252: only an AllowedTargets of exactly the Transfer's token fixes the target; otherwise the bytes can go
+          // to any contract (a lookalike can move the token), so they prove nothing.
+          const x = terms.erc20Transfer as { to: string; amount: string } | undefined;
+          if (!x || !pinned || !same(pinned[0], t.token)) break;
+          if (!fitsCall(x)) return "excluded";
+          identified = true;
+          break;
+        }
+        case "ExactExecutionBatchEnforcer": {
+          const xs = terms.executions as Listed[];
+          if (xs.some((e) => e.erc20Transfer && fits(e.erc20Transfer))) identified = true;
+          else if (xs.every((e) => e.erc20Transfer && otherStandard(e.erc20Transfer.token))) return "excluded";
+          break;
+        }
+        case "ERC20TransferAmountEnforcer":
+          if (!same(terms.token, t.token) ? otherStandard(terms.token) : above(terms.maxTokens)) return "excluded";
+          break;
+        case "ERC20PeriodTransferEnforcer":
+          if (!same(terms.token, t.token) ? otherStandard(terms.token) : !repeated.has(d.name) && above(terms.periodAmount)) return "excluded";
+          break;
+        case "ERC20StreamingEnforcer":
+          if (!same(terms.token, t.token) ? otherStandard(terms.token) : !repeated.has(d.name) && above(terms.maxAmount)) return "excluded";
+          break;
+        case "MultiTokenPeriodEnforcer": {
+          const periods = terms.periods as { token: string; periodAmount: string }[];
+          if (periods.some((p) => BigInt(p.token) === 0n)) break; // a native entry: the call may be a value send to anything
+          if (!periods.every((p) => otherStandard(p.token))) break; // the redeemer picks the entry: a lookalike may be one
+          const mine = periods.filter((p) => same(p.token, t.token));
+          if (mine.length === 0) return "excluded";
+          if (!repeated.has(d.name) && above(mine.reduce((sum, p) => sum + BigInt(p.periodAmount), 0n))) return "excluded";
+          break;
+        }
       }
     }
   }
@@ -501,7 +550,24 @@ export type TransferAssignment = {
  *   no hooks (DelegationManager.sol:230-232), so its Transfers are ambiguous.
  * In both, nothing is "terms" or "possible".
  */
-export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number, decode: (l: ReceiptLogLike) => Redemption = decodeRedeemedDelegation, table: EnforcerTable = ENFORCER_TABLE) {
+export type AssignEvidence = {
+  /** S252 R6: see MatchEvidence.standard. None given: no token is on the list. */
+  standard?: (token: Address) => boolean;
+  /** S252 R7: the transaction's sender (tx.from). */
+  txFrom?: Address | null;
+};
+
+/** ERC-4337 UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, ...). */
+export const USER_OPERATION_EVENT_TOPIC: Hex = keccak256(stringToHex("UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)"));
+
+export function assignBatchTransfers(
+  logs: readonly ReceiptLogLike[],
+  manager: Address,
+  logIndex: number,
+  decode: (l: ReceiptLogLike) => Redemption = decodeRedeemedDelegation,
+  table: EnforcerTable = ENFORCER_TABLE,
+  evidence: AssignEvidence = {},
+) {
   const events = logs
     .filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && l.address.toLowerCase() === manager.toLowerCase())
     .sort((a, b) => a.logIndex - b.logIndex);
@@ -518,24 +584,40 @@ export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: A
     .map((l) => ({ logIndex: l.logIndex, redemption: decode(l) }));
   const chains = redemptionChains(batch);
   const redeemers = new Set(batch.map((b) => b.redemption.redeemer.toLowerCase()));
+  // S252 R7: a call the root makes itself through the manager with an empty context runs unhooked and emits no
+  // RedeemedDelegation. The logs show when the root sent the tx, or a UserOperation of it ran in it (any emitter).
+  const selfCallers = new Set<string>(
+    [evidence.txFrom ?? "", ...logs.filter((l) => l.topics[0] === USER_OPERATION_EVENT_TOPIC && l.topics.length >= 3).map((l) => slice(l.topics[2]!, 12))]
+      .filter(Boolean)
+      .map((a) => a.toLowerCase()),
+  );
   const senders = [...new Set(chains.map((c) => c.rootDelegator))];
   const transfers = erc20TransfersFrom(logs, senders).filter((t) => t.logIndex > window.after && t.logIndex < window.before);
   const assignments: TransferAssignment[] = transfers.map((t) => {
     const mine = chains.filter((c) => c.rootDelegator.toLowerCase() === t.from.toLowerCase());
-    const judged = mine.map((c) => ({ logIndex: c.logIndex, m: transferMatch(c.caveats, t, table) }));
+    const judged = mine.map((c) => ({ logIndex: c.logIndex, m: transferMatch(c.caveats, t, table, { standard: evidence.standard, links: c.linkCaveats }) }));
     const open = judged.filter((j) => j.m !== "excluded");
     const candidates = (open.length ? open : judged).map((j) => j.logIndex);
-    // S252: where the logs cannot place the Transfer in one call, nothing is credited.
-    if (multiRun || redeemers.has(t.from.toLowerCase())) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
-    // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer.
+    // S252: where the logs cannot place the Transfer in one call, nothing is credited; R7: nor a Transfer from a root
+    // that sent the tx or ran a UserOperation in it.
+    const from = t.from.toLowerCase();
+    if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
+    // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer (R6: a listed
+    // token, transferMatch) and, R9, it moved something.
     if (open.length === 1)
-      return { transfer: t, redemptionLogIndex: open[0]!.logIndex, assignment: open[0]!.m === "identified" ? ("terms" as const) : ("possible" as const), candidates };
+      return {
+        transfer: t,
+        redemptionLogIndex: open[0]!.logIndex,
+        assignment: open[0]!.m === "identified" && t.amount > 0n ? ("terms" as const) : ("possible" as const),
+        candidates,
+      };
     return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
   });
-  // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
-  // be, none of them is known to be its own, so each is ambiguous with its candidates.
+  // S251 A1 case 1: a redemption is never named by its terms for more Transfers than its exact-call terms allow. When
+  // it would be, none of them is known to be its own, so each is ambiguous with its candidates. S252 R10: only
+  // "terms" is checked; a sole candidate left as "possible" stays so.
   for (const c of chains) {
-    const mineHere = assignments.filter((a) => a.redemptionLogIndex === c.logIndex);
+    const mineHere = assignments.filter((a) => a.redemptionLogIndex === c.logIndex && a.assignment === "terms");
     if (mineHere.length === 0 || withinExactCalls(c.caveats, mineHere.map((a) => a.transfer), table)) continue;
     for (const a of mineHere) Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const });
   }
@@ -551,11 +633,11 @@ export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: A
  * and its payments are stored against its root link's log (the root delegator's own permission).
  */
 export function redemptionChains(batch: readonly { logIndex: number; redemption: Redemption }[]) {
-  const out: { logIndex: number; links: number[]; rootDelegator: Address; caveats: Caveat[] }[] = [];
+  const out: { logIndex: number; links: number[]; rootDelegator: Address; caveats: Caveat[]; linkCaveats: Caveat[][] }[] = [];
   let run: (typeof batch)[number][] = [];
   const close = () => {
     const last = run[run.length - 1]!;
-    out.push({ logIndex: last.logIndex, links: run.map((r) => r.logIndex), rootDelegator: last.redemption.rootDelegator, caveats: run.flatMap((r) => [...r.redemption.delegation.caveats]) });
+    out.push({ logIndex: last.logIndex, links: run.map((r) => r.logIndex), rootDelegator: last.redemption.rootDelegator, caveats: run.flatMap((r) => [...r.redemption.delegation.caveats]), linkCaveats: run.map((r) => [...r.redemption.delegation.caveats]) });
     run = [];
   };
   for (const b of batch) {

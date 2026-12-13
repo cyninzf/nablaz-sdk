@@ -6,6 +6,7 @@ import { agentOwners, agentWallets, creditLineEvents, externalPayments, external
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
 import { assignBatchTransfers, delegationHash, hopOf, type Delegation, type ReceiptLogLike } from "./delegation";
+import { assignmentEvidence } from "./standard-tokens";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
@@ -151,7 +152,9 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   // redemption by the sender writes the ambiguous ones.
   const receipt = await context.client.getTransactionReceipt({ hash: ev.txHash });
   const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
-  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex);
+  // S252 R6, R7: which listed tokens run their listed implementation at this block, and who sent the tx.
+  const evidenceIn = await assignmentEvidence(context.client, chainId, event.block.number, event.transaction.from, logs);
+  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, evidenceIn);
   const bySender = assignments.filter((a) => lc(a.transfer.from) === lc(d.delegator));
   const mine = bySender.filter((a) => a.redemptionLogIndex === ev.logIndex);
   const ambiguousHere = bySender.filter((a) => a.redemptionLogIndex === null && Math.min(...a.candidates) === ev.logIndex);
