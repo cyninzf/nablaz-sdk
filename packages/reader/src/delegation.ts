@@ -389,8 +389,11 @@ export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
 
 /**
  * What one delegation's decoded caveats say about one ERC-20 Transfer:
- * - "identified": an exact-call term (ExactExecution, ExactCalldata, or their batch forms) names this transfer:
- *   token (where the term carries the target), recipient and amount;
+ * - "identified": an exact-call term names this transfer: token, recipient and amount. ExactExecution and
+ *   ExactExecutionBatch enforce the call's target, so their listed token is the token. ExactCalldata carries no target
+ *   and ExactCalldataBatch checks calldata only (vendor bfbdf979 src/enforcers/ExactCalldataBatchEnforcer.sol:
+ *   beforeHook compares callData, not target); for those the token is known only when an AllowedTargets of exactly one
+ *   address, that token, fixes the single call's target (S251 A1 case 2). Recipient and amount alone never identify;
  * - "excluded": a term rules it out (an exact-call term naming other transfers only, or a token-bound term:
  *   ERC20TransferAmount, ERC20PeriodTransfer, ERC20Streaming, MultiTokenPeriod, AllowedTargets, on another token);
  * - "possible": neither.
@@ -398,26 +401,41 @@ export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
  */
 export function transferMatch(caveats: readonly Caveat[], t: { token: Address; to: Address; amount: bigint }, table: EnforcerTable = ENFORCER_TABLE): "identified" | "excluded" | "possible" {
   const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
-  const fits = (x: { token?: string; to: string; amount: string }) => (x.token === undefined || same(x.token, t.token)) && same(x.to, t.to) && BigInt(x.amount) === t.amount;
+  const fitsCall = (x: { to: string; amount: string }) => same(x.to, t.to) && BigInt(x.amount) === t.amount;
+  const fits = (x: { token?: string; to: string; amount: string }) => same(x.token, t.token) && fitsCall(x);
+  const decoded = caveats.map((c) => decodeCaveat(c, table));
+  // The single call's target, where an AllowedTargets of exactly one address fixes it.
+  const pinned = decoded.find((d) => d.name === "AllowedTargetsEnforcer" && (d.terms?.targets as string[] | undefined)?.length === 1)?.terms!.targets as string[] | undefined;
+  const tokenFixed = pinned !== undefined && same(pinned[0], t.token);
   let identified = false;
-  for (const c of caveats) {
-    const d = decodeCaveat(c, table);
+  for (const d of decoded) {
     const terms = d.terms as Record<string, any> | null;
     if (!terms || !d.name) continue;
     switch (d.name) {
-      case "ExactExecutionEnforcer":
-      case "ExactCalldataEnforcer": {
-        const x = terms.erc20Transfer as { token?: string; to: string; amount: string } | undefined;
+      case "ExactExecutionEnforcer": {
+        const x = terms.erc20Transfer as { token: string; to: string; amount: string } | undefined;
         if (!x) return "excluded"; // the one call this delegation allows is not an ERC-20 transfer
         if (!fits(x)) return "excluded";
         identified = true;
         break;
       }
-      case "ExactExecutionBatchEnforcer":
-      case "ExactCalldataBatchEnforcer": {
-        const xs = (terms.executions as { erc20Transfer?: { token?: string; to: string; amount: string } }[]).map((e) => e.erc20Transfer).filter((x) => !!x);
-        if (!xs.some((x) => fits(x!))) return "excluded";
+      case "ExactCalldataEnforcer": {
+        const x = terms.erc20Transfer as { to: string; amount: string } | undefined;
+        if (!x) return "excluded";
+        if (!fitsCall(x)) return "excluded";
+        if (tokenFixed) identified = true;
+        break;
+      }
+      case "ExactExecutionBatchEnforcer": {
+        const xs = (terms.executions as { erc20Transfer?: { token: string; to: string; amount: string } }[]).flatMap((e) => (e.erc20Transfer ? [e.erc20Transfer] : []));
+        if (!xs.some(fits)) return "excluded";
         identified = true;
+        break;
+      }
+      case "ExactCalldataBatchEnforcer": {
+        // Batch mode: AllowedTargets (single mode only) cannot fix a target, so this term never identifies.
+        const xs = (terms.executions as { erc20Transfer?: { to: string; amount: string } }[]).flatMap((e) => (e.erc20Transfer ? [e.erc20Transfer] : []));
+        if (!xs.some(fitsCall)) return "excluded";
         break;
       }
       case "ERC20TransferAmountEnforcer":
@@ -501,9 +519,12 @@ export function exactCallLists(caveats: readonly Caveat[], table: EnforcerTable 
     const d = decodeCaveat(c, table);
     const terms = d.terms as Record<string, any> | null;
     if (!terms) continue;
-    if (d.name === "ExactExecutionEnforcer" || d.name === "ExactCalldataEnforcer") out.push(terms.erc20Transfer ? [terms.erc20Transfer] : []);
+    // The calldata forms enforce no target, so their listed token is not the token (case 2): listed without one.
+    const calldata = d.name === "ExactCalldataEnforcer" || d.name === "ExactCalldataBatchEnforcer";
+    const listed = (x: ListedTransfer): ListedTransfer => (calldata ? { to: x.to, amount: x.amount } : x);
+    if (d.name === "ExactExecutionEnforcer" || d.name === "ExactCalldataEnforcer") out.push(terms.erc20Transfer ? [listed(terms.erc20Transfer)] : []);
     if (d.name === "ExactExecutionBatchEnforcer" || d.name === "ExactCalldataBatchEnforcer")
-      out.push((terms.executions as { erc20Transfer?: ListedTransfer }[]).flatMap((e) => (e.erc20Transfer ? [e.erc20Transfer] : [])));
+      out.push((terms.executions as { erc20Transfer?: ListedTransfer }[]).flatMap((e) => (e.erc20Transfer ? [listed(e.erc20Transfer)] : [])));
   }
   return out;
 }
