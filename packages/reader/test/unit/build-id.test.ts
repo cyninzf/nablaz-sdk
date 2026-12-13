@@ -22,14 +22,17 @@
 // external_payments.assignment and candidate_redemptions, external_redemptions.window_transfers); V3's
 // VerifierProposed and VerifierCancelled, and signer members with an indexed webPublicKeyId (A2, A3); and the
 // serving-only files moved under src/api, out of the hash (A4: read.ts, grounding-rpc.ts, rpc-check.ts and the NablaZ
-// label, src/api/nabla-label.ts). test/unit/build-id-scope.test.ts keeps them out. The pin always equals
-// scripts/bid.mjs at the PR's head.
+// label, src/api/nabla-label.ts). test/unit/build-id-scope.test.ts keeps them out. Then (S251, the A1 edge cases;
+// same vehicle, still its one reindex) 1f16b70417 to 1f844477bb: src/delegation.ts only (a redemption credited with
+// no more Transfers than its exact-call terms list; ExactCalldata identifies only with its token fixed by
+// AllowedTargets; a delegation chain pays from its root delegator and is judged on every link's caveats). The pin
+// always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "1f16b70417";
+const PINNED = "1f844477bb";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
