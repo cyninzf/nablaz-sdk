@@ -10,6 +10,7 @@ import {
   ROOT_AUTHORITY,
   TRANSFER_TOPIC,
   assignBatchTransfers,
+  transferMatch,
   type Caveat,
   type Delegation,
   type ReceiptLogLike,
@@ -150,5 +151,39 @@ describe("S251 A1 case 1: an exact-call term explains at most as many Transfers 
       [1, 3, "terms", [3, 4]],
       [2, 4, "terms", [4]],
     ]);
+  });
+});
+
+describe("S251 A1 case 2: a term with no call target never identifies a Transfer on recipient and amount alone", () => {
+  const usdc = { token: USDC, to: X, amount: 100n };
+  const dai = { token: DAI, to: X, amount: 100n };
+
+  it("ExactCalldata transfer(X, 100): a Transfer of another token is possible, not identified", () => {
+    expect(transferMatch([exactCalldata(X, 100n)], dai)).toBe("possible");
+  });
+
+  it("ExactCalldata alone does not fix the token either way: a USDC Transfer is possible too", () => {
+    expect(transferMatch([exactCalldata(X, 100n)], usdc)).toBe("possible");
+  });
+
+  it("AllowedTargets of exactly that token fixes it: identified; of another token: excluded; of two targets: possible", () => {
+    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], usdc)).toBe("identified");
+    expect(transferMatch([exactCalldata(X, 100n), allowedTargets([USDC])], usdc)).toBe("identified");
+    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], dai)).toBe("excluded");
+    expect(transferMatch([allowedTargets([USDC, DAI]), exactCalldata(X, 100n)], usdc)).toBe("possible");
+  });
+
+  it("ExactCalldataBatch checks calldata only (its listed targets are not enforced): a Transfer of another token is possible", () => {
+    expect(transferMatch([exactCalldataBatch([{ target: USDC, to: X, amount: 100n }])], dai)).toBe("possible");
+  });
+
+  it("recipient or amount off still rules it out", () => {
+    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("excluded");
+    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("excluded");
+  });
+
+  it("in a batch: R1 ExactCalldata(X, 100) and R2 with no transfer term, one DAI Transfer to X of 100: ambiguous, R1 and R2 listed", () => {
+    const logs = [transfer(1, DAI, A, X, 100n), rd(2, A, C, delegation(A, C, [exactCalldata(X, 100n)])), rd(3, A, C, delegation(A, C, [timestamp()]))];
+    expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2, 3]]]);
   });
 });
