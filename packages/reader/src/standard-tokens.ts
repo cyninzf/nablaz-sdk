@@ -8,13 +8,18 @@
 //
 // Each entry is a proxy and its implementation's code hash. At the Transfer's block the indexer reads the
 // implementation slot, then that address's code, and compares keccak256 of the code with the entry. A mismatch, an
-// empty slot takes the token off the list for that Transfer.
+// empty slot takes the token off the list for that Transfer. Those reads give the state at the END of the block, so
+// (R13, #65 second re-check) a token is also off the list for the whole block when its proxy emitted Upgraded in that
+// block, in any transaction: a Transfer earlier in the block may have run other code.
 
-import { getAddress, keccak256, type Address, type Hex } from "viem";
+import { getAddress, keccak256, stringToHex, toHex, type Address, type Hex } from "viem";
 import { TRANSFER_TOPIC, type AssignEvidence, type ReceiptLogLike } from "./delegation";
 
 /** FiatTokenProxy (AdminUpgradeabilityProxy): keccak256("org.zeppelinos.proxy.implementation"). */
 export const ZEPPELINOS_IMPLEMENTATION_SLOT: Hex = "0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3";
+
+/** R13: the proxy's Upgraded(address implementation) (AdminUpgradeabilityProxy / UpgradeabilityProxy). */
+export const UPGRADED_TOPIC: Hex = keccak256(stringToHex("Upgraded(address)"));
 
 export type StandardToken = {
   chainId: number;
@@ -64,16 +69,19 @@ const lc = (a: string) => a.toLowerCase();
 /** The list entry for (chainId, token), if any. */
 export const standardEntry = (chainId: number, token: Address) => STANDARD_TOKENS.find((e) => e.chainId === chainId && lc(e.token) === lc(token));
 
-/** The reads the check needs: viem's PublicClient, and Ponder's context.client, both have them. */
+/** The reads the check needs: viem's PublicClient, and Ponder's context.client, both have them. Ponder's client has
+ *  no getLogs action; a raw eth_getLogs request passes through it to the RPC (uncached). */
 export type CodeReader = {
   getStorageAt(a: { address: Address; slot: Hex; blockNumber: bigint }): Promise<Hex | undefined>;
   getCode(a: { address: Address; blockNumber: bigint }): Promise<Hex | undefined>;
+  request(a: { method: "eth_getLogs"; params: [{ address: Address; fromBlock: Hex; toBlock: Hex; topics: Hex[] }] }): Promise<unknown>;
 };
 
 /**
  * R6: which of `tokens` are on the list at `blockNumber`: listed for this chain, and the implementation the proxy
- * names at that block has the listed code hash. Lowercased addresses. An empty slot or another code hash leaves the
- * token off; a failed read throws.
+ * names at that block has the listed code hash. R13: and the proxy emitted no Upgraded event anywhere in that block.
+ * Lowercased addresses. An empty slot, another code hash or an upgrade in the block leaves the token off; a failed
+ * read throws.
  */
 export async function standardTokensAt(client: CodeReader, chainId: number, tokens: readonly Address[], blockNumber: bigint): Promise<Set<string>> {
   const out = new Set<string>();
@@ -86,7 +94,11 @@ export async function standardTokensAt(client: CodeReader, chainId: number, toke
     if (!slot || BigInt(slot) === 0n) continue;
     const impl = getAddress(`0x${slot.slice(-40)}`);
     const code = await client.getCode({ address: impl, blockNumber });
-    if (code && code !== "0x" && keccak256(code) === e.implementationCodeHash) out.add(token);
+    if (!code || code === "0x" || keccak256(code) !== e.implementationCodeHash) continue;
+    const b = toHex(blockNumber);
+    const upgrades = await client.request({ method: "eth_getLogs", params: [{ address: getAddress(token), fromBlock: b, toBlock: b, topics: [UPGRADED_TOPIC] }] });
+    if (!Array.isArray(upgrades)) throw new Error(`eth_getLogs for ${token} at ${blockNumber}: not a list`);
+    if (upgrades.length === 0) out.add(token);
   }
   return out;
 }

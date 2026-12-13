@@ -43,6 +43,11 @@ async function index(
       if (v === undefined) throw new Error(`no recorded code for ${a.address}`);
       return v;
     },
+    // R13: USDC's Upgraded logs in the receipt's block: none at any fixture block (eth_getLogs, read 2026-12-13).
+    request: async (a: { method: string }) => {
+      if (a.method !== "eth_getLogs") throw new Error(`unexpected ${a.method}`);
+      return [];
+    },
     ...(txOverrides.client ?? {}),
   };
   const context = { chain: { id: r.chainId }, client, db };
