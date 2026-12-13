@@ -466,9 +466,11 @@ export type TransferAssignment = {
 };
 
 /**
- * S251 A1: every ERC-20 Transfer from a delegator inside one batch's window (redemptionWindow), each assigned to one
- * redemption of that batch, or marked ambiguous. A batch is the run of RedeemedDelegation events that share a window.
- * A Transfer's candidates are the batch's redemptions whose delegator sent it, less those whose terms exclude it.
+ * S251 A1: every ERC-20 Transfer from a root delegator inside one batch's window (redemptionWindow), each assigned to
+ * one redemption of that batch, or marked ambiguous. A batch is the run of RedeemedDelegation events that share a
+ * window; a redemption is one delegation chain of it (redemptionChains, case 3), named by its root link's log.
+ * A Transfer's candidates are the batch's chains whose root delegator sent it, less those whose terms (every link's
+ * caveats) exclude it.
  * Exactly one identified by its terms: that one. Else exactly one candidate left: that one. Else ambiguous (two or
  * more left, or every one ruled out): no redemption, and so no permission, is guessed. Last (case 1), a redemption
  * credited with more Transfers than its exact-call terms list has each of them made ambiguous (withinExactCalls).
@@ -481,13 +483,14 @@ export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: A
       const w = redemptionWindow(logs, manager, l.logIndex);
       return w.after === window.after && w.before === window.before;
     })
-    .map((l) => ({ logIndex: l.logIndex, delegation: decode(l).delegation }))
+    .map((l) => ({ logIndex: l.logIndex, redemption: decode(l) }))
     .sort((a, b) => a.logIndex - b.logIndex);
-  const senders = [...new Set(batch.map((b) => b.delegation.delegator))];
+  const chains = redemptionChains(batch);
+  const senders = [...new Set(chains.map((c) => c.rootDelegator))];
   const transfers = erc20TransfersFrom(logs, senders).filter((t) => t.logIndex > window.after && t.logIndex < window.before);
   const assignments: TransferAssignment[] = transfers.map((t) => {
-    const mine = batch.filter((b) => b.delegation.delegator.toLowerCase() === t.from.toLowerCase());
-    const judged = mine.map((b) => ({ logIndex: b.logIndex, m: transferMatch(b.delegation.caveats, t, table) }));
+    const mine = chains.filter((c) => c.rootDelegator.toLowerCase() === t.from.toLowerCase());
+    const judged = mine.map((c) => ({ logIndex: c.logIndex, m: transferMatch(c.caveats, t, table) }));
     const open = judged.filter((j) => j.m !== "excluded");
     const identified = judged.filter((j) => j.m === "identified");
     const candidates = (open.length ? open : judged).map((j) => j.logIndex);
@@ -499,12 +502,36 @@ export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: A
   });
   // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
   // be, none of them is known to be its own, so each is ambiguous with its candidates.
-  for (const b of batch) {
-    const mineHere = assignments.filter((a) => a.redemptionLogIndex === b.logIndex);
-    if (mineHere.length === 0 || withinExactCalls(b.delegation.caveats, mineHere.map((a) => a.transfer), table)) continue;
+  for (const c of chains) {
+    const mineHere = assignments.filter((a) => a.redemptionLogIndex === c.logIndex);
+    if (mineHere.length === 0 || withinExactCalls(c.caveats, mineHere.map((a) => a.transfer), table)) continue;
     for (const a of mineHere) Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const });
   }
-  return { window, batch: batch.map((b) => b.logIndex), assignments };
+  return { window, batch: batch.map((b) => b.logIndex), chains: chains.map((c) => c.links), assignments };
+}
+
+/**
+ * S251 A1 case 3: the delegation chains of one batch. DelegationManager v1.3.0 (vendor bfbdf979
+ * src/DelegationManager.sol) runs a chain's execution from its ROOT delegator's account (:252-253), hooks every
+ * link's caveats on that one execution (:235-271), and then emits one RedeemedDelegation per link, leaf first, each
+ * with topic1 = the root delegator (:296-302). So a chain is a run of the batch's events ending at its root link
+ * (authority ROOT_AUTHORITY); its Transfers are its root delegator's; its terms are every link's caveats together;
+ * and its payments are stored against its root link's log (the root delegator's own permission).
+ */
+export function redemptionChains(batch: readonly { logIndex: number; redemption: Redemption }[]) {
+  const out: { logIndex: number; links: number[]; rootDelegator: Address; caveats: Caveat[] }[] = [];
+  let run: (typeof batch)[number][] = [];
+  const close = () => {
+    const last = run[run.length - 1]!;
+    out.push({ logIndex: last.logIndex, links: run.map((r) => r.logIndex), rootDelegator: last.redemption.rootDelegator, caveats: run.flatMap((r) => [...r.redemption.delegation.caveats]) });
+    run = [];
+  };
+  for (const b of batch) {
+    run.push(b);
+    if (hopOf(b.redemption.delegation) === "root") close();
+  }
+  if (run.length) close(); // not seen on chain: a run with no root link is kept as one chain
+  return out;
 }
 
 type ListedTransfer = { token?: string; to: string; amount: string };
