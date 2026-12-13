@@ -35,14 +35,18 @@
 // its one reindex) cbc7aeba6c to 7230e6136b: src/delegation.ts (amount and exact-call exclusions, terms and
 // hadTransfer only for a listed token; the root's own tx ambiguous; repeated stateful caveats on one link prove no
 // amount; a Transfer needs 32 bytes of data) and the new src/standard-tokens.ts (native USDC on Arbitrum One and Base,
-// checked by implementation code hash at the Transfer's block); src/external.ts reads that evidence. The pin always
-// equals scripts/bid.mjs at the PR's head.
+// checked by implementation code hash at the Transfer's block); src/external.ts reads that evidence. #65 second
+// re-check (R12-R15; same vehicle, still its one reindex) 7230e6136b to a27d2cb092: src/delegation.ts (a Transfer
+// paired with an AuthorizationUsed, or a self-transfer, is never terms; unprovenBasis; redemptionFlags, a zero amount
+// never sets possiblyMoved), src/standard-tokens.ts (off the list for a block with an Upgraded event of the proxy),
+// src/external.ts and ponder.schema.ts (external_payments.unproven_basis). The pin always equals scripts/bid.mjs at the
+// PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "7230e6136b";
+const PINNED = "a27d2cb092";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
