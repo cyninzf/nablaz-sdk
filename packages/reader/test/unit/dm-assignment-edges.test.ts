@@ -10,11 +10,13 @@ import {
   ROOT_AUTHORITY,
   TRANSFER_TOPIC,
   assignBatchTransfers,
+  delegationHash,
   transferMatch,
   type Caveat,
   type Delegation,
   type ReceiptLogLike,
 } from "../../src/delegation";
+import redelegation from "../fixtures/s251-dm-redelegation-receipt.json" with { type: "json" };
 
 export const DM: Address = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3";
 export const USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
@@ -186,4 +188,64 @@ describe("S251 A1 case 2: a term with no call target never identifies a Transfer
     const logs = [transfer(1, DAI, A, X, 100n), rd(2, A, C, delegation(A, C, [exactCalldata(X, 100n)])), rd(3, A, C, delegation(A, C, [timestamp()]))];
     expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2, 3]]]);
   });
+});
+
+// DelegationManager v1.3.0 (vendor bfbdf979 src/DelegationManager.sol): a redeemed chain is passed leaf first
+// (delegations_[0] is the redeemer's own delegation, the last is the root, authority ROOT_AUTHORITY). The execution
+// runs from the ROOT delegator's account (`delegations_[length - 1].delegator).executeFromExecutor`, :252-253), and
+// every link's caveats hook that one execution (beforeHook/afterHook loop over every delegation, :235-271). After all
+// executions it emits one RedeemedDelegation per link, leaf first, each with topic1 = the root delegator, topic2 =
+// msg.sender (the redeemer) and data = that link's delegation (:296-302). Base tx 0xc2f54ca5… (block 68,843,321,
+// test/fixtures/s251-dm-redelegation-receipt.json) shows it: two three-link chains, RedeemedDelegation 51-53 and
+// 54-56, leaf first, all with topic1 0x4a0C…3532, and the only Transfers from a delegator (40, 42) are 0x4a0C's.
+describe("S251 A1 case 3: a redelegated chain pays from its root delegator and is judged on every link's caveats", () => {
+  // Chain 1: A -> B (root link, a USDC cap), B -> C (leaf link, ExactExecution naming (USDC, X, 100)).
+  // Chain 2: A -> C (root only, a USDC cap). Logs: Transfers, then chain 1 leaf first, then chain 2.
+  const root1 = delegation(A, B, [transferAmount(USDC, 1_000n)]);
+  const leaf1 = delegation(B, C, [exactExecution(USDC, X, 100n)], delegationHash(root1));
+  const chain2 = delegation(A, C, [transferAmount(USDC, 1_000n)]);
+  const logs = [
+    transfer(1, USDC, A, X, 100n),
+    transfer(2, USDC, A, Y, 50n),
+    transfer(3, USDC, B, Z, 7n),
+    rd(4, A, C, leaf1),
+    rd(5, A, C, root1),
+    rd(6, A, C, chain2),
+  ];
+
+  it("the leaf link's exact-call term identifies Transfer 1 for chain 1, stored against its root link (5); it rules Transfer 2 out of chain 1", () => {
+    expect(assigned(logs, 4)).toEqual([
+      [1, 5, "terms", [5, 6]],
+      [2, 6, "terms", [6]],
+    ]);
+  });
+
+  it("an intermediate delegator (B) executes nothing: its Transfer is no redemption's payment, and no link but the root is a candidate", () => {
+    const { assignments } = assignBatchTransfers(logs, DM, 4);
+    expect(assignments.map((a) => a.transfer.from.toLowerCase())).not.toContain(B.toLowerCase());
+    expect(assignments.flatMap((a) => [a.redemptionLogIndex, ...a.candidates])).not.toContain(4);
+  });
+
+  it("every handler of the batch computes the same assignment", () => {
+    expect(assigned(logs, 5)).toEqual(assigned(logs, 4));
+    expect(assigned(logs, 6)).toEqual(assigned(logs, 4));
+  });
+
+  it("Base 0xc2f54ca5…: only the root delegator's Transfers (40, 42) are payments, and only the root links (53, 56) are candidates", () => {
+    const r = Object.values(redelegation.receipts)[0]! as unknown as { logs: ReceiptLogLike[] };
+    for (const at of [51, 52, 53, 54, 55, 56]) {
+      const { assignments } = assignBatchTransfers(r.logs, DM, at);
+      expect(assignments.map((a) => [a.transfer.logIndex, a.transfer.from])).toEqual([
+        [40, "0x4a0C5B7c1262d5D76B26235F7D96E86C24de3532"],
+        [42, "0x4a0C5B7c1262d5D76B26235F7D96E86C24de3532"],
+      ]);
+      for (const a of assignments) for (const l of [a.redemptionLogIndex, ...a.candidates]) if (l !== null) expect([53, 56]).toContain(l);
+    }
+  });
+
+  // Not asserted (open, outside the three A1 cases): Transfer 42 (14,890,524 USDC to the LI.FI diamond 0x1231DEB6…) is
+  // chain 2's (AllowedTargets [0x1231DEB6…], a router that pulls USDC by transferFrom). The reader stores it against
+  // chain 1 (53), because AllowedTargets on a target other than the token rules a Transfer out, and that rule assumes
+  // the call is the token's own. Chain 1 (ERC20PeriodTransfer, 250,000 a day) could not have made it.
+  it.todo("Base 0xc2f54ca5…: Transfer 42 is not credited to chain 1 (AllowedTargets on a router does not rule out a pulled token)");
 });
