@@ -130,3 +130,31 @@ describe("S251 A1 exclusion rules: a Transfer one open chain does not name is st
     expect(bannedHits(permission)).toEqual([]);
   });
 });
+
+// R5 (S251 A1 exclusion rules): a "possible" assignment never makes a served statement say or imply that the
+// redemption moved tokens. hadTransfer (served as terms.hadTransfer, and choosing terms.payment) is set only by a
+// "terms" assignment; possiblyMoved carries "possible".
+describe("S251 A1 R5: a possible payment does not mark its redemption as having moved tokens", () => {
+  const BASE_TX = "0xc2f54ca56065dadb8fea91aec0cd97086a8d20d67b1490bb6090d7fcb53fbe0a";
+  const POSSIBLY_MOVED =
+    "a Transfer in this redemption's executions is stored against it as possible: no other redemption of the batch is left for it, but this redemption's terms do not name it, so it is not shown that this redemption moved tokens; see the delegation_payment facts in this tx";
+
+  it("Base 0xc2f54ca5…: the redemption at 56 has hadTransfer false and possiblyMoved true; 53 has neither", async () => {
+    const { redemptions } = await index(BASE_TX);
+    const at = (l: number) => redemptions.find((r) => r.logIndex === l)!;
+    expect([at(56).hadTransfer, at(56).possiblyMoved]).toEqual([false, true]);
+    expect([at(53).hadTransfer, at(53).possiblyMoved]).toEqual([false, false]);
+  });
+
+  it("the read: 56 serves hadTransfer false, possiblyMoved true and a payment line that does not say it moved tokens", async () => {
+    const { redemptions } = await index(BASE_TX);
+    const [f] = redemptionFacts(redemptions.filter((r) => r.logIndex === 56));
+    expect(f!.terms).toMatchObject({ hadTransfer: false, possiblyMoved: true, payment: POSSIBLY_MOVED });
+    expect(bannedHits(POSSIBLY_MOVED)).toEqual([]);
+  });
+
+  it("a terms assignment still sets hadTransfer, and possiblyMoved stays false (0x75b167e4…)", async () => {
+    const { redemptions } = await index(TWO_IN_ONE);
+    expect(Object.fromEntries(redemptions.map((r) => [r.logIndex, [r.hadTransfer, r.possiblyMoved]]))).toEqual({ 5: [true, false], 6: [true, false] });
+  });
+});
