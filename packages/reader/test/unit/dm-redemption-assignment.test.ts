@@ -54,9 +54,14 @@ describe("S251 A1: a batch's Transfers go to the redemption their terms identify
     expect(Object.fromEntries(redemptions.map((r) => [r.logIndex, r.hadTransfer]))).toEqual({ 5: true, 6: true });
   });
 
-  it("the other recorded receipts keep their assignment (one redemption per window)", async () => {
+  it("the other recorded receipts: 0x0101a20d (two runs) is ambiguous; 0xf43b6dae has no Transfer in its window", async () => {
     const one = await index("0x0101a20ddacb9612668044c72245fdd59892cee2fd12ec0a218ad74f3d8b6612");
-    expect(one.payments.map((p) => [p.logIndex, p.redemptionLogIndex]).sort()).toEqual([[6, 8], [9, 10]]);
+    // S252: 0x0101a20d holds two runs of RedeemedDelegation (8, 10), and its redemption at 8 has the root as redeemer:
+    // the logs cannot place either Transfer in one call, so neither is credited (was [[6, 8], [9, 10]]).
+    expect(one.payments.map((p) => [p.logIndex, p.redemptionLogIndex, p.assignment]).sort()).toEqual([
+      [6, null, "ambiguous"],
+      [9, null, "ambiguous"],
+    ]);
     const after = await index("0xf43b6dae76386f7b673e1041064c2841180c0c251dd9a99ae58aecca1b4ac711");
     expect(after.payments).toEqual([]);
   });

@@ -202,10 +202,12 @@ describe("S251 A1 case 2: a term with no call target never identifies a Transfer
     expect(transferMatch([exactCalldata(X, 100n)], usdc)).toBe("possible");
   });
 
-  it("AllowedTargets of exactly that token fixes it: identified; of another token: excluded; of two targets: possible", () => {
+  it("AllowedTargets of exactly that token fixes it: identified; pinned to another token, or two targets: possible", () => {
     expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], usdc)).toBe("identified");
     expect(transferMatch([exactCalldata(X, 100n), allowedTargets([USDC])], usdc)).toBe("identified");
-    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], dai)).toBe("excluded");
+    // S252 (protocol-side table row 15; CTO): only an AllowedTargets of exactly the Transfer's token fixes the target.
+    // Pinned to USDC, the call cannot be shown not to move DAI (a lookalike can): possible, no longer excluded.
+    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], dai)).toBe("possible");
     expect(transferMatch([allowedTargets([USDC, DAI]), exactCalldata(X, 100n)], usdc)).toBe("possible");
   });
 
@@ -213,9 +215,14 @@ describe("S251 A1 case 2: a term with no call target never identifies a Transfer
     expect(transferMatch([exactCalldataBatch([{ target: USDC, to: X, amount: 100n }])], dai)).toBe("possible");
   });
 
-  it("recipient or amount off still rules it out", () => {
-    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("excluded");
-    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("excluded");
+  it("S252: ExactCalldata alone rules nothing out, recipient or amount off included (its target is not fixed)", () => {
+    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("possible");
+    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("possible");
+  });
+
+  it("S252: with an AllowedTargets of exactly the Transfer's token, recipient or amount off still rules it out", () => {
+    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("excluded");
+    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("excluded");
   });
 
   it("in a batch: R1 ExactCalldata(X, 100) and R2 with no transfer term, one DAI Transfer to X of 100: ambiguous, R1 and R2 listed", () => {
@@ -352,5 +359,54 @@ describe("S251 A1 exclusion rules R3: terms only for the one open chain that pos
   it("one chain open that names the Transfer: terms", () => {
     const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)])), rd(3, A, C, delegation(A, C, [periodTransfer(USDC, 50n)]))];
     expect(assigned(logs, 2)).toEqual([[1, 2, "terms", [2]]]);
+  });
+});
+
+// S252, against the protocol-side table (nablaz-protocol #393 at daa29837,
+// docs/recon/permission-sources-what-they-establish.md §1.4; MetaMask Delegation Framework v1.3.0 bfbdf979).
+describe("S252 R2 against the protocol-side table: ExactCalldata and ExactCalldataBatch prove nothing on their own", () => {
+  it("the fork's lookalike: transfer(payee, 1.00) bytes under ExactCalldata; a 5.00 Transfer to the payee is possible, not excluded", () => {
+    expect(transferMatch([exactCalldata(X, 1_000_000n)], { token: USDC, to: X, amount: 5_000_000n })).toBe("possible");
+  });
+  it("ExactCalldataBatch whose every calldata is a transfer naming something else: possible, not excluded (row 14: targets never compared)", () => {
+    expect(transferMatch([exactCalldataBatch([{ target: USDC, to: Y, amount: 5n }])], { token: USDC, to: X, amount: 100n })).toBe("possible");
+  });
+  it("in a batch: R1 ExactCalldata(Y, 5), R2 a USDC period cap of 50, Transfer 100 USDC to X: R1 is left, possible (it was ruled out before)", () => {
+    const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactCalldata(Y, 5n)])), rd(3, A, C, delegation(A, C, [periodTransfer(USDC, 50n)]))];
+    expect(assigned(logs, 2)).toEqual([[1, 2, "possible", [2]]]);
+  });
+  it("MultiTokenPeriod bounds by the sum of the token's entries (table row 21): 120 under 100 + 50 is possible, 151 is excluded", () => {
+    expect(transferMatch([multiTokenPeriod([[USDC, 100n], [USDC, 50n]])], { token: USDC, to: X, amount: 120n })).toBe("possible");
+    expect(transferMatch([multiTokenPeriod([[USDC, 100n], [USDC, 50n]])], { token: USDC, to: X, amount: 151n })).toBe("excluded");
+  });
+});
+
+describe("S252 batch window: when the logs cannot place a Transfer in one call, nothing is credited", () => {
+  const R2: Address = "0x00000000000000000000000000000000000000d4";
+  const L: Address = "0x00000000000000000000000000000000000000e5";
+  it("a nested redemption that splits the events into two runs: every Transfer ambiguous, the sender's chains in the tx listed, none dropped", () => {
+    // Outer: L redeems R's delegation; R's execution sends T1, then calls the DM to redeem R2's delegation (inner:
+    // T2 from R2, its event at 3), then sends T4; the outer event comes last, at 5 (table §1.4 B, nestedRedeem_interleaves).
+    const logs = [
+      transfer(1, USDC, A, X, 100n),
+      transfer(2, USDC, R2, Y, 3n),
+      rd(3, R2, A, delegation(R2, A, [exactExecution(USDC, Y, 3n)])),
+      transfer(4, USDC, A, Z, 7n),
+      rd(5, A, L, delegation(A, L, [timestamp()])),
+    ];
+    for (const at of [3, 5])
+      expect(assigned(logs, at)).toEqual([
+        [1, null, "ambiguous", [5]],
+        [2, null, "ambiguous", [3]],
+        [4, null, "ambiguous", [5]],
+      ]);
+  });
+  it("the fork's exact shape (inner events adjacent to the outer's) is one run: read as one call, each chain judged on its own caveats", () => {
+    const logs = [transfer(1, USDC, R2, Y, 3n), rd(2, R2, A, delegation(R2, A, [])), rd(3, A, L, delegation(A, L, []))];
+    expect(assigned(logs, 2)).toEqual([[1, 2, "possible", [2]]]);
+  });
+  it("a run whose redeemer is the root delegator: a self-authorized batch in the same call runs on the root unhooked, so ambiguous, never terms", () => {
+    const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, A, delegation(A, A, [exactExecution(USDC, X, 100n)]))];
+    expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2]]]);
   });
 });
