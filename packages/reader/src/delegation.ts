@@ -613,11 +613,11 @@ export function assignBatchTransfers(
       };
     return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
   });
-  // S251 A1 case 1: a redemption is never named by its terms for more Transfers than its exact-call terms allow. When
-  // it would be, none of them is known to be its own, so each is ambiguous with its candidates. S252 R10: only
-  // "terms" is checked; a sole candidate left as "possible" stays so.
+  // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
+  // be, none of them is known to be its own, so each is ambiguous with its candidates. Every credited Transfer counts,
+  // "possible" too (S252: R10, checking "terms" only, raised results and is dropped; A1 Low is deferred).
   for (const c of chains) {
-    const mineHere = assignments.filter((a) => a.redemptionLogIndex === c.logIndex && a.assignment === "terms");
+    const mineHere = assignments.filter((a) => a.redemptionLogIndex === c.logIndex);
     if (mineHere.length === 0 || withinExactCalls(c.caveats, mineHere.map((a) => a.transfer), table)) continue;
     for (const a of mineHere) Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const });
   }

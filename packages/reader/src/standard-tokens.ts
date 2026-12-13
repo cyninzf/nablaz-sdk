@@ -20,22 +20,25 @@ export type StandardToken = {
   chainId: number;
   token: Address;
   implementationSlot: Hex;
-  /** The implementation read on 2026-12-13; informative. The code hash decides. */
+  /** The implementation at the protocol side's pin block; informative. The code hash decides. */
   implementation: Address;
   implementationCodeHash: Hex;
   source: string;
 };
 
-// Native USDC, FiatTokenV2_2 (circlefin/stablecoin-evm). Sourcify-verified source of each implementation, read
-// 2026-12-13: transfer and transferFrom require the balance (and allowance), revert otherwise, move exactly `value`,
-// emit Transfer(from, to, value) and return true (FiatTokenV1.sol transfer :285-295, transferFrom :257-277,
-// _transfer :303-318); FiatTokenV2_2 overrides only _setBalance/_balanceOf (blacklist bit). No fee, no hook. Pause and
-// blacklist revert. Code hash: eth_getProof codeHash, and on Arbitrum and Base keccak256(eth_getCode) as well.
-// Left out: Linea (59144) USDC 0x176211869cA2b568f2A7D4EE941E073a821EE1ff, implementation
-// 0xab838fe7d492c621a5b1b23952af99cc37a2e0d3 is FiatTokenV2_1 built from another source tree (Sourcify path
-// contracts/FiatTokenV2_1.sol), not Circle's V2_2 build the other four run; it is not verified here as such.
+// Native USDC, FiatTokenV2_2 (circlefin/stablecoin-evm), as fork-tested by the protocol side: nablaz-protocol #393 at
+// d6aef0df8f7af10b2891ed171ff4c28efd652c3c, docs/recon/permission-sources-what-they-establish.md §6 (Arbitrum One at
+// block 532,800,000, Base at 69,700,000). transfer and transferFrom require the balance (and allowance), revert
+// otherwise, move exactly `value`, emit Transfer(from, to, value) and return true; no fee, no hook. The implementation
+// and code hash of each entry were re-read here at those blocks (implementation slot, keccak256(eth_getCode) and
+// eth_getProof codeHash) and agree.
+// One admin key per chain can upgrade USDC with no delay: the proxy's Upgraded(address) event is when an entry stops
+// holding, and the code-hash check at each Transfer's block takes the token off the list from then on.
+// Left out until the protocol side's fork tests pass: Polygon (137) and OP Mainnet (10), source-verified only (their
+// implementations, read here, agree with the protocol side's addresses); Linea (59144), FiatTokenV2_1 from another
+// source tree.
 const FIAT_TOKEN_V2_2 =
-  "Circle native USDC, FiatTokenV2_2 (Sourcify-verified); no fee, no hooks, reverts on failure, emits exactly the amount requested";
+  "Circle native USDC, FiatTokenV2_2 (fork-tested, nablaz-protocol #393 d6aef0df §6); no fee, no hooks, reverts on failure, emits exactly the amount requested";
 
 export const STANDARD_TOKENS: readonly StandardToken[] = [
   {
@@ -52,22 +55,6 @@ export const STANDARD_TOKENS: readonly StandardToken[] = [
     implementationSlot: ZEPPELINOS_IMPLEMENTATION_SLOT,
     implementation: "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779",
     implementationCodeHash: "0x11b75a237997ab8328f65b2d5a55c10f0346d0a175741ed42ddf4f2c66b9e873",
-    source: FIAT_TOKEN_V2_2,
-  },
-  {
-    chainId: 137,
-    token: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359",
-    implementationSlot: ZEPPELINOS_IMPLEMENTATION_SLOT,
-    implementation: "0x235Ae97b28466Db30469b89A9fe4cFf0659f82Cb",
-    implementationCodeHash: "0x39ec98a4509fb2d4380a9cd4623e7b20cf651cb58edb8d8332bfad9c3d698143",
-    source: FIAT_TOKEN_V2_2,
-  },
-  {
-    chainId: 10,
-    token: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
-    implementationSlot: ZEPPELINOS_IMPLEMENTATION_SLOT,
-    implementation: "0xDed3b9a8DBeDC2F9CB725B55d0E686A81E6d06dC",
-    implementationCodeHash: "0x24c6e8b8e0aaea31861e014c15e9da1564402d3512eb474d46def8e8bb2b2259",
     source: FIAT_TOKEN_V2_2,
   },
 ];
