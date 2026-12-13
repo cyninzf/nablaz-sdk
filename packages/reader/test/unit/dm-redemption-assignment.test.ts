@@ -169,7 +169,8 @@ describe("S251 A1 exclusion rules: a Transfer one open chain does not name is st
 describe("S251 A1 R5: a possible payment does not mark its redemption as having moved tokens", () => {
   const BASE_TX = "0xc2f54ca56065dadb8fea91aec0cd97086a8d20d67b1490bb6090d7fcb53fbe0a";
   const POSSIBLY_MOVED =
-    "a Transfer in this redemption's executions is stored against it as possible: no other redemption of the batch is left for it, but this redemption's terms do not name it, so it is not shown that this redemption moved tokens; see the delegation_payment facts in this tx";
+    // R15 (#65 second re-check): the line no longer says the terms do not name it (an exact match can be unproven).
+    "a Transfer in this redemption's executions is stored against it as possible: no other redemption of the batch is left for it, but its attribution to this redemption is unproven, so it is not shown that this redemption moved tokens; the delegation_payment facts in this tx say why";
 
   it("Base 0xc2f54ca5…: the redemption at 56 has hadTransfer false and possiblyMoved true; 53 has neither", async () => {
     const { redemptions } = await index(BASE_TX);

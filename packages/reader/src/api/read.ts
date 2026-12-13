@@ -25,17 +25,27 @@ export const NOT_DETERMINABLE = "not determinable";
 export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)";
 /** S251 A1: the delegator's Transfers in the batch went to another redemption of the batch, or are ambiguous. */
 export const TRANSFER_NOT_THIS_REDEMPTION =
-  "the delegator's ERC-20 Transfers in this redemption's executions are assigned to another redemption of the same batch, or are ambiguous; see the delegation_payment facts in this tx";
+  "the delegator's ERC-20 Transfers in this redemption's executions are not shown to have moved tokens for it: each is assigned to another redemption of the same batch, is ambiguous, or is of zero amount; see the delegation_payment facts in this tx";
 /** S251 A1: an ambiguous delegation payment names no permission; the read says which redemptions it could be. */
 export const ambiguousPayment = (candidates: number[]) =>
   `${NOT_DETERMINABLE}: the evidence does not identify which redemption made this Transfer (RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx); no permission is assigned`;
 
 /** S251 A1 R5: a redemption with a "possible" Transfer stored against it; never says it moved tokens. */
 export const POSSIBLY_MOVED =
-  "a Transfer in this redemption's executions is stored against it as possible: no other redemption of the batch is left for it, but this redemption's terms do not name it, so it is not shown that this redemption moved tokens; see the delegation_payment facts in this tx";
+  "a Transfer in this redemption's executions is stored against it as possible: no other redemption of the batch is left for it, but its attribution to this redemption is unproven, so it is not shown that this redemption moved tokens; the delegation_payment facts in this tx say why";
 /** S251 A1 exclusion rules (R3): one redemption is left, but its terms do not name the Transfer: no permission. */
 export const possiblePayment = (redemption: number) =>
   `${NOT_DETERMINABLE}: RedeemedDelegation log ${redemption} is the one redemption in this batch whose terms do not rule this Transfer out, but its terms do not name it; no permission is assigned`;
+/** R15 (#65 second re-check): why an exact match is not proven attribution (src/delegation.ts UnprovenBasis). */
+export const UNPROVEN_BASIS: Record<string, string> = {
+  "unverified-token": "the token is not on the verified-standard list at this block, so its Transfer log is not shown to be exactly what the call did",
+  "zero-amount": "the amount is zero",
+  eip3009: "an EIP-3009 AuthorizationUsed in this tx is paired with this Transfer, so the payer's signed authorization can have moved it",
+  "self-transfer": "the payer and the payee are the same address",
+};
+/** R15: one redemption is left and its terms name the Transfer exactly, but attribution is unproven: no permission. */
+export const unprovenPayment = (redemption: number, basis: string) =>
+  `${NOT_DETERMINABLE}: RedeemedDelegation log ${redemption} is the one redemption in this batch whose terms do not rule this Transfer out, and its terms match it exactly, but attribution is unproven: ${UNPROVEN_BASIS[basis] ?? basis}; no permission is assigned`;
 
 /** A source's indexed range: from its start block to the block the read is taken at. */
 export type IndexedRange = { from: number | null; to: bigint };
@@ -490,7 +500,7 @@ export function paymentFacts(rows: Row[], permissions: Map<string, Row>): Fact[]
         ...(r.assignment === "ambiguous"
           ? { permission: ambiguousPayment((r.candidateRedemptions as number[]) ?? []) }
           : r.assignment === "possible"
-            ? { permission: possiblePayment(Number(r.redemptionLogIndex)) }
+            ? { permission: r.unprovenBasis ? unprovenPayment(Number(r.redemptionLogIndex), String(r.unprovenBasis)) : possiblePayment(Number(r.redemptionLogIndex)) }
             : p
             ? {}
             : { permission: `${NOT_DETERMINABLE}: permission row not indexed` }),

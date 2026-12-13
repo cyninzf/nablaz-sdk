@@ -531,7 +531,26 @@ export type TransferAssignment = {
   assignment: "terms" | "possible" | "ambiguous";
   /** The RedeemedDelegation logs that could have made it (the sender's redemptions in the batch, minus excluded). */
   candidates: number[];
+  /** R15 (#65 second re-check): on a "possible" assignment whose one chain's terms name the Transfer exactly (token,
+   *  recipient, amount; for a token off the list, as if it were on it), why that is not "terms": attribution is
+   *  unproven, not unnamed. Null otherwise. */
+  unprovenBasis: UnprovenBasis | null;
 };
+
+/** R15: why an exact match is not "terms": the token is off the verified-standard list at the block (R6), the amount is
+ *  zero (R9), an AuthorizationUsed is paired with the Transfer (R12), or it is a self-transfer (R14). */
+export type UnprovenBasis = "unverified-token" | "zero-amount" | "eip3009" | "self-transfer";
+
+/**
+ * A redemption's flags from the assignments stored against it (src/external.ts). S251 A1 R5: hadTransfer only from a
+ * "terms" assignment. R15: possiblyMoved from a "possible" one of a non-zero amount; a zero amount never sets it.
+ */
+export function redemptionFlags(mine: readonly Pick<TransferAssignment, "assignment" | "transfer">[]) {
+  return {
+    hadTransfer: mine.some((a) => a.assignment === "terms"),
+    possiblyMoved: mine.some((a) => a.assignment === "possible" && a.transfer.amount > 0n),
+  };
+}
 
 /**
  * S251 A1: every ERC-20 Transfer from a root delegator inside one batch's window (redemptionWindow), each assigned to
@@ -610,19 +629,39 @@ export function assignBatchTransfers(
     // S252: where the logs cannot place the Transfer in one call, nothing is credited; R7: nor a Transfer from a root
     // that sent the tx or ran a UserOperation in it.
     const from = t.from.toLowerCase();
-    if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
+    if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null };
     // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer (R6: a listed
     // token, transferMatch), R9, it moved something, R12, no AuthorizationUsed is paired with it (it stays
     // credited as "possible", and so still counts in the capacity check below), and R14, it is not a self-transfer
     // (from == to moves nothing: the row is kept, as "possible", and never sets hadTransfer).
-    if (open.length === 1)
+    if (open.length === 1) {
+      const listed = (evidence.standard ?? (() => false))(t.token);
+      const chain = mine.find((c) => c.logIndex === open[0]!.logIndex)!;
+      // R15: whether the terms name it exactly; for a token off the list, judged as if its own token were on it.
+      const exact =
+        open[0]!.m === "identified" ||
+        (!listed &&
+          transferMatch(chain.caveats, t, table, { standard: (x) => x.toLowerCase() === t.token.toLowerCase() || (evidence.standard ?? (() => false))(x), links: chain.linkCaveats }) ===
+            "identified");
+      const unprovenBasis: UnprovenBasis | null = !listed
+        ? "unverified-token"
+        : t.amount === 0n
+          ? "zero-amount"
+          : eip3009.has(t.logIndex)
+            ? "eip3009"
+            : t.from.toLowerCase() === t.to.toLowerCase()
+              ? "self-transfer"
+              : null;
+      const terms = open[0]!.m === "identified" && unprovenBasis === null;
       return {
         transfer: t,
         redemptionLogIndex: open[0]!.logIndex,
-        assignment: open[0]!.m === "identified" && t.amount > 0n && !eip3009.has(t.logIndex) && t.from.toLowerCase() !== t.to.toLowerCase() ? ("terms" as const) : ("possible" as const),
+        assignment: terms ? ("terms" as const) : ("possible" as const),
         candidates,
+        unprovenBasis: !terms && exact ? unprovenBasis : null,
       };
-    return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
+    }
+    return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null };
   });
   // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
   // be, none of them is known to be its own, so each is ambiguous with its candidates. Every credited Transfer counts,
@@ -630,7 +669,7 @@ export function assignBatchTransfers(
   for (const c of chains) {
     const mineHere = assignments.filter((a) => a.redemptionLogIndex === c.logIndex);
     if (mineHere.length === 0 || withinExactCalls(c.caveats, mineHere.map((a) => a.transfer), table)) continue;
-    for (const a of mineHere) Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const });
+    for (const a of mineHere) Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const, unprovenBasis: null });
   }
   return { window, batch: batch.map((b) => b.logIndex), chains: chains.map((c) => c.links), assignments };
 }

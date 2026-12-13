@@ -474,6 +474,10 @@ export const externalPayments = onchainTable(
     assignment: t.text(),
     /** DelegationManager (S251 A1): the RedeemedDelegation log indexes that could have made it. Null for SPM. */
     candidateRedemptions: t.json(),
+    /** DelegationManager (R15, #65 second re-check): on a "possible" row whose one redemption's terms name the Transfer
+     *  exactly, why attribution is unproven: "unverified-token" | "zero-amount" | "eip3009" | "self-transfer". Null
+     *  otherwise, and for SPM. */
+    unprovenBasis: t.text(),
   }),
   (t) => ({
     byPayer: index().on(t.chainId, t.payer),

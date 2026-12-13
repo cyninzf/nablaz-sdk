@@ -5,7 +5,7 @@ import { ponder, type Context } from "ponder:registry";
 import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissionEvents, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
-import { assignBatchTransfers, delegationHash, hopOf, type Delegation, type ReceiptLogLike } from "./delegation";
+import { assignBatchTransfers, delegationHash, hopOf, redemptionFlags, type Delegation, type ReceiptLogLike } from "./delegation";
 import { assignmentEvidence } from "./standard-tokens";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
@@ -173,9 +173,9 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     enforcers,
     shape: shape.shape,
     label: shape.label,
-    // S251 A1 R5: only a Transfer its terms name marks the redemption as having moved tokens.
-    hadTransfer: mine.some((a) => a.assignment === "terms"),
-    possiblyMoved: mine.some((a) => a.assignment === "possible"),
+    // S251 A1 R5: only a Transfer its terms name marks the redemption as having moved tokens; R15: a zero amount
+    // never sets possiblyMoved (src/delegation.ts redemptionFlags).
+    ...redemptionFlags(mine),
     windowTransfers: bySender.length,
   });
 
@@ -217,6 +217,7 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
       redemptionLogIndex: a.redemptionLogIndex,
       assignment: a.assignment,
       candidateRedemptions: a.candidates,
+      unprovenBasis: a.unprovenBasis,
     });
   }
 });
