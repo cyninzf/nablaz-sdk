@@ -359,11 +359,13 @@ export function erc20TransfersFrom(logs: readonly ReceiptLogLike[], froms: reado
 export const REDEEMED_DELEGATION_TOPIC: Hex = toEventSelector(getAbiItem({ abi: DelegationManagerAbi, name: "RedeemedDelegation" }));
 
 /**
- * S251: the log-index window of one redemption's executions. DelegationManager runs each batch's executions and then
- * emits that batch's RedeemedDelegation events, one per hop, back to back (observed on Arbitrum One: tx 0x0101a20d…
- * logs Transfer@6, RedeemedDelegation@8, Transfer@9, RedeemedDelegation@10, one delegator, two batches). So a
- * redemption's Transfers lie after the previous batch's last RedeemedDelegation (from the same manager) and before
- * its own batch's first one. Returns [after, before): a log belongs when after < logIndex < before.
+ * S251: the log-index window of one run of RedeemedDelegation events. S252 (nablaz-protocol #393 §1.4 B; vendor
+ * v1.3.0 DelegationManager.sol:229-308): one redeemDelegations call runs every batch's execution and then emits every
+ * batch's RedeemedDelegation events, one per hop, back to back; nothing in the logs marks where a batch ends. So a run
+ * of events is one call (or a nested call whose events sit next to its caller's), and its executions lie after the
+ * previous run's last event (from the same manager) and before its first. Two runs in one tx can be two calls or a
+ * nested one (tx 0x0101a20d… logs Transfer@6, RedeemedDelegation@8, Transfer@9, RedeemedDelegation@10); the logs do
+ * not say which, so assignBatchTransfers credits nothing there. Returns [after, before): after < logIndex < before.
  */
 export function redemptionWindow(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number): { after: number; before: number } {
   const isRd = (l: ReceiptLogLike) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && l.address.toLowerCase() === manager.toLowerCase();
@@ -396,14 +398,15 @@ export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
  * - "excluded" (R2: the caveats provably prevent it):
  *   - ExactExecution whose call is an ERC-20 transfer not naming (token, to, amount); ExactExecutionBatch whose every
  *     listed call is an ERC-20 transfer and none names it;
- *   - ExactCalldata whose calldata is an ERC-20 transfer not naming (to, amount), or whose target an AllowedTargets of
- *     exactly one address fixes to another token; ExactCalldataBatch whose every listed calldata is an ERC-20 transfer
- *     and none names (to, amount) (its targets are not enforced);
+ *   - ExactCalldata whose calldata is an ERC-20 transfer not naming (to, amount), only where an AllowedTargets of
+ *     exactly one address fixes its target to the Transfer's token itself (S252, CTO). On its own ExactCalldata drops
+ *     the target (protocol-side table row 15; fork: transfer(payee, 1.00) bytes sent to a lookalike moved 5.00), and
+ *     ExactCalldataBatch never compares targets (row 14): neither rules anything out;
  *   - ERC20TransferAmount, ERC20PeriodTransfer, ERC20Streaming (each: single call, target == its token, the transfer
  *     selector, amount at most its cap): another token, or an amount above maxTokens, periodAmount or maxAmount;
- *   - MultiTokenPeriod with no native entry (single call, an ERC-20 transfer on a listed token, at most its
- *     periodAmount): a token it does not list, or an amount above every periodAmount listed for it. A native entry lets
- *     the call be a value send to any address, which proves nothing.
+ *   - MultiTokenPeriod with no native entry (single call, an ERC-20 transfer on a listed token): a token it does not
+ *     list, or an amount above the sum of the periodAmounts listed for it (protocol-side table row 21). A native
+ *     entry lets the call be a value send to any address, which proves nothing.
  *   AllowedTargets alone, and an exact-call term whose call is not an ERC-20 transfer, rule nothing out (R1).
  * - "identified" (a positive fit): an exact-call term names this transfer: token, recipient and amount. ExactExecution
  *   and ExactExecutionBatch enforce the target, so their listed token is the token; ExactCalldata names it only when
@@ -433,25 +436,18 @@ export function transferMatch(caveats: readonly Caveat[], t: { token: Address; t
         break;
       }
       case "ExactCalldataEnforcer": {
+        // S252: only an AllowedTargets of exactly the Transfer's token fixes the target; otherwise the bytes can go to
+        // any contract (a lookalike can move the token), so they prove nothing.
         const x = terms.erc20Transfer as { to: string; amount: string } | undefined;
-        if (!x) break;
+        if (!x || !pinned || !same(pinned[0], t.token)) break;
         if (!fitsCall(x)) return "excluded";
-        if (pinned) {
-          if (!same(pinned[0], t.token)) return "excluded"; // the call is transfer(to, amount) on the pinned contract
-          identified = true;
-        }
+        identified = true;
         break;
       }
       case "ExactExecutionBatchEnforcer": {
         const xs = terms.executions as Listed[];
         if (xs.some((e) => e.erc20Transfer && fits(e.erc20Transfer))) identified = true;
         else if (xs.every((e) => e.erc20Transfer)) return "excluded";
-        break;
-      }
-      case "ExactCalldataBatchEnforcer": {
-        // Its listed targets are not enforced (case 2), and AllowedTargets (single mode only) cannot fix them.
-        const xs = terms.executions as Listed[];
-        if (!xs.some((e) => e.erc20Transfer && fitsCall(e.erc20Transfer)) && xs.every((e) => e.erc20Transfer)) return "excluded";
         break;
       }
       case "ERC20TransferAmountEnforcer":
@@ -467,7 +463,7 @@ export function transferMatch(caveats: readonly Caveat[], t: { token: Address; t
         const periods = terms.periods as { token: string; periodAmount: string }[];
         if (periods.some((p) => BigInt(p.token) === 0n)) break; // a native entry: the call may be a value send to anything
         const mine = periods.filter((p) => same(p.token, t.token));
-        if (mine.length === 0 || mine.every((p) => above(p.periodAmount))) return "excluded";
+        if (mine.length === 0 || above(mine.reduce((sum, p) => sum + BigInt(p.periodAmount), 0n))) return "excluded";
         break;
       }
     }
@@ -497,18 +493,31 @@ export type TransferAssignment = {
  * terms do not name it: that one, "possible" (no permission). Two or more left, or every one ruled out: "ambiguous",
  * no redemption, and so no permission, is guessed. Last (case 1), a chain credited with more Transfers than its
  * exact-call terms list has each of them made ambiguous (withinExactCalls).
+ * S252 fallbacks, where the logs cannot place a Transfer in one call (nablaz-protocol #393 §1.4, facts 2-3 and B):
+ * - the tx holds more than one run of RedeemedDelegation from this manager: two calls, or a nested one whose
+ *   executions straddle the inner events. The batch is then every run of the tx, its window everything before the
+ *   last event, and every Transfer is ambiguous with its sender's chains in the tx;
+ * - a run's redeemer is a Transfer's sender: a self-authorized batch (empty context) in the same call runs on it with
+ *   no hooks (DelegationManager.sol:230-232), so its Transfers are ambiguous.
+ * In both, nothing is "terms" or "possible".
  */
 export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number, decode: (l: ReceiptLogLike) => Redemption = decodeRedeemedDelegation, table: EnforcerTable = ENFORCER_TABLE) {
-  const window = redemptionWindow(logs, manager, logIndex);
-  const batch = logs
+  const events = logs
     .filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && l.address.toLowerCase() === manager.toLowerCase())
-    .filter((l) => {
-      const w = redemptionWindow(logs, manager, l.logIndex);
-      return w.after === window.after && w.before === window.before;
-    })
-    .map((l) => ({ logIndex: l.logIndex, redemption: decode(l) }))
     .sort((a, b) => a.logIndex - b.logIndex);
+  const runs = new Set(events.map((l) => redemptionWindow(logs, manager, l.logIndex).before));
+  const multiRun = runs.size > 1;
+  const own = redemptionWindow(logs, manager, logIndex);
+  const window = multiRun ? { after: -1, before: events[events.length - 1]!.logIndex } : own;
+  const batch = events
+    .filter((l) => {
+      if (multiRun) return true;
+      const w = redemptionWindow(logs, manager, l.logIndex);
+      return w.after === own.after && w.before === own.before;
+    })
+    .map((l) => ({ logIndex: l.logIndex, redemption: decode(l) }));
   const chains = redemptionChains(batch);
+  const redeemers = new Set(batch.map((b) => b.redemption.redeemer.toLowerCase()));
   const senders = [...new Set(chains.map((c) => c.rootDelegator))];
   const transfers = erc20TransfersFrom(logs, senders).filter((t) => t.logIndex > window.after && t.logIndex < window.before);
   const assignments: TransferAssignment[] = transfers.map((t) => {
@@ -516,6 +525,8 @@ export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: A
     const judged = mine.map((c) => ({ logIndex: c.logIndex, m: transferMatch(c.caveats, t, table) }));
     const open = judged.filter((j) => j.m !== "excluded");
     const candidates = (open.length ? open : judged).map((j) => j.logIndex);
+    // S252: where the logs cannot place the Transfer in one call, nothing is credited.
+    if (multiRun || redeemers.has(t.from.toLowerCase())) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
     // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer.
     if (open.length === 1)
       return { transfer: t, redemptionLogIndex: open[0]!.logIndex, assignment: open[0]!.m === "identified" ? ("terms" as const) : ("possible" as const), candidates };
