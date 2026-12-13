@@ -452,7 +452,8 @@ export type TransferAssignment = {
  * redemption of that batch, or marked ambiguous. A batch is the run of RedeemedDelegation events that share a window.
  * A Transfer's candidates are the batch's redemptions whose delegator sent it, less those whose terms exclude it.
  * Exactly one identified by its terms: that one. Else exactly one candidate left: that one. Else ambiguous (two or
- * more left, or every one ruled out): no redemption, and so no permission, is guessed.
+ * more left, or every one ruled out): no redemption, and so no permission, is guessed. Last (case 1), a redemption
+ * credited with more Transfers than its exact-call terms list has each of them made ambiguous (withinExactCalls).
  */
 export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number, decode: (l: ReceiptLogLike) => Redemption = decodeRedeemedDelegation, table: EnforcerTable = ENFORCER_TABLE) {
   const window = redemptionWindow(logs, manager, logIndex);
@@ -478,5 +479,52 @@ export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: A
       return { transfer: t, redemptionLogIndex: open[0]!.logIndex, assignment: mine.length === 1 ? ("only-redemption" as const) : ("terms" as const), candidates };
     return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
   });
+  // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
+  // be, none of them is known to be its own, so each is ambiguous with its candidates.
+  for (const b of batch) {
+    const mineHere = assignments.filter((a) => a.redemptionLogIndex === b.logIndex);
+    if (mineHere.length === 0 || withinExactCalls(b.delegation.caveats, mineHere.map((a) => a.transfer), table)) continue;
+    for (const a of mineHere) Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const });
+  }
   return { window, batch: batch.map((b) => b.logIndex), assignments };
+}
+
+type ListedTransfer = { token?: string; to: string; amount: string };
+
+/**
+ * The ERC-20 transfers each exact-call term of a delegation lists: one for a single-call term (ExactExecution,
+ * ExactCalldata), one per listed execution for a batch term. A term whose call is not an ERC-20 transfer lists none.
+ */
+export function exactCallLists(caveats: readonly Caveat[], table: EnforcerTable = ENFORCER_TABLE): ListedTransfer[][] {
+  const out: ListedTransfer[][] = [];
+  for (const c of caveats) {
+    const d = decodeCaveat(c, table);
+    const terms = d.terms as Record<string, any> | null;
+    if (!terms) continue;
+    if (d.name === "ExactExecutionEnforcer" || d.name === "ExactCalldataEnforcer") out.push(terms.erc20Transfer ? [terms.erc20Transfer] : []);
+    if (d.name === "ExactExecutionBatchEnforcer" || d.name === "ExactCalldataBatchEnforcer")
+      out.push((terms.executions as { erc20Transfer?: ListedTransfer }[]).flatMap((e) => (e.erc20Transfer ? [e.erc20Transfer] : [])));
+  }
+  return out;
+}
+
+/**
+ * S251 A1 case 1: whether every exact-call term of a delegation can explain all of `transfers` at once, each listed
+ * transfer explaining at most one Transfer (a matching from Transfers to listed entries that fit them).
+ */
+export function withinExactCalls(caveats: readonly Caveat[], transfers: readonly { token: Address; to: Address; amount: bigint }[], table: EnforcerTable = ENFORCER_TABLE): boolean {
+  const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
+  const fits = (x: ListedTransfer, t: (typeof transfers)[number]) => (x.token === undefined || same(x.token, t.token)) && same(x.to, t.to) && BigInt(x.amount) === t.amount;
+  return exactCallLists(caveats, table).every((listed) => {
+    const owner: number[] = listed.map(() => -1);
+    const place = (i: number, seen: boolean[]): boolean => {
+      for (let j = 0; j < listed.length; j++) {
+        if (seen[j] || !fits(listed[j]!, transfers[i]!)) continue;
+        seen[j] = true;
+        if (owner[j]! < 0 || place(owner[j]!, seen)) return ((owner[j] = i), true);
+      }
+      return false;
+    };
+    return transfers.every((_, i) => place(i, listed.map(() => false)));
+  });
 }
