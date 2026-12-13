@@ -612,13 +612,14 @@ export function assignBatchTransfers(
     const from = t.from.toLowerCase();
     if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
     // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer (R6: a listed
-    // token, transferMatch), R9, it moved something, and R12, no AuthorizationUsed is paired with it (it stays
-    // credited as "possible", and so still counts in the capacity check below).
+    // token, transferMatch), R9, it moved something, R12, no AuthorizationUsed is paired with it (it stays
+    // credited as "possible", and so still counts in the capacity check below), and R14, it is not a self-transfer
+    // (from == to moves nothing: the row is kept, as "possible", and never sets hadTransfer).
     if (open.length === 1)
       return {
         transfer: t,
         redemptionLogIndex: open[0]!.logIndex,
-        assignment: open[0]!.m === "identified" && t.amount > 0n && !eip3009.has(t.logIndex) ? ("terms" as const) : ("possible" as const),
+        assignment: open[0]!.m === "identified" && t.amount > 0n && !eip3009.has(t.logIndex) && t.from.toLowerCase() !== t.to.toLowerCase() ? ("terms" as const) : ("possible" as const),
         candidates,
       };
     return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };

@@ -41,3 +41,14 @@ describe("R12 (EIP-3009): a Transfer derive.ts pairTransfer pairs with an Author
     expect(assigned(logs, 3)).toEqual([[2, 3, "terms", [3]]]);
   });
 });
+
+describe("R14 (self-transfer): a Transfer with from == to keeps its row and never sets hadTransfer", () => {
+  it("Transfer A->A 100, redemption pinned to USDC.transfer(A, 100): kept, possible @2, not terms", () => {
+    const logs = [transfer(1, USDC, A, A, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, A, 100n)]))];
+    expect(assigned(logs, 2)).toEqual([[1, 2, "possible", [2]]]);
+  });
+  it("control: Transfer A->X 100 under the same shape pinned to X: terms @2", () => {
+    const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)]))];
+    expect(assigned(logs, 2)).toEqual([[1, 2, "terms", [2]]]);
+  });
+});
