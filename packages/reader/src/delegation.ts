@@ -22,6 +22,7 @@ import {
   type Hex,
 } from "viem";
 import tableJson from "./generated/enforcers.json" with { type: "json" };
+import { AUTHORIZATION_USED_TOPIC, pairTransfer } from "./derive.ts";
 import type { EnforcerClass, EnforcerMode, EnforcerRow, EnforcerTable, TermsLayout } from "./enforcer-table.ts";
 
 export const ENFORCER_TABLE = tableJson as EnforcerTable;
@@ -591,6 +592,14 @@ export function assignBatchTransfers(
       .filter(Boolean)
       .map((a) => a.toLowerCase()),
   );
+  // R12 (EIP-3009): the Transfers derive.ts pairTransfer pairs with an AuthorizationUsed in this receipt. The root's
+  // signed authorization moved those, whoever submitted it, so a redemption's exact call never names one ("terms").
+  const eip3009 = new Set<number>();
+  for (const l of logs)
+    if (l.topics[0] === AUTHORIZATION_USED_TOPIC && l.topics.length >= 2) {
+      const p = pairTransfer(logs, l.address, getAddress(slice(l.topics[1]!, 12)), l.logIndex);
+      if (p) eip3009.add(p.logIndex);
+    }
   const senders = [...new Set(chains.map((c) => c.rootDelegator))];
   const transfers = erc20TransfersFrom(logs, senders).filter((t) => t.logIndex > window.after && t.logIndex < window.before);
   const assignments: TransferAssignment[] = transfers.map((t) => {
@@ -603,12 +612,13 @@ export function assignBatchTransfers(
     const from = t.from.toLowerCase();
     if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
     // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer (R6: a listed
-    // token, transferMatch) and, R9, it moved something.
+    // token, transferMatch), R9, it moved something, and R12, no AuthorizationUsed is paired with it (it stays
+    // credited as "possible", and so still counts in the capacity check below).
     if (open.length === 1)
       return {
         transfer: t,
         redemptionLogIndex: open[0]!.logIndex,
-        assignment: open[0]!.m === "identified" && t.amount > 0n ? ("terms" as const) : ("possible" as const),
+        assignment: open[0]!.m === "identified" && t.amount > 0n && !eip3009.has(t.logIndex) ? ("terms" as const) : ("possible" as const),
         candidates,
       };
     return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
