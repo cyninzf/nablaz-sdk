@@ -1,4 +1,4 @@
-// S252 A1 re-check (outside review, Dec 12; CTO rulings R6-R10): the synthetic shapes of each finding, through the
+// S252 A1 re-check (outside review, Dec 12; CTO rulings R6-R10; R10 dropped on the R4 gate): the synthetic shapes of each finding, through the
 // real assignment (src/delegation.ts assignBatchTransfers, transferMatch). USDC and DAI stand for tokens on the
 // verified-standard list (STANDARD); FEE, FALSY and LOOK are off it.
 
@@ -85,9 +85,11 @@ describe("S252 R6 (High 2): a token that returns false instead of reverting", ()
 });
 
 describe("S252 R6 (High 3): a call to a contract off the list can move the root's listed tokens", () => {
-  it("ExactExecution pinned to LOOK.transfer(X, 1.00); a 5.00 USDC Transfer from the root is not ruled out: possible @2", () => {
+  it("ExactExecution pinned to LOOK.transfer(X, 1.00); a 5.00 USDC Transfer from the root is not ruled out: ambiguous [2]", () => {
+    // Not excluded: chain @2 stays its candidate. The capacity check (every credited Transfer counts; R10 dropped)
+    // finds no listed call of @2's that explains it, so it is ambiguous, not credited.
     const logs = [transfer(1, USDC, A, X, 5_000_000n), rd(2, A, C, delegation(A, C, [exactExecution(LOOK, X, 1_000_000n)]))];
-    expect(assigned(logs, 2)).toEqual([[1, 2, "possible", [2]]]);
+    expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2]]]);
   });
   it("a period cap on LOOK does not rule out a USDC Transfer; on DAI (listed) it still does", () => {
     expect(match([periodTransfer(LOOK, 50n)], { token: USDC, to: X, amount: 100n })).toBe("possible");
@@ -143,9 +145,18 @@ describe("S252 R9 (Medium 2): a Transfer log needs a 32-byte amount; a zero amou
   });
 });
 
-describe("S252 R10 (Low): the exact-call capacity check applies only to terms", () => {
-  it("the unpinned ExactCalldata sole candidate: R1 ExactCalldata(Y, 5), R2 a USDC period cap of 50, Transfer 100: possible @2", () => {
+describe("S252 A1 Low, deferred (R10 dropped): the capacity check still counts every credited Transfer", () => {
+  // R10 (check "terms" only) raised results in R4 (ambiguous -> possible, and -> terms beside a possible sibling), so
+  // it is dropped. A fix must never raise a result to terms.
+  it("the unpinned ExactCalldata sole candidate: R1 ExactCalldata(Y, 5), R2 a USDC period cap of 50, Transfer 100: ambiguous [2], as at 3bd9e7d", () => {
     const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactCalldata(Y, 5n)])), rd(3, A, C, delegation(A, C, [periodTransfer(USDC, 50n)]))];
-    expect(assigned(logs, 2)).toEqual([[1, 2, "possible", [2]]]);
+    expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2]]]);
+  });
+  it("a terms Transfer beside a possible one on a one-call ExactExecution chain is not raised to terms", () => {
+    // Chain @3 pins one transfer(X, 100) of USDC; Transfers @1 (USDC 100 to X, named: terms alone) and @2 (FEE 7 to Y:
+    // off the list, never excluded, possible) are both credited to it. Two Transfers for one listed call: neither is
+    // known to be its own. R10 checked @1 alone and raised it to terms.
+    const logs = [transfer(1, USDC, A, X, 100n), transfer(2, FEE, A, Y, 7n), rd(3, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)]))];
+    expect(assigned(logs, 3)).toEqual([[1, null, "ambiguous", [3]], [2, null, "ambiguous", [3]]]);
   });
 });

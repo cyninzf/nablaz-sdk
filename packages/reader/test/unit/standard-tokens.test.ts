@@ -21,13 +21,12 @@ const reader = (chainId: number, code?: (impl: string) => Hex | undefined) => ({
 });
 
 describe("S252 R6: the verified-standard list", () => {
-  it("native USDC on Arbitrum One, Base, Polygon and OP Mainnet, each FiatTokenV2_2 behind the FiatTokenProxy slot; Linea left out", () => {
-    expect(STANDARD_TOKENS.map((e) => [e.chainId, e.token, e.implementationSlot])).toEqual([
-      [42161, ARB_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT],
-      [8453, BASE_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT],
-      [137, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", ZEPPELINOS_IMPLEMENTATION_SLOT],
-      [10, "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", ZEPPELINOS_IMPLEMENTATION_SLOT],
+  it("native USDC on Arbitrum One and Base only (fork-tested, nablaz-protocol #393 d6aef0df §6); Polygon, OP Mainnet and Linea left out", () => {
+    expect(STANDARD_TOKENS.map((e) => [e.chainId, e.token, e.implementationSlot, e.implementation, e.implementationCodeHash])).toEqual([
+      [42161, ARB_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x86E721b43d4ECFa71119Dd38c0f938A75Fdb57B3", "0xda0578bf7fe0d04e320e166ab8f98061328fda8ae0a299882aeb38f1543c6a9d"],
+      [8453, BASE_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779", "0x11b75a237997ab8328f65b2d5a55c10f0346d0a175741ed42ddf4f2c66b9e873"],
     ]);
+    expect(STANDARD_TOKENS.some((e) => [137, 10].includes(e.chainId))).toBe(false);
     for (const e of STANDARD_TOKENS) expect(e.source).toMatch(/no fee, no hooks, reverts on failure, emits exactly the amount requested/);
     expect(STANDARD_TOKENS.some((e) => e.chainId === 59144 || e.token.toLowerCase() === LINEA_USDC.toLowerCase())).toBe(false);
   });

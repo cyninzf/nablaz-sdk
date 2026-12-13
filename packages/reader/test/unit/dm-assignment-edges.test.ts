@@ -321,11 +321,12 @@ describe("S252 R2 against the protocol-side table: ExactCalldata and ExactCallda
   it("ExactCalldataBatch whose every calldata is a transfer naming something else: possible, not excluded (row 14: targets never compared)", () => {
     expect(match([exactCalldataBatch([{ target: USDC, to: Y, amount: 5n }])], { token: USDC, to: X, amount: 100n })).toBe("possible");
   });
-  it("in a batch: R1 ExactCalldata(Y, 5), R2 a USDC period cap of 50, Transfer 100 USDC to X: R1 is left, possible @2 (S252 R10)", () => {
-    // R1 stays a candidate (its bytes may have gone to a lookalike), and the case 1 capacity check now applies only to
-    // "terms" (R10), so the sole candidate stays possible (was ambiguous [2] at 3bd9e7d).
+  it("in a batch: R1 ExactCalldata(Y, 5), R2 a USDC period cap of 50, Transfer 100 USDC to X: R1 is no longer ruled out, but not credited", () => {
+    // R1 stays a candidate (its bytes may have gone to a lookalike). The case 1 capacity check, which can only lower an
+    // assignment, still finds no listed transfer of R1's that explains it, so it is ambiguous with R1 alone listed.
+    // (S252 R10, which kept it possible @2, is dropped: it raised results; A1 Low is deferred.)
     const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactCalldata(Y, 5n)])), rd(3, A, C, delegation(A, C, [periodTransfer(USDC, 50n)]))];
-    expect(assigned(logs, 2)).toEqual([[1, 2, "possible", [2]]]);
+    expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2]]]);
   });
   it("MultiTokenPeriod bounds by the sum of the token's entries (table row 21): 120 under 100 + 50 is possible, 151 is excluded", () => {
     expect(match([multiTokenPeriod([[USDC, 100n], [USDC, 50n]])], { token: USDC, to: X, amount: 120n })).toBe("possible");
