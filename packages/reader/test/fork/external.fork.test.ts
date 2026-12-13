@@ -141,8 +141,8 @@ describe.each([42161, 8453] as const)("chain %i, external sources", (chainId) =>
       const ours = t().external_payments.filter((p) => p.redemption_tx === r.tx_hash && p.payer === r.root_delegator);
       expect(ours.length, r.tx_hash as string).toBe(erc20.length);
     }
-    // A redemption with no Transfer writes no payment row against itself.
-    for (const r of t().external_redemptions.filter((x) => !x.had_transfer)) {
+    // A redemption with no Transfer writes no payment row against itself (R5: a possible one is possibly_moved).
+    for (const r of t().external_redemptions.filter((x) => !x.had_transfer && !x.possibly_moved)) {
       expect(t().external_payments.filter((p) => p.redemption_tx === r.tx_hash && Number(p.redemption_log_index) === Number(r.log_index))).toEqual([]);
     }
   });

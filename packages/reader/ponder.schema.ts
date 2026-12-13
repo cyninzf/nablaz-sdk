@@ -470,7 +470,7 @@ export const externalPayments = onchainTable(
     redemptionTx: t.hex(),
     /** DelegationManager: the RedeemedDelegation log the Transfer is assigned to; null when ambiguous (S251 A1). */
     redemptionLogIndex: t.integer(),
-    /** DelegationManager (S251 A1): "terms" | "only-redemption" | "ambiguous" (src/delegation.ts assignBatchTransfers). Null for SPM. */
+    /** DelegationManager (S251 A1): "terms" | "possible" | "ambiguous" (src/delegation.ts assignBatchTransfers). Null for SPM. */
     assignment: t.text(),
     /** DelegationManager (S251 A1): the RedeemedDelegation log indexes that could have made it. Null for SPM. */
     candidateRedemptions: t.json(),
@@ -535,8 +535,11 @@ export const externalRedemptions = onchainTable(
     enforcers: t.json().notNull(),
     shape: t.text().notNull(),
     label: t.text().notNull(),
-    /** S251 A1: a Transfer from this hop's delegator is assigned to this redemption. */
+    /** S251 A1: a Transfer from this hop's delegator is assigned to this redemption by its terms (R5: "terms" only). */
     hadTransfer: t.boolean().notNull(),
+    /** S251 A1 R5: a Transfer is stored against this redemption as "possible": no other redemption of the batch is
+     *  left for it, but its terms do not name it. Not a statement that this redemption moved tokens. */
+    possiblyMoved: t.boolean().notNull(),
     /** S251 A1: ERC-20 Transfers from this hop's delegator inside its batch's window, assigned to it or not. */
     windowTransfers: t.integer().notNull(),
   }),

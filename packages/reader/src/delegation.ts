@@ -388,25 +388,38 @@ export function redemptionTransfersFrom(logs: readonly ReceiptLogLike[], manager
 export type BatchTransfer = ReturnType<typeof erc20TransfersFrom>[number];
 
 /**
- * What one delegation's decoded caveats say about one ERC-20 Transfer:
- * - "identified": an exact-call term names this transfer: token, recipient and amount. ExactExecution and
- *   ExactExecutionBatch enforce the call's target, so their listed token is the token. ExactCalldata carries no target
- *   and ExactCalldataBatch checks calldata only (vendor bfbdf979 src/enforcers/ExactCalldataBatchEnforcer.sol:
- *   beforeHook compares callData, not target); for those the token is known only when an AllowedTargets of exactly one
- *   address, that token, fixes the single call's target (S251 A1 case 2). Recipient and amount alone never identify;
- * - "excluded": a term rules it out (an exact-call term naming other transfers only, or a token-bound term:
- *   ERC20TransferAmount, ERC20PeriodTransfer, ERC20Streaming, MultiTokenPeriod, AllowedTargets, on another token);
+ * What a delegation chain's caveats (every link's, together) say about one ERC-20 Transfer from its root delegator.
+ * S251 A1 exclusion rules (ruling R1-R3). A Transfer can be caused by a call that is not an ERC-20 transfer on its token
+ * (a router pulling it with transferFrom), so only a term that makes the chain's one call an ERC-20 transfer can rule
+ * a Transfer out. The reading assumes such a call, transfer(to, amount) on a contract, makes that contract's Transfer
+ * of `amount` to `to` from the caller, and no other.
+ * - "excluded" (R2: the caveats provably prevent it):
+ *   - ExactExecution whose call is an ERC-20 transfer not naming (token, to, amount); ExactExecutionBatch whose every
+ *     listed call is an ERC-20 transfer and none names it;
+ *   - ExactCalldata whose calldata is an ERC-20 transfer not naming (to, amount), or whose target an AllowedTargets of
+ *     exactly one address fixes to another token; ExactCalldataBatch whose every listed calldata is an ERC-20 transfer
+ *     and none names (to, amount) (its targets are not enforced);
+ *   - ERC20TransferAmount, ERC20PeriodTransfer, ERC20Streaming (each: single call, target == its token, the transfer
+ *     selector, amount at most its cap): another token, or an amount above maxTokens, periodAmount or maxAmount;
+ *   - MultiTokenPeriod with no native entry (single call, an ERC-20 transfer on a listed token, at most its
+ *     periodAmount): a token it does not list, or an amount above every periodAmount listed for it. A native entry lets
+ *     the call be a value send to any address, which proves nothing.
+ *   AllowedTargets alone, and an exact-call term whose call is not an ERC-20 transfer, rule nothing out (R1).
+ * - "identified" (a positive fit): an exact-call term names this transfer: token, recipient and amount. ExactExecution
+ *   and ExactExecutionBatch enforce the target, so their listed token is the token; ExactCalldata names it only when
+ *   an AllowedTargets of exactly that one token fixes the target; ExactCalldataBatch never (S251 A1 case 2).
  * - "possible": neither.
- * Caveats inside a LogicalOrWrapper are not read here: the redeemer picks the group, so they identify nothing.
+ * Caveats inside a LogicalOrWrapper are not read here: the redeemer picks the group, so they prove nothing.
  */
 export function transferMatch(caveats: readonly Caveat[], t: { token: Address; to: Address; amount: bigint }, table: EnforcerTable = ENFORCER_TABLE): "identified" | "excluded" | "possible" {
   const same = (a: unknown, b: string) => typeof a === "string" && a.toLowerCase() === b.toLowerCase();
   const fitsCall = (x: { to: string; amount: string }) => same(x.to, t.to) && BigInt(x.amount) === t.amount;
   const fits = (x: { token?: string; to: string; amount: string }) => same(x.token, t.token) && fitsCall(x);
+  const above = (cap: unknown) => t.amount > BigInt(String(cap));
   const decoded = caveats.map((c) => decodeCaveat(c, table));
   // The single call's target, where an AllowedTargets of exactly one address fixes it.
   const pinned = decoded.find((d) => d.name === "AllowedTargetsEnforcer" && (d.terms?.targets as string[] | undefined)?.length === 1)?.terms!.targets as string[] | undefined;
-  const tokenFixed = pinned !== undefined && same(pinned[0], t.token);
+  type Listed = { erc20Transfer?: { token?: string; to: string; amount: string } };
   let identified = false;
   for (const d of decoded) {
     const terms = d.terms as Record<string, any> | null;
@@ -414,41 +427,49 @@ export function transferMatch(caveats: readonly Caveat[], t: { token: Address; t
     switch (d.name) {
       case "ExactExecutionEnforcer": {
         const x = terms.erc20Transfer as { token: string; to: string; amount: string } | undefined;
-        if (!x) return "excluded"; // the one call this delegation allows is not an ERC-20 transfer
+        if (!x) break; // R1: a call that is not an ERC-20 transfer can still move the token
         if (!fits(x)) return "excluded";
         identified = true;
         break;
       }
       case "ExactCalldataEnforcer": {
         const x = terms.erc20Transfer as { to: string; amount: string } | undefined;
-        if (!x) return "excluded";
+        if (!x) break;
         if (!fitsCall(x)) return "excluded";
-        if (tokenFixed) identified = true;
+        if (pinned) {
+          if (!same(pinned[0], t.token)) return "excluded"; // the call is transfer(to, amount) on the pinned contract
+          identified = true;
+        }
         break;
       }
       case "ExactExecutionBatchEnforcer": {
-        const xs = (terms.executions as { erc20Transfer?: { token: string; to: string; amount: string } }[]).flatMap((e) => (e.erc20Transfer ? [e.erc20Transfer] : []));
-        if (!xs.some(fits)) return "excluded";
-        identified = true;
+        const xs = terms.executions as Listed[];
+        if (xs.some((e) => e.erc20Transfer && fits(e.erc20Transfer))) identified = true;
+        else if (xs.every((e) => e.erc20Transfer)) return "excluded";
         break;
       }
       case "ExactCalldataBatchEnforcer": {
-        // Batch mode: AllowedTargets (single mode only) cannot fix a target, so this term never identifies.
-        const xs = (terms.executions as { erc20Transfer?: { to: string; amount: string } }[]).flatMap((e) => (e.erc20Transfer ? [e.erc20Transfer] : []));
-        if (!xs.some(fitsCall)) return "excluded";
+        // Its listed targets are not enforced (case 2), and AllowedTargets (single mode only) cannot fix them.
+        const xs = terms.executions as Listed[];
+        if (!xs.some((e) => e.erc20Transfer && fitsCall(e.erc20Transfer)) && xs.every((e) => e.erc20Transfer)) return "excluded";
         break;
       }
       case "ERC20TransferAmountEnforcer":
+        if (!same(terms.token, t.token) || above(terms.maxTokens)) return "excluded";
+        break;
       case "ERC20PeriodTransferEnforcer":
+        if (!same(terms.token, t.token) || above(terms.periodAmount)) return "excluded";
+        break;
       case "ERC20StreamingEnforcer":
-        if (!same(terms.token, t.token)) return "excluded";
+        if (!same(terms.token, t.token) || above(terms.maxAmount)) return "excluded";
         break;
-      case "MultiTokenPeriodEnforcer":
-        if (!(terms.periods as { token: string }[]).some((p) => same(p.token, t.token))) return "excluded";
+      case "MultiTokenPeriodEnforcer": {
+        const periods = terms.periods as { token: string; periodAmount: string }[];
+        if (periods.some((p) => BigInt(p.token) === 0n)) break; // a native entry: the call may be a value send to anything
+        const mine = periods.filter((p) => same(p.token, t.token));
+        if (mine.length === 0 || mine.every((p) => above(p.periodAmount))) return "excluded";
         break;
-      case "AllowedTargetsEnforcer":
-        if (!(terms.targets as string[]).some((a) => same(a, t.token))) return "excluded";
-        break;
+      }
     }
   }
   return identified ? "identified" : "possible";
@@ -458,9 +479,10 @@ export type TransferAssignment = {
   transfer: BatchTransfer;
   /** The RedeemedDelegation log the Transfer is stored against; null when ambiguous. */
   redemptionLogIndex: number | null;
-  /** "terms": the delegation's terms identify it; "only-redemption": the only redemption of its sender in the batch;
-   *  "ambiguous": the evidence does not identify exactly one. */
-  assignment: "terms" | "only-redemption" | "ambiguous";
+  /** S251 A1 exclusion rules (R3): "terms": the one chain its terms do not rule out, and its terms name it;
+   *  "possible": the one chain left, whose terms do not name it (stored against it, with no permission);
+   *  "ambiguous": two or more chains left, or none. */
+  assignment: "terms" | "possible" | "ambiguous";
   /** The RedeemedDelegation logs that could have made it (the sender's redemptions in the batch, minus excluded). */
   candidates: number[];
 };
@@ -471,9 +493,10 @@ export type TransferAssignment = {
  * window; a redemption is one delegation chain of it (redemptionChains, case 3), named by its root link's log.
  * A Transfer's candidates are the batch's chains whose root delegator sent it, less those whose terms (every link's
  * caveats) exclude it.
- * Exactly one identified by its terms: that one. Else exactly one candidate left: that one. Else ambiguous (two or
- * more left, or every one ruled out): no redemption, and so no permission, is guessed. Last (case 1), a redemption
- * credited with more Transfers than its exact-call terms list has each of them made ambiguous (withinExactCalls).
+ * S251 A1 exclusion rules (R3): exactly one chain left whose terms name it: that one, "terms". Exactly one left whose
+ * terms do not name it: that one, "possible" (no permission). Two or more left, or every one ruled out: "ambiguous",
+ * no redemption, and so no permission, is guessed. Last (case 1), a chain credited with more Transfers than its
+ * exact-call terms list has each of them made ambiguous (withinExactCalls).
  */
 export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: Address, logIndex: number, decode: (l: ReceiptLogLike) => Redemption = decodeRedeemedDelegation, table: EnforcerTable = ENFORCER_TABLE) {
   const window = redemptionWindow(logs, manager, logIndex);
@@ -492,12 +515,10 @@ export function assignBatchTransfers(logs: readonly ReceiptLogLike[], manager: A
     const mine = chains.filter((c) => c.rootDelegator.toLowerCase() === t.from.toLowerCase());
     const judged = mine.map((c) => ({ logIndex: c.logIndex, m: transferMatch(c.caveats, t, table) }));
     const open = judged.filter((j) => j.m !== "excluded");
-    const identified = judged.filter((j) => j.m === "identified");
     const candidates = (open.length ? open : judged).map((j) => j.logIndex);
-    if (identified.length === 1) return { transfer: t, redemptionLogIndex: identified[0]!.logIndex, assignment: "terms" as const, candidates };
-    // One left open: the only redemption of its sender, or the others are ruled out by their own terms.
-    if (identified.length === 0 && open.length === 1)
-      return { transfer: t, redemptionLogIndex: open[0]!.logIndex, assignment: mine.length === 1 ? ("only-redemption" as const) : ("terms" as const), candidates };
+    // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer.
+    if (open.length === 1)
+      return { transfer: t, redemptionLogIndex: open[0]!.logIndex, assignment: open[0]!.m === "identified" ? ("terms" as const) : ("possible" as const), candidates };
     return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates };
   });
   // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would

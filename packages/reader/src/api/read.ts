@@ -30,6 +30,13 @@ export const TRANSFER_NOT_THIS_REDEMPTION =
 export const ambiguousPayment = (candidates: number[]) =>
   `${NOT_DETERMINABLE}: the evidence does not identify which redemption made this Transfer (RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx); no permission is assigned`;
 
+/** S251 A1 R5: a redemption with a "possible" Transfer stored against it; never says it moved tokens. */
+export const POSSIBLY_MOVED =
+  "a Transfer in this redemption's executions is stored against it as possible: no other redemption of the batch is left for it, but this redemption's terms do not name it, so it is not shown that this redemption moved tokens; see the delegation_payment facts in this tx";
+/** S251 A1 exclusion rules (R3): one redemption is left, but its terms do not name the Transfer: no permission. */
+export const possiblePayment = (redemption: number) =>
+  `${NOT_DETERMINABLE}: RedeemedDelegation log ${redemption} is the one redemption in this batch whose terms do not rule this Transfer out, but its terms do not name it; no permission is assigned`;
+
 /** A source's indexed range: from its start block to the block the read is taken at. */
 export type IndexedRange = { from: number | null; to: bigint };
 
@@ -482,7 +489,9 @@ export function paymentFacts(rows: Row[], permissions: Map<string, Row>): Fact[]
         ...(r.assignment ? { assignment: r.assignment } : {}),
         ...(r.assignment === "ambiguous"
           ? { permission: ambiguousPayment((r.candidateRedemptions as number[]) ?? []) }
-          : p
+          : r.assignment === "possible"
+            ? { permission: possiblePayment(Number(r.redemptionLogIndex)) }
+            : p
             ? {}
             : { permission: `${NOT_DETERMINABLE}: permission row not indexed` }),
       },
@@ -512,10 +521,16 @@ export function redemptionFacts(rows: Row[]): Fact[] {
     label: r.label,
     shape: r.shape,
     terms: {
-      ...plain(r, ["rootDelegator", "redeemer", "delegate", "delegator", "authority", "hop", "delegationHash", "hadTransfer"]),
+      ...plain(r, ["rootDelegator", "redeemer", "delegate", "delegator", "authority", "hop", "delegationHash", "hadTransfer", "possiblyMoved"]),
       enforcers: r.enforcers,
       ...(r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
-      payment: r.hadTransfer ? "see the delegation_payment facts in this tx" : Number(r.windowTransfers ?? 0) > 0 ? TRANSFER_NOT_THIS_REDEMPTION : NO_TRANSFER,
+      payment: r.hadTransfer
+        ? "see the delegation_payment facts in this tx"
+        : r.possiblyMoved
+          ? POSSIBLY_MOVED
+          : Number(r.windowTransfers ?? 0) > 0
+            ? TRANSFER_NOT_THIS_REDEMPTION
+            : NO_TRANSFER,
     },
     cite: cite(r),
     reproduce: r.reproduce,

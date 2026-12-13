@@ -170,7 +170,9 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     enforcers,
     shape: shape.shape,
     label: shape.label,
-    hadTransfer: mine.length > 0,
+    // S251 A1 R5: only a Transfer its terms name marks the redemption as having moved tokens.
+    hadTransfer: mine.some((a) => a.assignment === "terms"),
+    possiblyMoved: mine.some((a) => a.assignment === "possible"),
     windowTransfers: bySender.length,
   });
 
@@ -197,7 +199,6 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   for (const a of [...mine, ...ambiguousHere]) {
     const t = a.transfer;
     const tLog = logs.find((l) => l.logIndex === t.logIndex)!;
-    const ambiguous = a.redemptionLogIndex === null;
     await context.db.insert(externalPayments).values({
       id: rowId(chainId, ev.txHash, t.logIndex),
       ...evidence(chainId, event.block, ev.txHash, tLog, render("5-delegator-transfer", { chainId, tx: ev.txHash, rootDelegator: t.from })),
@@ -206,8 +207,9 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
       payee: t.to,
       token: t.token,
       amount: t.amount,
-      // S251 A1: an ambiguous Transfer names no permission: none is guessed.
-      permissionId: ambiguous ? null : hash,
+      // S251 A1: only a Transfer the chain's terms name ("terms") carries its permission; a possible or ambiguous one
+      // names none: none is guessed.
+      permissionId: a.assignment === "terms" ? hash : null,
       redemptionTx: ev.txHash,
       redemptionLogIndex: a.redemptionLogIndex,
       assignment: a.assignment,
