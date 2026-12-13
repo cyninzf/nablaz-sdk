@@ -11,12 +11,13 @@ import * as schema from "../../ponder.schema";
 import { NO_TRANSFER, TRANSFER_NOT_THIS_REDEMPTION, ambiguousPayment, paymentFacts, redemptionFacts } from "../../src/api/read";
 import { bannedHits } from "../../lib/wording";
 import fx from "../fixtures/s251-dm-redemption-receipts.json" with { type: "json" };
+import redelegation from "../fixtures/s251-dm-redelegation-receipt.json" with { type: "json" };
 
 vi.mock("ponder:registry", () => ({ ponder }));
 vi.mock("ponder:schema", async () => await import("../../ponder.schema"));
 
 type Fx = { chainId: number; blockNumber: string | number; logs: ReceiptLogLike[] };
-const receipts = fx.receipts as unknown as Record<string, Fx>;
+const receipts = { ...(fx.receipts as unknown as Record<string, Fx>), ...(redelegation.receipts as unknown as Record<string, Fx>) };
 
 /** Every RedeemedDelegation in the tx through the handler, in log order; the rows stored. */
 async function index(txHash: string, logsOf: (logs: ReceiptLogLike[]) => ReceiptLogLike[] = (l) => l) {
@@ -105,5 +106,27 @@ describe("S251 A1: where the evidence does not identify exactly one redemption",
       [2, "terms", [5]],
       [4, "terms", [6]],
     ]);
+  });
+});
+
+describe("S251 A1 exclusion rules: a Transfer one open chain does not name is stored as possible, with no permission", () => {
+  const BASE_TX = "0xc2f54ca56065dadb8fea91aec0cd97086a8d20d67b1490bb6090d7fcb53fbe0a";
+
+  it("Base 0xc2f54ca5…: Transfer 42 against chain 2's root link (56), possible, no permission; Transfer 40 ambiguous (53, 56)", async () => {
+    const { payments } = await index(BASE_TX);
+    expect(payments.map((p) => [p.logIndex, p.permissionId, p.redemptionLogIndex, p.assignment, p.candidateRedemptions]).sort()).toEqual([
+      [40, null, null, "ambiguous", [53, 56]],
+      [42, null, 56, "possible", [56]],
+    ]);
+  });
+
+  it("the read: the possible payment is (c) and says which redemption is left and that its terms do not name it", async () => {
+    const { payments } = await index(BASE_TX);
+    const [f] = paymentFacts(payments.filter((p) => p.logIndex === 42), new Map());
+    const permission =
+      "not determinable: RedeemedDelegation log 56 is the one redemption in this batch whose terms do not rule this Transfer out, but its terms do not name it; no permission is assigned";
+    expect(f!.shape).toBe("c");
+    expect(f!.terms).toMatchObject({ assignment: "possible", permissionId: null, redemptionLogIndex: 56, permission });
+    expect(bannedHits(permission)).toEqual([]);
   });
 });

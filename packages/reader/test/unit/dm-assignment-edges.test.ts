@@ -35,6 +35,11 @@ const EXACT_CALLDATA_BATCH: Address = "0x982FD5C86BBF425d7d1451f974192d4525113Df
 const ERC20_TRANSFER_AMOUNT: Address = "0xf100b0819427117EcF76Ed94B358B1A5b5C6D2Fc";
 const ALLOWED_TARGETS: Address = "0x7F20f61b1f09b08D970938F6fa563634d65c4EeB";
 const TIMESTAMP: Address = "0x1046bb45C8d673d4ea75321280DB34899413c069";
+const ERC20_PERIOD_TRANSFER: Address = "0x474e3Ae7E169e940607cC624Da8A15Eb120139aB";
+const ERC20_STREAMING: Address = "0x56c97aE02f233B29fa03502Ecc0457266d9be00e";
+const MULTI_TOKEN_PERIOD: Address = "0xFB2f1a9BD76d3701B730E5d69C3219D42D80eBb7";
+export const ROUTER: Address = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
+const NATIVE: Address = "0x0000000000000000000000000000000000000000";
 
 const RD_DATA = getAbiItem({ abi: DelegationManagerAbi, name: "RedeemedDelegation" }).inputs.filter((i) => !("indexed" in i && i.indexed));
 const topicOf = (a: Address) => pad(a.toLowerCase() as Hex, { size: 32 });
@@ -51,6 +56,15 @@ export const exactCalldata = (to: Address, amount: bigint) => cav(EXACT_CALLDATA
 export const exactCalldataBatch = (xs: { target: Address; to: Address; amount: bigint }[]) => cav(EXACT_CALLDATA_BATCH, executions(xs));
 export const transferAmount = (token: Address, max: bigint) => cav(ERC20_TRANSFER_AMOUNT, concat([token, numberToHex(max, { size: 32 })]));
 export const allowedTargets = (targets: Address[]) => cav(ALLOWED_TARGETS, concat(targets));
+const u = (n: bigint) => numberToHex(n, { size: 32 });
+export const periodTransfer = (token: Address, periodAmount: bigint) => cav(ERC20_PERIOD_TRANSFER, concat([token, u(periodAmount), u(86_400n), u(1n)]));
+export const streaming = (token: Address, maxAmount: bigint) => cav(ERC20_STREAMING, concat([token, u(0n), u(maxAmount), u(1n), u(1n)]));
+export const multiTokenPeriod = (entries: [Address, bigint][]) => cav(MULTI_TOKEN_PERIOD, concat(entries.flatMap(([t, a]) => [t, u(a), u(86_400n), u(1n)])));
+/** One call that is not an ERC-20 transfer: a router call with arbitrary calldata. */
+export const exactExecutionCall = (target: Address, callData: Hex) => cav(EXACT_EXECUTION, concat([target, u(0n), callData]));
+export const exactExecutionBatchCalls = (xs: { target: Address; callData: Hex }[]) =>
+  cav(EXACT_EXECUTION_BATCH, encodeAbiParameters(parseAbiParameters("(address target, uint256 value, bytes callData)[]"), [xs.map((x) => ({ target: x.target, value: 0n, callData: x.callData }))]));
+const SWAP: Hex = "0x4630a0d8000000000000000000000000000000000000000000000000000000000000002a";
 export const timestamp = () => cav(TIMESTAMP, concat([numberToHex(0n, { size: 16 }), numberToHex(2n ** 100n, { size: 16 })]));
 
 let salt = 1n;
@@ -124,9 +138,10 @@ describe("S251 A1 case 1: an exact-call term explains at most as many Transfers 
       { target: USDC, to: X, amount: 100n },
     ];
     const two = [transfer(1, USDC, A, X, 100n), transfer(2, USDC, A, X, 100n), rd(3, A, C, delegation(A, C, [exactExecutionBatch(twice)])), rd(4, A, C, delegation(A, C, [transferAmount(USDC, 1_000n)]))];
+    // R3 (S251 A1 exclusion rules): R2's cap (1,000) does not rule these out, so two chains are open: ambiguous.
     expect(assigned(two, 3)).toEqual([
-      [1, 3, "terms", [3, 4]],
-      [2, 3, "terms", [3, 4]],
+      [1, null, "ambiguous", [3, 4]],
+      [2, null, "ambiguous", [3, 4]],
     ]);
     const three = [
       transfer(0, USDC, A, X, 100n),
@@ -142,7 +157,26 @@ describe("S251 A1 case 1: an exact-call term explains at most as many Transfers 
     ]);
   });
 
-  it("control: one fitting Transfer goes to R1, the other (ruled out by R1's term) to R2", () => {
+  it("with R2 ruled out by its cap (50), the batch term explains two such Transfers by its terms, not three", () => {
+    const twice = [
+      { target: USDC, to: X, amount: 100n },
+      { target: USDC, to: X, amount: 100n },
+    ];
+    const r2 = () => rd(4, A, C, delegation(A, C, [transferAmount(USDC, 50n)]));
+    const two = [transfer(1, USDC, A, X, 100n), transfer(2, USDC, A, X, 100n), rd(3, A, C, delegation(A, C, [exactExecutionBatch(twice)])), r2()];
+    expect(assigned(two, 3)).toEqual([
+      [1, 3, "terms", [3]],
+      [2, 3, "terms", [3]],
+    ]);
+    const three = [transfer(0, USDC, A, X, 100n), ...two.slice(0, 2), rd(3, A, C, delegation(A, C, [exactExecutionBatch(twice)])), r2()];
+    expect(assigned(three, 3)).toEqual([
+      [0, null, "ambiguous", [3]],
+      [1, null, "ambiguous", [3]],
+      [2, null, "ambiguous", [3]],
+    ]);
+  });
+
+  it("control: R1's term fits Transfer 1 but R2 is open too (ambiguous); R1's term rules Transfer 2 out, so R2 alone is left, without a fit (possible)", () => {
     const logs = [
       transfer(1, USDC, A, X, 100n),
       transfer(2, USDC, A, Y, 50n),
@@ -150,8 +184,8 @@ describe("S251 A1 case 1: an exact-call term explains at most as many Transfers 
       rd(4, A, C, delegation(A, C, [transferAmount(USDC, 1_000n)])),
     ];
     expect(assigned(logs, 3)).toEqual([
-      [1, 3, "terms", [3, 4]],
-      [2, 4, "terms", [4]],
+      [1, null, "ambiguous", [3, 4]],
+      [2, 4, "possible", [4]],
     ]);
   });
 });
@@ -213,11 +247,17 @@ describe("S251 A1 case 3: a redelegated chain pays from its root delegator and i
     rd(6, A, C, chain2),
   ];
 
-  it("the leaf link's exact-call term identifies Transfer 1 for chain 1, stored against its root link (5); it rules Transfer 2 out of chain 1", () => {
+  it("the leaf link's term fits Transfer 1, but chain 2 is open too (ambiguous); it rules Transfer 2 out of chain 1, leaving chain 2 without a fit (possible)", () => {
     expect(assigned(logs, 4)).toEqual([
-      [1, 5, "terms", [5, 6]],
-      [2, 6, "terms", [6]],
+      [1, null, "ambiguous", [5, 6]],
+      [2, 6, "possible", [6]],
     ]);
+  });
+
+  it("with chain 2 ruled out by its cap (50), the leaf link's exact-call term identifies Transfer 1 for chain 1, stored against its root link (5)", () => {
+    const capped = delegation(A, C, [transferAmount(USDC, 50n)]);
+    const l = [transfer(1, USDC, A, X, 100n), rd(4, A, C, leaf1), rd(5, A, C, root1), rd(6, A, C, capped)];
+    expect(assigned(l, 4)).toEqual([[1, 5, "terms", [5]]]);
   });
 
   it("an intermediate delegator (B) executes nothing: its Transfer is no redemption's payment, and no link but the root is a candidate", () => {
@@ -243,9 +283,74 @@ describe("S251 A1 case 3: a redelegated chain pays from its root delegator and i
     }
   });
 
-  // Not asserted (open, outside the three A1 cases): Transfer 42 (14,890,524 USDC to the LI.FI diamond 0x1231DEB6…) is
-  // chain 2's (AllowedTargets [0x1231DEB6…], a router that pulls USDC by transferFrom). The reader stores it against
-  // chain 1 (53), because AllowedTargets on a target other than the token rules a Transfer out, and that rule assumes
-  // the call is the token's own. Chain 1 (ERC20PeriodTransfer, 250,000 a day) could not have made it.
-  it.todo("Base 0xc2f54ca5…: Transfer 42 is not credited to chain 1 (AllowedTargets on a router does not rule out a pulled token)");
+  // S251 A1 exclusion rules on the same receipt. Chain 1 (root link 53) is ERC20PeriodTransfer USDC, 250,000 a period:
+  // its one call is USDC.transfer of at most 250,000, so it cannot have made Transfer 42 (14,890,524): excluded (R2).
+  // Chain 2 (root link 56) is AllowedTargets [LI.FI diamond], ValueLte 0 and an enforcer not in the table: a call to the
+  // router can pull USDC by transferFrom, so nothing rules a Transfer out (R1), and nothing names one (no exact-call
+  // term). Transfer 42: chain 2 alone is left, without a positive fit: "possible", no permission (R3). Transfer 40
+  // (10,000 USDC to the redeemer) fits chain 1's cap and is not ruled out of chain 2: two chains open, ambiguous (R3).
+  const base = () => Object.values(redelegation.receipts)[0]! as unknown as { logs: ReceiptLogLike[] };
+  it("Base 0xc2f54ca5…: Transfer 42 is not credited to chain 1 (53): chain 1's period cap rules it out, chain 2 (56) is left without a fit: possible", () => {
+    expect(assigned(base().logs, 51).find((a) => a[0] === 42)).toEqual([42, 56, "possible", [56]]);
+  });
+  it("Base 0xc2f54ca5…: Transfer 40 fits chain 1 and is not ruled out of chain 2: ambiguous, 53 and 56 listed", () => {
+    expect(assigned(base().logs, 51).find((a) => a[0] === 40)).toEqual([40, null, "ambiguous", [53, 56]]);
+  });
+});
+
+describe("S251 A1 exclusion rules R1: a call that is not an ERC-20 transfer on the token rules nothing out", () => {
+  const usdc = { token: USDC, to: X, amount: 100n };
+  it("AllowedTargets naming another target (a router) does not exclude a USDC Transfer", () => {
+    expect(transferMatch([allowedTargets([ROUTER])], usdc)).toBe("possible");
+  });
+  it("an ExactExecution whose call is not an ERC-20 transfer does not exclude it", () => {
+    expect(transferMatch([exactExecutionCall(ROUTER, SWAP)], usdc)).toBe("possible");
+  });
+  it("an exact-call batch with a router call among its transfers does not exclude a Transfer none of its transfers names", () => {
+    expect(transferMatch([exactExecutionBatchCalls([{ target: USDC, callData: transferCall(Y, 5n) }, { target: ROUTER, callData: SWAP }])], usdc)).toBe("possible");
+  });
+  it("an exact-call term whose call IS an ERC-20 transfer still rules out what it does not name", () => {
+    expect(transferMatch([exactExecution(USDC, Y, 100n)], usdc)).toBe("excluded");
+    expect(transferMatch([exactExecutionBatchCalls([{ target: USDC, callData: transferCall(Y, 5n) }])], usdc)).toBe("excluded");
+  });
+});
+
+describe("S251 A1 exclusion rules R2: a chain is excluded only when its caveats provably prevent the Transfer", () => {
+  it("a period-transfer cap below the amount excludes; at the amount it does not", () => {
+    expect(transferMatch([periodTransfer(USDC, 250n)], { token: USDC, to: X, amount: 251n })).toBe("excluded");
+    expect(transferMatch([periodTransfer(USDC, 250n)], { token: USDC, to: X, amount: 250n })).toBe("possible");
+  });
+  it("ERC20TransferAmount and ERC20Streaming caps below the amount exclude", () => {
+    expect(transferMatch([transferAmount(USDC, 99n)], { token: USDC, to: X, amount: 100n })).toBe("excluded");
+    expect(transferMatch([streaming(USDC, 99n)], { token: USDC, to: X, amount: 100n })).toBe("excluded");
+  });
+  it("MultiTokenPeriod excludes another token or an amount above the token's cap, and nothing when it allows a native send", () => {
+    expect(transferMatch([multiTokenPeriod([[USDC, 100n]])], { token: DAI, to: X, amount: 1n })).toBe("excluded");
+    expect(transferMatch([multiTokenPeriod([[USDC, 100n]])], { token: USDC, to: X, amount: 101n })).toBe("excluded");
+    expect(transferMatch([multiTokenPeriod([[USDC, 100n], [NATIVE, 1n]])], { token: DAI, to: X, amount: 1n })).toBe("possible");
+  });
+  it("a cap on any link of the chain excludes it (the leaf's cap, the root uncapped)", () => {
+    const root = delegation(A, B, [timestamp()]);
+    const leaf = delegation(B, C, [periodTransfer(USDC, 250n)], delegationHash(root));
+    const other = delegation(A, C, [timestamp()]);
+    const logs = [transfer(1, USDC, A, X, 1_000n), rd(2, A, C, leaf), rd(3, A, C, root), rd(4, A, C, other)];
+    expect(assigned(logs, 2)).toEqual([[1, 4, "possible", [4]]]);
+  });
+});
+
+describe("S251 A1 exclusion rules R3: terms only for the one open chain that positively fits", () => {
+  it("two chains open: ambiguous, both listed, even when one of them names the Transfer", () => {
+    const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)])), rd(3, A, C, delegation(A, C, [allowedTargets([ROUTER])]))];
+    expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2, 3]]]);
+  });
+  it("one chain open without a positive fit: possible (also the sender's only chain, formerly only-redemption)", () => {
+    const capped = [transfer(1, USDC, A, X, 1_000n), rd(2, A, C, delegation(A, C, [periodTransfer(USDC, 250n)])), rd(3, A, C, delegation(A, C, [allowedTargets([ROUTER])]))];
+    expect(assigned(capped, 2)).toEqual([[1, 3, "possible", [3]]]);
+    const only = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [timestamp()]))];
+    expect(assigned(only, 2)).toEqual([[1, 2, "possible", [2]]]);
+  });
+  it("one chain open that names the Transfer: terms", () => {
+    const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)])), rd(3, A, C, delegation(A, C, [periodTransfer(USDC, 50n)]))];
+    expect(assigned(logs, 2)).toEqual([[1, 2, "terms", [2]]]);
+  });
 });

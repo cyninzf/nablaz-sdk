@@ -167,6 +167,11 @@ describe.each([42161, 8453] as const)("chain %i, external sources", (chainId) =>
           expect(p.permission_id, tx).toBeNull();
           continue;
         }
+        // S251 A1 exclusion rules (R3): one open chain that does not name the Transfer: stored against it, no permission.
+        if (p.assignment === "possible") {
+          expect(p.permission_id, tx).toBeNull();
+          continue;
+        }
         const red = t().external_redemptions.find((r) => r.tx_hash === tx && Number(r.log_index) === Number(p.redemption_log_index));
         expect(red, `${tx} log ${p.log_index}`).toBeDefined();
         expect(lc(p.permission_id), `${tx} log ${p.log_index}`).toBe(lc(red!.delegation_hash));

@@ -109,7 +109,7 @@ async function paymentsIn(tx: Hex): Promise<TxPayment[]> {
         if (lc(t.from) !== lc(r.delegation.delegator)) continue;
         const here = a.redemptionLogIndex === l.logIndex! || (a.redemptionLogIndex === null && Math.min(...a.candidates) === l.logIndex!);
         if (!here) continue;
-        rows.push({ ...ev, logIndex: t.logIndex, source: "delegation_manager", payer: t.from, payee: t.to, token: t.token, amount: t.amount, permissionId: a.redemptionLogIndex === null ? null : hash, assignment: a.assignment, candidateRedemptions: a.candidates });
+        rows.push({ ...ev, logIndex: t.logIndex, source: "delegation_manager", payer: t.from, payee: t.to, token: t.token, amount: t.amount, permissionId: a.assignment === "terms" ? hash : null, assignment: a.assignment, candidateRedemptions: a.candidates });
       }
     }
   }
