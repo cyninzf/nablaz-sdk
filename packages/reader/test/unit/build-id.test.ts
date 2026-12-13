@@ -25,14 +25,16 @@
 // label, src/api/nabla-label.ts). test/unit/build-id-scope.test.ts keeps them out. Then (S251, the A1 edge cases;
 // same vehicle, still its one reindex) 1f16b70417 to 1f844477bb: src/delegation.ts only (a redemption credited with
 // no more Transfers than its exact-call terms list; ExactCalldata identifies only with its token fixed by
-// AllowedTargets; a delegation chain pays from its root delegator and is judged on every link's caveats). The pin
-// always equals scripts/bid.mjs at the PR's head.
+// AllowedTargets; a delegation chain pays from its root delegator and is judged on every link's caveats). Then (S251,
+// the A1 exclusion rules R1-R5; same vehicle, still its one reindex) 1f844477bb to bbcbe40a9d: src/delegation.ts
+// (exclusion only when the caveats prevent the Transfer; "possible" for one open chain without a fit) and
+// ponder.schema.ts (external_redemptions.possibly_moved). The pin always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "1f844477bb";
+const PINNED = "bbcbe40a9d";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
