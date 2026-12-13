@@ -12,6 +12,7 @@ import { NO_TRANSFER, TRANSFER_NOT_THIS_REDEMPTION, ambiguousPayment, paymentFac
 import { bannedHits } from "../../lib/wording";
 import fx from "../fixtures/s251-dm-redemption-receipts.json" with { type: "json" };
 import redelegation from "../fixtures/s251-dm-redelegation-receipt.json" with { type: "json" };
+import tokenEvidence from "../fixtures/s252-token-evidence.json" with { type: "json" };
 
 vi.mock("ponder:registry", () => ({ ponder }));
 vi.mock("ponder:schema", async () => await import("../../ponder.schema"));
@@ -20,14 +21,35 @@ type Fx = { chainId: number; blockNumber: string | number; logs: ReceiptLogLike[
 const receipts = { ...(fx.receipts as unknown as Record<string, Fx>), ...(redelegation.receipts as unknown as Record<string, Fx>) };
 
 /** Every RedeemedDelegation in the tx through the handler, in log order; the rows stored. */
-async function index(txHash: string, logsOf: (logs: ReceiptLogLike[]) => ReceiptLogLike[] = (l) => l) {
+async function index(
+  txHash: string,
+  logsOf: (logs: ReceiptLogLike[]) => ReceiptLogLike[] = (l) => l,
+  txOverrides: { from?: string; client?: Record<string, unknown> } = {},
+) {
   const r = { ...receipts[txHash]!, logs: logsOf(receipts[txHash]!.logs) };
   const { db, rows } = memoryDb();
-  const context = { chain: { id: r.chainId }, client: { getTransactionReceipt: async () => ({ logs: r.logs }) }, db };
+  // S252 R6, R7: the recorded reads (test/fixtures/s252-token-evidence.json): the USDC implementation slot at the
+  // receipt's block, that implementation's code, and the tx's sender.
+  const ev = tokenEvidence as { txFrom: Record<string, string>; storage: Record<string, string>; code: Record<string, string> };
+  const client = {
+    getTransactionReceipt: async () => ({ logs: r.logs }),
+    getStorageAt: async (a: { address: string; slot: string; blockNumber: bigint }) => {
+      const v = ev.storage[`${r.chainId}:${a.address.toLowerCase()}:${a.blockNumber}:${a.slot}`];
+      if (v === undefined) throw new Error(`no recorded storage for ${a.address} at ${a.blockNumber}`);
+      return v;
+    },
+    getCode: async (a: { address: string }) => {
+      const v = ev.code[`${r.chainId}:${a.address.toLowerCase()}`];
+      if (v === undefined) throw new Error(`no recorded code for ${a.address}`);
+      return v;
+    },
+    ...(txOverrides.client ?? {}),
+  };
+  const context = { chain: { id: r.chainId }, client, db };
   const run = handlers.get("DelegationManager:RedeemedDelegation")!;
   for (const l of r.logs.filter((x) => x.topics[0] === REDEEMED_DELEGATION_TOPIC)) {
     const args = decodeRedeemedDelegation(l);
-    await run({ event: { args, log: l, block: { number: BigInt(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex } }, context });
+    await run({ event: { args, log: l, block: { number: BigInt(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, from: (txOverrides.from ?? (tokenEvidence as { txFrom: Record<string, string> }).txFrom[txHash]) as Hex } }, context });
   }
   return { payments: rows(schema.externalPayments), redemptions: rows(schema.externalRedemptions) };
 }
@@ -161,5 +183,37 @@ describe("S251 A1 R5: a possible payment does not mark its redemption as having 
   it("a terms assignment still sets hadTransfer, and possiblyMoved stays false (0x75b167e4…)", async () => {
     const { redemptions } = await index(TWO_IN_ONE);
     expect(Object.fromEntries(redemptions.map((r) => [r.logIndex, [r.hadTransfer, r.possiblyMoved]]))).toEqual({ 5: [true, false], 6: [true, false] });
+  });
+});
+
+describe("S252 R6, R7 through the handler (recorded receipts, recorded reads)", () => {
+  it("0x75b167e4…: USDC runs its listed implementation at the block, the tx is not the root's: Transfers 2 and 4 stay terms", async () => {
+    const { payments, redemptions } = await index(TWO_IN_ONE);
+    expect(payments.map((p) => [p.logIndex, p.assignment]).sort()).toEqual([
+      [2, "terms"],
+      [4, "terms"],
+    ]);
+    expect(redemptions.map((r) => r.hadTransfer)).toEqual([true, true]);
+  });
+  it("R6: the same receipt with USDC's proxy on other code at that block: no terms, no permission, hadTransfer false", async () => {
+    const { payments, redemptions } = await index(TWO_IN_ONE, undefined, { client: { getCode: async () => "0x6080604052" } });
+    expect(payments.length).toBeGreaterThan(0);
+    for (const p of payments) {
+      expect(p.assignment).not.toBe("terms");
+      expect(p.permissionId).toBeNull();
+    }
+    expect(redemptions.map((r) => r.hadTransfer)).toEqual([false, false]);
+  });
+  it("R7: the same receipt sent by its root delegator: every Transfer from the root is ambiguous, hadTransfer false", async () => {
+    const root = decodeRedeemedDelegation(receipts[TWO_IN_ONE]!.logs.find((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC)!).rootDelegator;
+    const { payments, redemptions } = await index(TWO_IN_ONE, undefined, { from: root });
+    expect(payments.map((p) => [p.logIndex, p.assignment, p.redemptionLogIndex]).sort()).toEqual([
+      [2, "ambiguous", null],
+      [4, "ambiguous", null],
+    ]);
+    expect(redemptions.map((r) => [r.hadTransfer, r.possiblyMoved])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
   });
 });

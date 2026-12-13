@@ -3,99 +3,49 @@
 // enforcer addresses of the pinned table (src/generated/enforcers.json).
 
 import { describe, expect, it } from "vitest";
-import { concat, encodeAbiParameters, getAbiItem, numberToHex, pad, parseAbiParameters, type Address, type Hex } from "viem";
+import { type Address } from "viem";
 import {
-  DelegationManagerAbi,
-  REDEEMED_DELEGATION_TOPIC,
   ROOT_AUTHORITY,
-  TRANSFER_TOPIC,
   assignBatchTransfers,
   delegationHash,
-  transferMatch,
-  type Caveat,
   type Delegation,
   type ReceiptLogLike,
 } from "../../src/delegation";
 import redelegation from "../fixtures/s251-dm-redelegation-receipt.json" with { type: "json" };
 
-export const DM: Address = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3";
-export const USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
-export const DAI: Address = "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1";
-export const A: Address = "0x00000000000000000000000000000000000000a1";
-export const B: Address = "0x00000000000000000000000000000000000000b2";
-export const C: Address = "0x00000000000000000000000000000000000000c3";
-export const X: Address = "0x0000000000000000000000000000000000000e01";
-export const Y: Address = "0x0000000000000000000000000000000000000e02";
-export const Z: Address = "0x0000000000000000000000000000000000000e03";
-
-const EXACT_EXECUTION: Address = "0x146713078D39eCC1F5338309c28405ccf85Abfbb";
-const EXACT_EXECUTION_BATCH: Address = "0x1e141e455d08721Dd5BCDA1BaA6Ea5633Afd5017";
-const EXACT_CALLDATA: Address = "0x99F2e9bF15ce5eC84685604836F71aB835DBBdED";
-const EXACT_CALLDATA_BATCH: Address = "0x982FD5C86BBF425d7d1451f974192d4525113DfD";
-const ERC20_TRANSFER_AMOUNT: Address = "0xf100b0819427117EcF76Ed94B358B1A5b5C6D2Fc";
-const ALLOWED_TARGETS: Address = "0x7F20f61b1f09b08D970938F6fa563634d65c4EeB";
-const TIMESTAMP: Address = "0x1046bb45C8d673d4ea75321280DB34899413c069";
-const ERC20_PERIOD_TRANSFER: Address = "0x474e3Ae7E169e940607cC624Da8A15Eb120139aB";
-const ERC20_STREAMING: Address = "0x56c97aE02f233B29fa03502Ecc0457266d9be00e";
-const MULTI_TOKEN_PERIOD: Address = "0xFB2f1a9BD76d3701B730E5d69C3219D42D80eBb7";
-export const ROUTER: Address = "0x1231DEB6f5749EF6cE6943a275A1D3E7486F4EaE";
-const NATIVE: Address = "0x0000000000000000000000000000000000000000";
-
-const RD_DATA = getAbiItem({ abi: DelegationManagerAbi, name: "RedeemedDelegation" }).inputs.filter((i) => !("indexed" in i && i.indexed));
-const topicOf = (a: Address) => pad(a.toLowerCase() as Hex, { size: 32 });
-const cav = (enforcer: Address, terms: Hex): Caveat => ({ enforcer, terms, args: "0x" });
-
-/** ERC-20 transfer(to, amount) calldata. */
-export const transferCall = (to: Address, amount: bigint) => concat(["0xa9059cbb", encodeAbiParameters(parseAbiParameters("address, uint256"), [to, amount])]);
-const executions = (xs: { target: Address; to: Address; amount: bigint }[]) =>
-  encodeAbiParameters(parseAbiParameters("(address target, uint256 value, bytes callData)[]"), [xs.map((x) => ({ target: x.target, value: 0n, callData: transferCall(x.to, x.amount) }))]);
-
-export const exactExecution = (token: Address, to: Address, amount: bigint) => cav(EXACT_EXECUTION, concat([token, numberToHex(0n, { size: 32 }), transferCall(to, amount)]));
-export const exactExecutionBatch = (xs: { target: Address; to: Address; amount: bigint }[]) => cav(EXACT_EXECUTION_BATCH, executions(xs));
-export const exactCalldata = (to: Address, amount: bigint) => cav(EXACT_CALLDATA, transferCall(to, amount));
-export const exactCalldataBatch = (xs: { target: Address; to: Address; amount: bigint }[]) => cav(EXACT_CALLDATA_BATCH, executions(xs));
-export const transferAmount = (token: Address, max: bigint) => cav(ERC20_TRANSFER_AMOUNT, concat([token, numberToHex(max, { size: 32 })]));
-export const allowedTargets = (targets: Address[]) => cav(ALLOWED_TARGETS, concat(targets));
-const u = (n: bigint) => numberToHex(n, { size: 32 });
-export const periodTransfer = (token: Address, periodAmount: bigint) => cav(ERC20_PERIOD_TRANSFER, concat([token, u(periodAmount), u(86_400n), u(1n)]));
-export const streaming = (token: Address, maxAmount: bigint) => cav(ERC20_STREAMING, concat([token, u(0n), u(maxAmount), u(1n), u(1n)]));
-export const multiTokenPeriod = (entries: [Address, bigint][]) => cav(MULTI_TOKEN_PERIOD, concat(entries.flatMap(([t, a]) => [t, u(a), u(86_400n), u(1n)])));
-/** One call that is not an ERC-20 transfer: a router call with arbitrary calldata. */
-export const exactExecutionCall = (target: Address, callData: Hex) => cav(EXACT_EXECUTION, concat([target, u(0n), callData]));
-export const exactExecutionBatchCalls = (xs: { target: Address; callData: Hex }[]) =>
-  cav(EXACT_EXECUTION_BATCH, encodeAbiParameters(parseAbiParameters("(address target, uint256 value, bytes callData)[]"), [xs.map((x) => ({ target: x.target, value: 0n, callData: x.callData }))]));
-const SWAP: Hex = "0x4630a0d8000000000000000000000000000000000000000000000000000000000000002a";
-export const timestamp = () => cav(TIMESTAMP, concat([numberToHex(0n, { size: 16 }), numberToHex(2n ** 100n, { size: 16 })]));
-
-let salt = 1n;
-export const delegation = (delegator: Address, delegate: Address, caveats: Caveat[], authority: Hex = ROOT_AUTHORITY): Delegation => ({
-  delegate,
-  delegator,
-  authority,
-  caveats,
-  salt: salt++,
-  signature: "0x",
-});
-
-/** A RedeemedDelegation log as DelegationManager emits it: topic1 the chain's root delegator, topic2 the redeemer. */
-export const rd = (logIndex: number, root: Address, redeemer: Address, d: Delegation): ReceiptLogLike => ({
-  address: DM,
-  topics: [REDEEMED_DELEGATION_TOPIC, topicOf(root), topicOf(redeemer)],
-  data: encodeAbiParameters(RD_DATA, [d]),
-  logIndex,
-});
-export const transfer = (logIndex: number, token: Address, from: Address, to: Address, amount: bigint): ReceiptLogLike => ({
-  address: token,
-  topics: [TRANSFER_TOPIC, topicOf(from), topicOf(to)],
-  data: numberToHex(amount, { size: 32 }),
-  logIndex,
-});
-
-/** [Transfer log, redemption log stored against, assignment, candidates], by Transfer log. */
-export const assigned = (logs: ReceiptLogLike[], at: number) =>
-  assignBatchTransfers(logs, DM, at)
-    .assignments.map((a) => [a.transfer.logIndex, a.redemptionLogIndex, a.assignment, a.candidates] as const)
-    .sort((p, q) => p[0] - q[0]);
+import {
+  A,
+  B,
+  NATIVE,
+  SWAP,
+  C,
+  DAI,
+  DM,
+  ROUTER,
+  STANDARD,
+  USDC,
+  X,
+  Y,
+  Z,
+  allowedTargets,
+  assigned,
+  delegation,
+  exactCalldata,
+  exactCalldataBatch,
+  exactExecution,
+  exactExecutionBatch,
+  exactExecutionBatchCalls,
+  exactExecutionCall,
+  match,
+  multiTokenPeriod,
+  periodTransfer,
+  rd,
+  streaming,
+  timestamp,
+  transfer,
+  transferAmount,
+  transferCall,
+} from "./dm-builders";
 
 describe("S251 A1 case 1: an exact-call term explains at most as many Transfers as it lists", () => {
   it("R1 names (USDC, X, 100) by ExactExecution, R2 (same delegator) has only a cap; two Transfers fit R1: both ambiguous, R1 and R2 listed", () => {
@@ -195,34 +145,34 @@ describe("S251 A1 case 2: a term with no call target never identifies a Transfer
   const dai = { token: DAI, to: X, amount: 100n };
 
   it("ExactCalldata transfer(X, 100): a Transfer of another token is possible, not identified", () => {
-    expect(transferMatch([exactCalldata(X, 100n)], dai)).toBe("possible");
+    expect(match([exactCalldata(X, 100n)], dai)).toBe("possible");
   });
 
   it("ExactCalldata alone does not fix the token either way: a USDC Transfer is possible too", () => {
-    expect(transferMatch([exactCalldata(X, 100n)], usdc)).toBe("possible");
+    expect(match([exactCalldata(X, 100n)], usdc)).toBe("possible");
   });
 
   it("AllowedTargets of exactly that token fixes it: identified; pinned to another token, or two targets: possible", () => {
-    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], usdc)).toBe("identified");
-    expect(transferMatch([exactCalldata(X, 100n), allowedTargets([USDC])], usdc)).toBe("identified");
+    expect(match([allowedTargets([USDC]), exactCalldata(X, 100n)], usdc)).toBe("identified");
+    expect(match([exactCalldata(X, 100n), allowedTargets([USDC])], usdc)).toBe("identified");
     // S252 (protocol-side table row 15; CTO): only an AllowedTargets of exactly the Transfer's token fixes the target.
     // Pinned to USDC, the call cannot be shown not to move DAI (a lookalike can): possible, no longer excluded.
-    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], dai)).toBe("possible");
-    expect(transferMatch([allowedTargets([USDC, DAI]), exactCalldata(X, 100n)], usdc)).toBe("possible");
+    expect(match([allowedTargets([USDC]), exactCalldata(X, 100n)], dai)).toBe("possible");
+    expect(match([allowedTargets([USDC, DAI]), exactCalldata(X, 100n)], usdc)).toBe("possible");
   });
 
   it("ExactCalldataBatch checks calldata only (its listed targets are not enforced): a Transfer of another token is possible", () => {
-    expect(transferMatch([exactCalldataBatch([{ target: USDC, to: X, amount: 100n }])], dai)).toBe("possible");
+    expect(match([exactCalldataBatch([{ target: USDC, to: X, amount: 100n }])], dai)).toBe("possible");
   });
 
   it("S252: ExactCalldata alone rules nothing out, recipient or amount off included (its target is not fixed)", () => {
-    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("possible");
-    expect(transferMatch([exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("possible");
+    expect(match([exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("possible");
+    expect(match([exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("possible");
   });
 
   it("S252: with an AllowedTargets of exactly the Transfer's token, recipient or amount off still rules it out", () => {
-    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("excluded");
-    expect(transferMatch([allowedTargets([USDC]), exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("excluded");
+    expect(match([allowedTargets([USDC]), exactCalldata(X, 100n)], { token: USDC, to: Y, amount: 100n })).toBe("excluded");
+    expect(match([allowedTargets([USDC]), exactCalldata(X, 100n)], { token: USDC, to: X, amount: 99n })).toBe("excluded");
   });
 
   it("in a batch: R1 ExactCalldata(X, 100) and R2 with no transfer term, one DAI Transfer to X of 100: ambiguous, R1 and R2 listed", () => {
@@ -268,7 +218,7 @@ describe("S251 A1 case 3: a redelegated chain pays from its root delegator and i
   });
 
   it("an intermediate delegator (B) executes nothing: its Transfer is no redemption's payment, and no link but the root is a candidate", () => {
-    const { assignments } = assignBatchTransfers(logs, DM, 4);
+    const { assignments } = assignBatchTransfers(logs, DM, 4, undefined, undefined, { standard: STANDARD });
     expect(assignments.map((a) => a.transfer.from.toLowerCase())).not.toContain(B.toLowerCase());
     expect(assignments.flatMap((a) => [a.redemptionLogIndex, ...a.candidates])).not.toContain(4);
   });
@@ -281,7 +231,7 @@ describe("S251 A1 case 3: a redelegated chain pays from its root delegator and i
   it("Base 0xc2f54ca5…: only the root delegator's Transfers (40, 42) are payments, and only the root links (53, 56) are candidates", () => {
     const r = Object.values(redelegation.receipts)[0]! as unknown as { logs: ReceiptLogLike[] };
     for (const at of [51, 52, 53, 54, 55, 56]) {
-      const { assignments } = assignBatchTransfers(r.logs, DM, at);
+      const { assignments } = assignBatchTransfers(r.logs, DM, at, undefined, undefined, { standard: STANDARD });
       expect(assignments.map((a) => [a.transfer.logIndex, a.transfer.from])).toEqual([
         [40, "0x4a0C5B7c1262d5D76B26235F7D96E86C24de3532"],
         [42, "0x4a0C5B7c1262d5D76B26235F7D96E86C24de3532"],
@@ -308,33 +258,33 @@ describe("S251 A1 case 3: a redelegated chain pays from its root delegator and i
 describe("S251 A1 exclusion rules R1: a call that is not an ERC-20 transfer on the token rules nothing out", () => {
   const usdc = { token: USDC, to: X, amount: 100n };
   it("AllowedTargets naming another target (a router) does not exclude a USDC Transfer", () => {
-    expect(transferMatch([allowedTargets([ROUTER])], usdc)).toBe("possible");
+    expect(match([allowedTargets([ROUTER])], usdc)).toBe("possible");
   });
   it("an ExactExecution whose call is not an ERC-20 transfer does not exclude it", () => {
-    expect(transferMatch([exactExecutionCall(ROUTER, SWAP)], usdc)).toBe("possible");
+    expect(match([exactExecutionCall(ROUTER, SWAP)], usdc)).toBe("possible");
   });
   it("an exact-call batch with a router call among its transfers does not exclude a Transfer none of its transfers names", () => {
-    expect(transferMatch([exactExecutionBatchCalls([{ target: USDC, callData: transferCall(Y, 5n) }, { target: ROUTER, callData: SWAP }])], usdc)).toBe("possible");
+    expect(match([exactExecutionBatchCalls([{ target: USDC, callData: transferCall(Y, 5n) }, { target: ROUTER, callData: SWAP }])], usdc)).toBe("possible");
   });
   it("an exact-call term whose call IS an ERC-20 transfer still rules out what it does not name", () => {
-    expect(transferMatch([exactExecution(USDC, Y, 100n)], usdc)).toBe("excluded");
-    expect(transferMatch([exactExecutionBatchCalls([{ target: USDC, callData: transferCall(Y, 5n) }])], usdc)).toBe("excluded");
+    expect(match([exactExecution(USDC, Y, 100n)], usdc)).toBe("excluded");
+    expect(match([exactExecutionBatchCalls([{ target: USDC, callData: transferCall(Y, 5n) }])], usdc)).toBe("excluded");
   });
 });
 
 describe("S251 A1 exclusion rules R2: a chain is excluded only when its caveats provably prevent the Transfer", () => {
   it("a period-transfer cap below the amount excludes; at the amount it does not", () => {
-    expect(transferMatch([periodTransfer(USDC, 250n)], { token: USDC, to: X, amount: 251n })).toBe("excluded");
-    expect(transferMatch([periodTransfer(USDC, 250n)], { token: USDC, to: X, amount: 250n })).toBe("possible");
+    expect(match([periodTransfer(USDC, 250n)], { token: USDC, to: X, amount: 251n })).toBe("excluded");
+    expect(match([periodTransfer(USDC, 250n)], { token: USDC, to: X, amount: 250n })).toBe("possible");
   });
   it("ERC20TransferAmount and ERC20Streaming caps below the amount exclude", () => {
-    expect(transferMatch([transferAmount(USDC, 99n)], { token: USDC, to: X, amount: 100n })).toBe("excluded");
-    expect(transferMatch([streaming(USDC, 99n)], { token: USDC, to: X, amount: 100n })).toBe("excluded");
+    expect(match([transferAmount(USDC, 99n)], { token: USDC, to: X, amount: 100n })).toBe("excluded");
+    expect(match([streaming(USDC, 99n)], { token: USDC, to: X, amount: 100n })).toBe("excluded");
   });
   it("MultiTokenPeriod excludes another token or an amount above the token's cap, and nothing when it allows a native send", () => {
-    expect(transferMatch([multiTokenPeriod([[USDC, 100n]])], { token: DAI, to: X, amount: 1n })).toBe("excluded");
-    expect(transferMatch([multiTokenPeriod([[USDC, 100n]])], { token: USDC, to: X, amount: 101n })).toBe("excluded");
-    expect(transferMatch([multiTokenPeriod([[USDC, 100n], [NATIVE, 1n]])], { token: DAI, to: X, amount: 1n })).toBe("possible");
+    expect(match([multiTokenPeriod([[USDC, 100n]])], { token: DAI, to: X, amount: 1n })).toBe("excluded");
+    expect(match([multiTokenPeriod([[USDC, 100n]])], { token: USDC, to: X, amount: 101n })).toBe("excluded");
+    expect(match([multiTokenPeriod([[USDC, 100n], [NATIVE, 1n]])], { token: DAI, to: X, amount: 1n })).toBe("possible");
   });
   it("a cap on any link of the chain excludes it (the leaf's cap, the root uncapped)", () => {
     const root = delegation(A, B, [timestamp()]);
@@ -366,20 +316,20 @@ describe("S251 A1 exclusion rules R3: terms only for the one open chain that pos
 // docs/recon/permission-sources-what-they-establish.md §1.4; MetaMask Delegation Framework v1.3.0 bfbdf979).
 describe("S252 R2 against the protocol-side table: ExactCalldata and ExactCalldataBatch prove nothing on their own", () => {
   it("the fork's lookalike: transfer(payee, 1.00) bytes under ExactCalldata; a 5.00 Transfer to the payee is possible, not excluded", () => {
-    expect(transferMatch([exactCalldata(X, 1_000_000n)], { token: USDC, to: X, amount: 5_000_000n })).toBe("possible");
+    expect(match([exactCalldata(X, 1_000_000n)], { token: USDC, to: X, amount: 5_000_000n })).toBe("possible");
   });
   it("ExactCalldataBatch whose every calldata is a transfer naming something else: possible, not excluded (row 14: targets never compared)", () => {
-    expect(transferMatch([exactCalldataBatch([{ target: USDC, to: Y, amount: 5n }])], { token: USDC, to: X, amount: 100n })).toBe("possible");
+    expect(match([exactCalldataBatch([{ target: USDC, to: Y, amount: 5n }])], { token: USDC, to: X, amount: 100n })).toBe("possible");
   });
-  it("in a batch: R1 ExactCalldata(Y, 5), R2 a USDC period cap of 50, Transfer 100 USDC to X: R1 is no longer ruled out, but not credited", () => {
-    // R1 stays a candidate (its bytes may have gone to a lookalike). The case 1 capacity check, which can only lower an
-    // assignment, still finds no listed transfer of R1's that explains it, so it is ambiguous with R1 alone listed.
+  it("in a batch: R1 ExactCalldata(Y, 5), R2 a USDC period cap of 50, Transfer 100 USDC to X: R1 is left, possible @2 (S252 R10)", () => {
+    // R1 stays a candidate (its bytes may have gone to a lookalike), and the case 1 capacity check now applies only to
+    // "terms" (R10), so the sole candidate stays possible (was ambiguous [2] at 3bd9e7d).
     const logs = [transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactCalldata(Y, 5n)])), rd(3, A, C, delegation(A, C, [periodTransfer(USDC, 50n)]))];
-    expect(assigned(logs, 2)).toEqual([[1, null, "ambiguous", [2]]]);
+    expect(assigned(logs, 2)).toEqual([[1, 2, "possible", [2]]]);
   });
   it("MultiTokenPeriod bounds by the sum of the token's entries (table row 21): 120 under 100 + 50 is possible, 151 is excluded", () => {
-    expect(transferMatch([multiTokenPeriod([[USDC, 100n], [USDC, 50n]])], { token: USDC, to: X, amount: 120n })).toBe("possible");
-    expect(transferMatch([multiTokenPeriod([[USDC, 100n], [USDC, 50n]])], { token: USDC, to: X, amount: 151n })).toBe("excluded");
+    expect(match([multiTokenPeriod([[USDC, 100n], [USDC, 50n]])], { token: USDC, to: X, amount: 120n })).toBe("possible");
+    expect(match([multiTokenPeriod([[USDC, 100n], [USDC, 50n]])], { token: USDC, to: X, amount: 151n })).toBe("excluded");
   });
 });
 

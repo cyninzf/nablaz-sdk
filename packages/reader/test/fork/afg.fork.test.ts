@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import { createPublicClient, decodeEventLog, getAddress, http, type Address, type Hex, type Log, type PublicClient } from "viem";
 import { CHAINS } from "../../src/chains";
 import { assignBatchTransfers, decodeRedeemedDelegation, delegationHash, type Delegation, type ReceiptLogLike } from "../../src/delegation";
+import { assignmentEvidence } from "../../src/standard-tokens";
 import { ReputationRegistryAbi, SpendPermissionManagerAbi } from "../../src/external-abis";
 import { bindingAt, bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../../src/api/grounding-rpc";
 import { SPM_LABEL, shapeOfDelegation } from "../../src/labels";
@@ -61,9 +62,9 @@ const rows: Row[] = (() => {
   return lines.map((l) => Object.fromEntries(l.split(",").map((v, i) => [keys[i], v])) as Row);
 })();
 
-const receipts = new Map<string, Promise<{ logs: Log[] }>>();
+const receipts = new Map<string, Promise<{ logs: Log[]; from: Address; blockNumber: bigint }>>();
 const receipt = (hash: Hex) => {
-  if (!receipts.has(hash)) receipts.set(hash, client.getTransactionReceipt({ hash }) as Promise<{ logs: Log[] }>);
+  if (!receipts.has(hash)) receipts.set(hash, client.getTransactionReceipt({ hash }) as Promise<{ logs: Log[]; from: Address; blockNumber: bigint }>);
   return receipts.get(hash)!;
 };
 const lc = (a: string) => a.toLowerCase();
@@ -72,8 +73,10 @@ const lc = (a: string) => a.toLowerCase();
 type TxPayment = Omit<GroundingPayment, "binding">;
 
 async function paymentsIn(tx: Hex): Promise<TxPayment[]> {
-  const { logs } = await receipt(tx);
+  const { logs, from, blockNumber } = await receipt(tx);
   const like: ReceiptLogLike[] = logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex! }));
+  // S252 R6, R7: the evidence the indexer reads at the block (src/standard-tokens.ts assignmentEvidence).
+  const evidence = await assignmentEvidence(client, 8453, blockNumber, from, like);
   const rows: Record<string, unknown>[] = [];
   const perms = new Map<string, Record<string, unknown>>();
   for (const l of logs) {
@@ -104,7 +107,7 @@ async function paymentsIn(tx: Hex): Promise<TxPayment[]> {
       const shape = shapeOfDelegation(r.delegation.caveats);
       perms.set(`8453-dm-${lc(hash)}`, { label: shape.label, shape: shape.shape });
       // S251 A1: the indexer's assignment (src/delegation.ts assignBatchTransfers), so the labels are the reader's.
-      for (const a of assignBatchTransfers(like, BASE.DelegationManager!, l.logIndex!).assignments) {
+      for (const a of assignBatchTransfers(like, BASE.DelegationManager!, l.logIndex!, undefined, undefined, evidence).assignments) {
         const t = a.transfer;
         if (lc(t.from) !== lc(r.delegation.delegator)) continue;
         const here = a.redemptionLogIndex === l.logIndex! || (a.redemptionLogIndex === null && Math.min(...a.candidates) === l.logIndex!);

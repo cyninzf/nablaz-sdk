@@ -1,0 +1,59 @@
+// S252 R6: the verified-standard token list (src/standard-tokens.ts) and its check at a Transfer's block: listed for
+// the chain, and the proxy's implementation at that block has the listed code hash. The reads are the ones recorded in
+// test/fixtures/s252-token-evidence.json (Arbitrum One and Base USDC at the fixture blocks).
+
+import { describe, expect, it } from "vitest";
+import type { Address, Hex } from "viem";
+import { STANDARD_TOKENS, ZEPPELINOS_IMPLEMENTATION_SLOT, standardTokensAt } from "../../src/standard-tokens";
+import ev from "../fixtures/s252-token-evidence.json" with { type: "json" };
+
+const ARB_USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
+const BASE_USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
+const LINEA_USDC: Address = "0x176211869cA2b568f2A7D4EE941E073a821EE1ff";
+const ARB_BLOCK = 532475454n;
+const recorded = ev as { storage: Record<string, Hex>; code: Record<string, Hex> };
+
+/** The recorded reads for `chainId`; `code` can be swapped to stand for another implementation. */
+const reader = (chainId: number, code?: (impl: string) => Hex | undefined) => ({
+  getStorageAt: async (a: { address: Address; slot: Hex; blockNumber: bigint }) =>
+    Object.entries(recorded.storage).find(([k]) => k.startsWith(`${chainId}:${a.address.toLowerCase()}:`) && k.endsWith(a.slot))?.[1],
+  getCode: async (a: { address: Address }) => (code ? code(a.address.toLowerCase()) : recorded.code[`${chainId}:${a.address.toLowerCase()}`]),
+});
+
+describe("S252 R6: the verified-standard list", () => {
+  it("native USDC on Arbitrum One, Base, Polygon and OP Mainnet, each FiatTokenV2_2 behind the FiatTokenProxy slot; Linea left out", () => {
+    expect(STANDARD_TOKENS.map((e) => [e.chainId, e.token, e.implementationSlot])).toEqual([
+      [42161, ARB_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT],
+      [8453, BASE_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT],
+      [137, "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", ZEPPELINOS_IMPLEMENTATION_SLOT],
+      [10, "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", ZEPPELINOS_IMPLEMENTATION_SLOT],
+    ]);
+    for (const e of STANDARD_TOKENS) expect(e.source).toMatch(/no fee, no hooks, reverts on failure, emits exactly the amount requested/);
+    expect(STANDARD_TOKENS.some((e) => e.chainId === 59144 || e.token.toLowerCase() === LINEA_USDC.toLowerCase())).toBe(false);
+  });
+
+  it("Arbitrum USDC at a fixture block runs the listed implementation: on the list", async () => {
+    expect(await standardTokensAt(reader(42161), 42161, [ARB_USDC], ARB_BLOCK)).toEqual(new Set([ARB_USDC.toLowerCase()]));
+  });
+
+  it("the same proxy pointing at other code (an upgrade) is off the list for that Transfer", async () => {
+    expect(await standardTokensAt(reader(42161, () => "0x6080604052"), 42161, [ARB_USDC], ARB_BLOCK)).toEqual(new Set());
+  });
+
+  it("an empty implementation slot is off the list", async () => {
+    const r = { ...reader(42161), getStorageAt: async () => `0x${"0".repeat(64)}` as Hex };
+    expect(await standardTokensAt(r, 42161, [ARB_USDC], ARB_BLOCK)).toEqual(new Set());
+  });
+
+  it("a listed address on another chain, an unlisted token, and Linea's USDC: off the list, and nothing is read for them", async () => {
+    const none = { getStorageAt: async () => { throw new Error("read"); }, getCode: async () => { throw new Error("read"); } };
+    expect(await standardTokensAt(none, 8453, [ARB_USDC], 1n)).toEqual(new Set());
+    expect(await standardTokensAt(none, 42161, ["0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"], 1n)).toEqual(new Set());
+    expect(await standardTokensAt(none, 59144, [LINEA_USDC], 1n)).toEqual(new Set());
+  });
+
+  it("a failed read is thrown, never read as off the list (a stored row never rests on a transient RPC failure)", async () => {
+    const failing = { ...reader(42161), getCode: async () => { throw new Error("rpc down"); } };
+    await expect(standardTokensAt(failing, 42161, [ARB_USDC], ARB_BLOCK)).rejects.toThrow("rpc down");
+  });
+});
