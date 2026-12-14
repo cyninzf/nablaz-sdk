@@ -836,6 +836,30 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     expect(posts.length).toBe(1);
   });
 
+  // S254 relay 5, item 3.
+  it("R13 token evidence is read once per tx: the first upgrade-log read reports a USDC upgrade, a second would report none; both handlers get the first, agree, and nothing throws", async () => {
+    const USDC = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
+    let upgradeReads = 0;
+    const { payments, redemptions } = await index(TWO_IN_ONE, {
+      request: (a) => {
+        const f = (a.params as [{ address?: string; topics?: string[] }])[0];
+        if (a.method !== "eth_getLogs" || f?.address?.toLowerCase() !== USDC || f.topics?.[0] !== UPGRADED_TOPIC) return undefined;
+        return ++upgradeReads === 1 ? [{ address: USDC, topics: [UPGRADED_TOPIC, pad("0x0000000000000000000000000000000000000bad")], data: "0x", logIndex: "0x0" }] : [];
+      },
+    });
+    expect(upgradeReads).toBe(1);
+    // USDC upgraded in the block: off the list for both handlers. Neither redemption's terms rule a Transfer of an
+    // unlisted token out, so both Transfers are ambiguous between 5 and 6, each stored once, with no permission.
+    expect(payments.map((p) => [p.logIndex, p.assignment, p.permissionId, p.candidateRedemptions]).sort()).toEqual([
+      [2, "ambiguous", null, [5, 6]],
+      [4, "ambiguous", null, [5, 6]],
+    ]);
+    expect(redemptions.map((x) => [x.hadTransfer, x.possiblyMoved])).toEqual([
+      [false, false],
+      [false, false],
+    ]);
+  });
+
   // S254 relay 5, item 1.
   it("the recorded 0x75b167e4… receipt with another type-4 tx in its block carrying a malformed authorization: both payments get no terms, one incomplete row (definitive)", async () => {
     const r = receipts[TWO_IN_ONE]!;

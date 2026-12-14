@@ -49,7 +49,9 @@ Every assignment except `terms` is served as `(c) not determinable`.
 - **R13** (`standardTokensAt`). A token is off the verified-standard list for any block in which its proxy
   emitted Upgraded. R13 only lowers (S254 relay 4, item 6): each Transfer is also judged with the list as R6 alone
   gives it, and keeps the lower of the two answers. A chain the token's terms excluded stays excluded, or the
-  Transfer becomes ambiguous; it never becomes `possible` against a chain it was excluded from.
+  Transfer becomes ambiguous; it never becomes `possible` against a chain it was excluded from. The R6/R13
+  evidence of a transaction is read once per (chain, block, block hash, tx) and shared by every handler of it, as
+  R11's results are (S254 relay 5, item 3).
 - **R14** (`assignBatchTransfers`). A self-transfer keeps its row but is never `terms` and never sets
   `hadTransfer` or `possiblyMoved`.
 - **R15** (`assignBatchTransfers`, `unprovenBasis`). An exact match that is still unproven reads as `possible`

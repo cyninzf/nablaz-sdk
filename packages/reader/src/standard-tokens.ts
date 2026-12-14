@@ -14,6 +14,7 @@
 
 import { getAddress, keccak256, stringToHex, toHex, type Address, type Hex } from "viem";
 import { TRANSFER_TOPIC, type AssignEvidence, type ReceiptLogLike } from "./delegation";
+import { Memo, blockKey } from "./verified-root";
 
 /** FiatTokenProxy (AdminUpgradeabilityProxy): keccak256("org.zeppelinos.proxy.implementation"). */
 export const ZEPPELINOS_IMPLEMENTATION_SLOT: Hex = "0x7050c9e0f4ca769c69bd3a8ef740bc37934f8e2c036e5a723fd8ee048ed3f8c3";
@@ -120,4 +121,14 @@ export async function assignmentEvidence(client: CodeReader, chainId: number, bl
   const emitters = logs.filter((l) => l.topics[0] === TRANSFER_TOPIC).map((l) => l.address as Address);
   const { listed, beforeR13 } = await standardTokensWithR13(client, chainId, emitters, blockNumber);
   return { standard: (token: Address) => listed.has(lc(token)), standardBeforeR13: (token: Address) => beforeR13.has(lc(token)), txFrom: txFrom ?? null };
+}
+
+/** S254 relay 5, item 3: one token evidence per (chain, block, block hash, tx), shared by every handler of the tx as
+ *  R11's results are (src/verified-root.ts verifyRoots). Two handlers that read R6/R13 apart could get different
+ *  answers (an upgrade log seen by one and not the other) and assign the same Transfers differently. A failed read
+ *  is not cached: it is thrown and the indexer retries it. */
+const txEvidenceMemo = new Memo<AssignEvidence>("tx-token-evidence");
+
+export function assignmentEvidenceForTx(client: CodeReader, chainId: number, block: { number: bigint; hash: Hex }, tx: { hash: Hex; from: Address | null | undefined }, logs: readonly ReceiptLogLike[]): Promise<AssignEvidence> {
+  return txEvidenceMemo.get(`${blockKey(chainId, block.number, block.hash)}:${lc(tx.hash)}`, () => assignmentEvidence(client, chainId, block.number, tx.from, logs));
 }

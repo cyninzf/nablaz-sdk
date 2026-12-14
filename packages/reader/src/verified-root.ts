@@ -270,14 +270,18 @@ export type RootReader = {
 export const R11_STATS = { calls: {} as Record<string, number>, hits: {} as Record<string, number>, misses: {} as Record<string, number>, skippedAuthorizations: {} as Record<string, number> };
 const count = (m: Record<string, number>, k: string) => void (m[k] = (m[k] ?? 0) + 1);
 
-/** A bounded memo: a promise per key; a rejected promise is dropped so the next caller reads again. */
-class Memo<T> {
+const MEMOS: { clear(): void }[] = [];
+
+/** A bounded memo: a promise per key; a rejected promise is dropped so the next caller reads again. Every memo is
+ *  cleared by resetR11. */
+export class Memo<T> {
   private m = new Map<string, Promise<T>>();
   private readonly kind: string;
   private readonly max: number;
   constructor(kind: string, max = 20_000) {
     this.kind = kind;
     this.max = max;
+    MEMOS.push(this);
   }
   get(key: string, make: () => Promise<T>): Promise<T> {
     const hit = this.m.get(key);
@@ -303,7 +307,7 @@ const txVerdictMemo = new Memo<ReadonlyMap<string, R11Verdict>>("tx-verdicts");
 
 /** Tests: forget every cached read and every counter. */
 export function resetR11() {
-  for (const m of [implMemo, rootMemo, blockAuthMemo, modesMemo, txVerdictMemo]) m.clear();
+  for (const m of MEMOS) m.clear();
   for (const k of ["calls", "hits", "misses", "skippedAuthorizations"] as const) R11_STATS[k] = {};
 }
 
@@ -345,7 +349,7 @@ type RootState =
 
 /** S254 relay 4, item 4: every per-block cache key carries the block's hash, so a reorged block at the same number
  *  (Ponder re-runs its events with the new hash) never reuses a read made for the other branch. */
-const blockKey = (chainId: number, block: bigint, blockHash: Hex) => `${chainId}:${block}:${lc(blockHash)}`;
+export const blockKey = (chainId: number, block: bigint, blockHash: Hex) => `${chainId}:${block}:${lc(blockHash)}`;
 
 function rootState(client: RootReader, chainId: number, root: Address, block: bigint, blockHash: Hex, verified: ReadonlySet<string>): Promise<RootState> {
   return rootMemo.get(`${blockKey(chainId, block, blockHash)}:${lc(root)}`, async () => {
