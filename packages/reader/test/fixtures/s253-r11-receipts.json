@@ -272,6 +272,8 @@
  "blocks": {
   "42161:532609913": {
    "note": "eth_getBlockByNumber(532,609,913, true), each tx trimmed to hash, type and authorizationList",
+   "number": "0x1fbefb79",
+   "hash": "0xe1953476927934ccc723d7f8fdea5e0165ce03397165dc71e3c7c747e2de079e",
    "transactions": [
     {
      "hash": "0x22e5997621f6bc3fcf0dbbf88e5f9a0919839b0195e3d62d253c2bb30e38ae6a",

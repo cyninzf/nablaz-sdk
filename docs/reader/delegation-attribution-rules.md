@@ -209,6 +209,9 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 - an EIP-7702 root's block N, as the RPC returns it, is not whole: a hash in place of a transaction object, an entry
   without a hash or a type, or the redemption's own transaction missing, an empty list included (S254 relay 4, item 1;
   "the check could not be completed", definitive);
+- the block the RPC returns for N does not carry the indexed event's block number and block hash, checked before any of
+  its evidence is used (S254 relay 5, item 2; definitive);
+- an authorization in block N is missing a field or does not parse (S254 relay 5, item 1; definitive);
 - an EIP-7702 root has an authorization in another transaction of block N;
 - an EIP-7702 root's code at N-1 differs from N with no authorization for it in the redemption's own transaction;
 - a proxy root emitted Upgraded in block N, whether in this tx or another;

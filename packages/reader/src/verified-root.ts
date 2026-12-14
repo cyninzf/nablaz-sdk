@@ -430,8 +430,12 @@ export function authorizationSkip(a: RawAuth, chainId: number): string | null {
  *  another chain) is skipped here too and counted in R11_STATS.skippedAuthorizations; it is never "incomplete". */
 function blockAuthorities(client: RootReader, chainId: number, block: bigint, blockHash: Hex): Promise<BlockEvidence> {
   return blockAuthMemo.get(blockKey(chainId, block, blockHash), async () => {
-    const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { transactions?: unknown[] } | null;
+    const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { number?: unknown; hash?: unknown; transactions?: unknown[] } | null;
     if (!b) throw new R11Transport("eth_getBlockByNumber"); // a null block is the transport's
+    // S254 relay 5, item 2: the block's identity before any of its evidence. Its number and hash must be the indexed
+    // event's; another block (a reorg on the RPC's side, or a wrong answer) is not the evidence for this redemption.
+    if (typeof b.number !== "string" || !QUANTITY.test(b.number) || BigInt(b.number) !== block) throw new R11Incomplete("eth_getBlockByNumber: the block returned is not the redemption's block number", "eth_getBlockByNumber");
+    if (typeof b.hash !== "string" || lc(b.hash) !== lc(blockHash)) throw new R11Incomplete("eth_getBlockByNumber: the block returned is not the redemption's block hash", "eth_getBlockByNumber");
     if (!Array.isArray(b.transactions)) throw new R11Incomplete("eth_getBlockByNumber: the block's transactions do not decode", "eth_getBlockByNumber");
     const out = new Map<string, Set<string>>();
     const txs = new Set<string>();
