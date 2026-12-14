@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import { keccak256, pad, stringToHex, type Address, type Hex } from "viem";
-import { STANDARD_TOKENS, ZEPPELINOS_IMPLEMENTATION_SLOT, standardTokensAt } from "../../src/standard-tokens";
+import { STANDARD_TOKENS, ZEPPELINOS_IMPLEMENTATION_SLOT, assignmentEvidence, standardTokensAt, standardTokensWithR13 } from "../../src/standard-tokens";
 import ev from "../fixtures/s252-token-evidence.json" with { type: "json" };
 
 const ARB_USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
@@ -53,6 +53,14 @@ describe("S252 R6: the verified-standard list", () => {
     const r = reader(42161, undefined, (q) => (seen.push(q), [upgradedLog(ARB_USDC)]));
     expect(await standardTokensAt(r, 42161, [ARB_USDC], ARB_BLOCK)).toEqual(new Set());
     expect(seen).toEqual([{ address: ARB_USDC, fromBlock: `0x${ARB_BLOCK.toString(16)}`, toBlock: `0x${ARB_BLOCK.toString(16)}`, topics: [UPGRADED] }]);
+  });
+
+  // S254 relay 4, item 6: the list before R13 is kept beside it, so R13 can only lower an assignment.
+  it("R13 keeps the list before it: an upgrade in the block takes USDC off `listed` but not off `beforeR13`; other code takes it off both", async () => {
+    expect(await standardTokensWithR13(reader(42161, undefined, () => [upgradedLog(ARB_USDC)]), 42161, [ARB_USDC], ARB_BLOCK)).toEqual({ listed: new Set(), beforeR13: new Set([ARB_USDC.toLowerCase()]) });
+    expect(await standardTokensWithR13(reader(42161, () => "0x6000"), 42161, [ARB_USDC], ARB_BLOCK)).toEqual({ listed: new Set(), beforeR13: new Set() });
+    const e = await assignmentEvidence(reader(42161, undefined, () => [upgradedLog(ARB_USDC)]), 42161, ARB_BLOCK, null, [{ address: ARB_USDC, topics: [keccak256(stringToHex("Transfer(address,address,uint256)"))], data: "0x", logIndex: 0 }]);
+    expect([e.standard!(ARB_USDC), e.standardBeforeR13!(ARB_USDC)]).toEqual([false, true]);
   });
 
   it("R13: the end-of-block check stays: no Upgraded in the block but other code at its end is still off the list", async () => {

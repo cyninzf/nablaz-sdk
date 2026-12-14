@@ -31,7 +31,8 @@ Every assignment except `terms` is served as `(c) not determinable`.
 - **R4**. This series has no R4 (S254 ruling 6). R4 / F11 in the code is the record-V3 hand-off rule, a different
   series.
 - **R5** (`redemptionFlags`). `hadTransfer` is set only by a `terms` assignment. `possiblyMoved` carries
-  `possible`.
+  `possible`. A Transfer paired with an AuthorizationUsed (R12) or a self-transfer (R14) sets neither (S254 relay 4,
+  item 6).
 - **R6** (`src/standard-tokens.ts`). Only a token on the verified-standard list, running its listed
   implementation at the Transfer's block, can exclude a chain or be `terms`. Today that is native USDC on
   Arbitrum One and Base.
@@ -42,11 +43,15 @@ Every assignment except `terms` is served as `(c) not determinable`.
 - **R10**. A capacity check on `terms` only. Dropped in S252 because it raised results.
 - **R11** (`src/verified-root.ts`, S253). A redemption's terms are read, and a Transfer is paired with it, only
   when its root account runs verified code. See below.
-- **R12** (`assignBatchTransfers`). A Transfer paired with an EIP-3009 AuthorizationUsed is never `terms`.
+- **R12** (`assignBatchTransfers`). A Transfer paired with an EIP-3009 AuthorizationUsed is never `terms`, and never
+  sets `hadTransfer` or `possiblyMoved`. A paired Transfer without the decoder's shape is not paired, never thrown
+  (S254 relay 4, item 5).
 - **R13** (`standardTokensAt`). A token is off the verified-standard list for any block in which its proxy
-  emitted Upgraded.
+  emitted Upgraded. R13 only lowers (S254 relay 4, item 6): each Transfer is also judged with the list as R6 alone
+  gives it, and keeps the lower of the two answers. A chain the token's terms excluded stays excluded, or the
+  Transfer becomes ambiguous; it never becomes `possible` against a chain it was excluded from.
 - **R14** (`assignBatchTransfers`). A self-transfer keeps its row but is never `terms` and never sets
-  `hadTransfer`.
+  `hadTransfer` or `possiblyMoved`.
 - **R15** (`assignBatchTransfers`, `unprovenBasis`). An exact match that is still unproven reads as `possible`
   with its basis. The bases are: the token is not verified, the amount is zero, the Transfer is paired with an
   EIP-3009 authorization, or it is a self-transfer. A zero amount never sets `possiblyMoved`.

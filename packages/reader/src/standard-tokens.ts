@@ -84,7 +84,14 @@ export type CodeReader = {
  * read throws.
  */
 export async function standardTokensAt(client: CodeReader, chainId: number, tokens: readonly Address[], blockNumber: bigint): Promise<Set<string>> {
+  return (await standardTokensWithR13(client, chainId, tokens, blockNumber)).listed;
+}
+
+/** standardTokensAt's two answers (S254 relay 4, item 6): `listed` with R13, and `beforeR13`, R6 alone (the listed
+ *  code hash at the block, the upgrade in the block not read against it). `listed` is a subset of `beforeR13`. */
+export async function standardTokensWithR13(client: CodeReader, chainId: number, tokens: readonly Address[], blockNumber: bigint): Promise<{ listed: Set<string>; beforeR13: Set<string> }> {
   const out = new Set<string>();
+  const beforeR13 = new Set<string>();
   for (const token of new Set(tokens.map(lc))) {
     const e = standardEntry(chainId, token as Address);
     if (!e) continue;
@@ -95,12 +102,13 @@ export async function standardTokensAt(client: CodeReader, chainId: number, toke
     const impl = getAddress(`0x${slot.slice(-40)}`);
     const code = await client.getCode({ address: impl, blockNumber });
     if (!code || code === "0x" || keccak256(code) !== e.implementationCodeHash) continue;
+    beforeR13.add(token);
     const b = toHex(blockNumber);
     const upgrades = await client.request({ method: "eth_getLogs", params: [{ address: getAddress(token), fromBlock: b, toBlock: b, topics: [UPGRADED_TOPIC] }] });
     if (!Array.isArray(upgrades)) throw new Error(`eth_getLogs for ${token} at ${blockNumber}: not a list`);
     if (upgrades.length === 0) out.add(token);
   }
-  return out;
+  return { listed: out, beforeR13 };
 }
 
 /**
@@ -110,6 +118,6 @@ export async function standardTokensAt(client: CodeReader, chainId: number, toke
  */
 export async function assignmentEvidence(client: CodeReader, chainId: number, blockNumber: bigint, txFrom: Address | null | undefined, logs: readonly ReceiptLogLike[]): Promise<AssignEvidence> {
   const emitters = logs.filter((l) => l.topics[0] === TRANSFER_TOPIC).map((l) => l.address as Address);
-  const listed = await standardTokensAt(client, chainId, emitters, blockNumber);
-  return { standard: (token: Address) => listed.has(lc(token)), txFrom: txFrom ?? null };
+  const { listed, beforeR13 } = await standardTokensWithR13(client, chainId, emitters, blockNumber);
+  return { standard: (token: Address) => listed.has(lc(token)), standardBeforeR13: (token: Address) => beforeR13.has(lc(token)), txFrom: txFrom ?? null };
 }

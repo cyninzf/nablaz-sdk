@@ -540,6 +540,9 @@ export type TransferAssignment = {
   unprovenBasis: UnprovenBasis | null;
   /** R11 (S253): on an "unverified-root" assignment, why the sender's redemption failed the rule. Null otherwise. */
   rootCheck: R11Reason | null;
+  /** S254 relay 4, item 6: the Transfer is paired with an EIP-3009 AuthorizationUsed (R12) or is a self-transfer
+   *  (R14). Such a Transfer never sets hadTransfer or possiblyMoved, whatever its assignment. */
+  noMovementFlag: boolean;
 };
 
 /** R15: why an exact match is not "terms": the token is off the verified-standard list at the block (R6), the amount is
@@ -549,11 +552,13 @@ export type UnprovenBasis = "unverified-token" | "zero-amount" | "eip3009" | "se
 /**
  * A redemption's flags from the assignments stored against it (src/external.ts). S251 A1 R5: hadTransfer only from a
  * "terms" assignment. R15: possiblyMoved from a "possible" one of a non-zero amount; a zero amount never sets it.
+ * S254 relay 4, item 6: a Transfer paired with an AuthorizationUsed (R12) or a self-transfer (R14) sets neither.
  */
-export function redemptionFlags(mine: readonly Pick<TransferAssignment, "assignment" | "transfer">[]) {
+export function redemptionFlags(mine: readonly Pick<TransferAssignment, "assignment" | "transfer" | "noMovementFlag">[]) {
+  const moving = mine.filter((a) => !a.noMovementFlag);
   return {
-    hadTransfer: mine.some((a) => a.assignment === "terms"),
-    possiblyMoved: mine.some((a) => a.assignment === "possible" && a.transfer.amount > 0n),
+    hadTransfer: moving.some((a) => a.assignment === "terms"),
+    possiblyMoved: moving.some((a) => a.assignment === "possible" && a.transfer.amount > 0n),
   };
 }
 
@@ -583,6 +588,10 @@ export type AssignEvidence = {
   /** R11 (S253): the verified-account verdict for a root delegator (src/verified-root.ts verifyRoots). The indexer
    *  always gives it; none given, roots are not judged here (the pure A1 tests). */
   rootCheck?: (root: Address) => R11Verdict;
+  /** S254 relay 4, item 6: the list as R6 alone gives it, before R13 takes off a token whose proxy emitted Upgraded in
+   *  the block (src/standard-tokens.ts). Given, a Transfer's assignment is never above the one this list gives: a
+   *  token R13 takes off can only lower a row (a chain it excluded stays excluded, or the row becomes ambiguous). */
+  standardBeforeR13?: (token: Address) => boolean;
 };
 
 /** ERC-4337 UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, ...). */
@@ -629,9 +638,12 @@ export function assignBatchTransfers(
     }
   const senders = [...new Set(chains.map((c) => c.rootDelegator))];
   const transfers = erc20TransfersFrom(logs, senders).filter((t) => t.logIndex > window.after && t.logIndex < window.before);
-  const assignments: TransferAssignment[] = transfers.map((t) => {
+  type Transfer = (typeof transfers)[number];
+  // One Transfer's assignment under a given list (R6, or R6 before R13).
+  const judge = (t: Transfer, standardOf: ((token: Address) => boolean) | undefined): TransferAssignment => {
+    const noMovementFlag = eip3009.has(t.logIndex) || t.from.toLowerCase() === t.to.toLowerCase();
     const mine = chains.filter((c) => c.rootDelegator.toLowerCase() === t.from.toLowerCase());
-    const judged = mine.map((c) => ({ logIndex: c.logIndex, m: transferMatch(c.caveats, t, table, { standard: evidence.standard, links: c.linkCaveats }) }));
+    const judged = mine.map((c) => ({ logIndex: c.logIndex, m: transferMatch(c.caveats, t, table, { standard: standardOf, links: c.linkCaveats }) }));
     const open = judged.filter((j) => j.m !== "excluded");
     const candidates = (open.length ? open : judged).map((j) => j.logIndex);
     // S252: where the logs cannot place the Transfer in one call, nothing is credited; R7: nor a Transfer from a root
@@ -641,20 +653,20 @@ export function assignBatchTransfers(
     // verified-account rule, it may not have made the call its caveats were checked on, so no chain of it is excluded
     // or credited: the Transfer is paired with none, whatever the other rules say.
     const r11 = evidence.rootCheck?.(t.from);
-    if (r11 && !r11.pass) return { transfer: t, redemptionLogIndex: null, assignment: "unverified-root" as const, candidates: mine.map((c) => c.logIndex), unprovenBasis: null, rootCheck: r11.reason };
-    if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null, rootCheck: null };
+    if (r11 && !r11.pass) return { transfer: t, redemptionLogIndex: null, assignment: "unverified-root" as const, candidates: mine.map((c) => c.logIndex), unprovenBasis: null, rootCheck: r11.reason, noMovementFlag };
+    if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null, rootCheck: null, noMovementFlag };
     // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer (R6: a listed
     // token, transferMatch), R9, it moved something, R12, no AuthorizationUsed is paired with it (it stays
     // credited as "possible", and so still counts in the capacity check below), and R14, it is not a self-transfer
     // (from == to moves nothing: the row is kept, as "possible", and never sets hadTransfer).
     if (open.length === 1) {
-      const listed = (evidence.standard ?? (() => false))(t.token);
+      const listed = (standardOf ?? (() => false))(t.token);
       const chain = mine.find((c) => c.logIndex === open[0]!.logIndex)!;
       // R15: whether the terms name it exactly; for a token off the list, judged as if its own token were on it.
       const exact =
         open[0]!.m === "identified" ||
         (!listed &&
-          transferMatch(chain.caveats, t, table, { standard: (x) => x.toLowerCase() === t.token.toLowerCase() || (evidence.standard ?? (() => false))(x), links: chain.linkCaveats }) ===
+          transferMatch(chain.caveats, t, table, { standard: (x) => x.toLowerCase() === t.token.toLowerCase() || (standardOf ?? (() => false))(x), links: chain.linkCaveats }) ===
             "identified");
       const unprovenBasis: UnprovenBasis | null = !listed
         ? "unverified-token"
@@ -673,9 +685,22 @@ export function assignBatchTransfers(
         candidates,
         unprovenBasis: !terms && exact ? unprovenBasis : null,
         rootCheck: null,
+        noMovementFlag,
       };
     }
-    return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null, rootCheck: null };
+    return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null, rootCheck: null, noMovementFlag };
+  };
+  const RANK = { "unverified-root": 0, ambiguous: 0, possible: 1, terms: 2 } as const;
+  const assignments: TransferAssignment[] = transfers.map((t) => {
+    const after = judge(t, evidence.standard);
+    if (!evidence.standardBeforeR13) return after;
+    // S254 relay 4, item 6: R13 only lowers. The assignment is the lower of the two lists' answers; two different
+    // redemptions at one rank are none of them (ambiguous, every candidate of both).
+    const before = judge(t, evidence.standardBeforeR13);
+    if (RANK[after.assignment] < RANK[before.assignment]) return after;
+    if (RANK[before.assignment] < RANK[after.assignment]) return before;
+    if (after.redemptionLogIndex === before.redemptionLogIndex) return after;
+    return { ...after, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates: [...new Set([...after.candidates, ...before.candidates])].sort((a, b) => a - b), unprovenBasis: null };
   });
   // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
   // be, none of them is known to be its own, so each is ambiguous with its candidates. Every credited Transfer counts,
