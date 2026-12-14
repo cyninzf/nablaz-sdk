@@ -54,14 +54,15 @@
 // src/standard-tokens.ts (item 6), src/derive.ts (item 5), src/api/read.ts is outside the hash (item 9), and
 // src/external.ts (the block hash). The schema is unchanged. S254 relay 5 (the fourth outside check): 9d8b9d54aa to
 // 7c515e9a9a, src/verified-root.ts (items 1, 2, 6; Memo exported), src/standard-tokens.ts (item 3),
-// src/external.ts (items 3, 5) and ponder.schema.ts (external_redemptions.unflagged_transfers, item 5). The pin
+// src/external.ts (items 3, 5) and ponder.schema.ts (external_redemptions.unflagged_transfers, item 5). S254 relay
+// 6: 7c515e9a9a to b5c52f303f, src/verified-root.ts (the authorization table); the schema is unchanged. The pin
 // always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "7c515e9a9a";
+const PINNED = "b5c52f303f";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
