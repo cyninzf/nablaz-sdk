@@ -24,6 +24,7 @@ import {
 import tableJson from "./generated/enforcers.json" with { type: "json" };
 import { AUTHORIZATION_USED_TOPIC, pairTransfer } from "./derive.ts";
 import type { EnforcerClass, EnforcerMode, EnforcerRow, EnforcerTable, TermsLayout } from "./enforcer-table.ts";
+import type { R11Reason, R11Verdict } from "./verified-root.ts";
 
 export const ENFORCER_TABLE = tableJson as EnforcerTable;
 
@@ -527,14 +528,18 @@ export type TransferAssignment = {
   redemptionLogIndex: number | null;
   /** S251 A1 exclusion rules (R3): "terms": the one chain its terms do not rule out, and its terms name it;
    *  "possible": the one chain left, whose terms do not name it (stored against it, with no permission);
-   *  "ambiguous": two or more chains left, or none. */
-  assignment: "terms" | "possible" | "ambiguous";
+   *  "ambiguous": two or more chains left, or none;
+   *  "unverified-root" (R11, S253): a redemption of the batch by its sender failed the verified-account rule, so
+   *  nothing of that sender is paired with any redemption. */
+  assignment: "terms" | "possible" | "ambiguous" | "unverified-root";
   /** The RedeemedDelegation logs that could have made it (the sender's redemptions in the batch, minus excluded). */
   candidates: number[];
   /** R15 (#65 second re-check): on a "possible" assignment whose one chain's terms name the Transfer exactly (token,
    *  recipient, amount; for a token off the list, as if it were on it), why that is not "terms": attribution is
    *  unproven, not unnamed. Null otherwise. */
   unprovenBasis: UnprovenBasis | null;
+  /** R11 (S253): on an "unverified-root" assignment, why the sender's redemption failed the rule. Null otherwise. */
+  rootCheck: R11Reason | null;
 };
 
 /** R15: why an exact match is not "terms": the token is off the verified-standard list at the block (R6), the amount is
@@ -575,6 +580,9 @@ export type AssignEvidence = {
   standard?: (token: Address) => boolean;
   /** S252 R7: the transaction's sender (tx.from). */
   txFrom?: Address | null;
+  /** R11 (S253): the verified-account verdict for a root delegator (src/verified-root.ts verifyRoots). The indexer
+   *  always gives it; none given, roots are not judged here (the pure A1 tests). */
+  rootCheck?: (root: Address) => R11Verdict;
 };
 
 /** ERC-4337 UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, ...). */
@@ -629,7 +637,12 @@ export function assignBatchTransfers(
     // S252: where the logs cannot place the Transfer in one call, nothing is credited; R7: nor a Transfer from a root
     // that sent the tx or ran a UserOperation in it.
     const from = t.from.toLowerCase();
-    if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null };
+    // R11 (S253): the sender's redemptions in this batch ran from its account; if that account failed the
+    // verified-account rule, it may not have made the call its caveats were checked on, so no chain of it is excluded
+    // or credited: the Transfer is paired with none, whatever the other rules say.
+    const r11 = evidence.rootCheck?.(t.from);
+    if (r11 && !r11.pass) return { transfer: t, redemptionLogIndex: null, assignment: "unverified-root" as const, candidates: mine.map((c) => c.logIndex), unprovenBasis: null, rootCheck: r11.reason };
+    if (multiRun || redeemers.has(from) || selfCallers.has(from)) return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null, rootCheck: null };
     // R3: credited only when exactly one chain is left; by its terms only when they name the Transfer (R6: a listed
     // token, transferMatch), R9, it moved something, R12, no AuthorizationUsed is paired with it (it stays
     // credited as "possible", and so still counts in the capacity check below), and R14, it is not a self-transfer
@@ -659,9 +672,10 @@ export function assignBatchTransfers(
         assignment: terms ? ("terms" as const) : ("possible" as const),
         candidates,
         unprovenBasis: !terms && exact ? unprovenBasis : null,
+        rootCheck: null,
       };
     }
-    return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null };
+    return { transfer: t, redemptionLogIndex: null, assignment: "ambiguous" as const, candidates, unprovenBasis: null, rootCheck: null };
   });
   // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
   // be, none of them is known to be its own, so each is ambiguous with its candidates. Every credited Transfer counts,

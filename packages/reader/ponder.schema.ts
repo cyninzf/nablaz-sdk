@@ -478,6 +478,9 @@ export const externalPayments = onchainTable(
      *  exactly, why attribution is unproven: "unverified-token" | "zero-amount" | "eip3009" | "self-transfer". Null
      *  otherwise, and for SPM. */
     unprovenBasis: t.text(),
+    /** DelegationManager (R11, S253): on an "unverified-root" row, why its sender's redemption failed the verified-account
+     *  rule: "unlisted-code" | "code-changed" | "upgraded" | "try-mode" | "incomplete". Null otherwise, and for SPM. */
+    rootCheck: t.text(),
   }),
   (t) => ({
     byPayer: index().on(t.chainId, t.payer),
@@ -546,6 +549,9 @@ export const externalRedemptions = onchainTable(
     possiblyMoved: t.boolean().notNull(),
     /** S251 A1: ERC-20 Transfers from this hop's delegator inside its batch's window, assigned to it or not. */
     windowTransfers: t.integer().notNull(),
+    /** R11 (S253): why this redemption's root account failed the verified-account rule (as external_payments.root_check);
+     *  null when it passed. When set, the delegation's terms are not read: enforcers is empty and the label is (c). */
+    rootCheck: t.text(),
   }),
   (t) => ({
     byRoot: index().on(t.chainId, t.rootDelegator),

@@ -1,0 +1,324 @@
+// R11 (S253, CTO, on the founder's delegation): the verified-account rule for DelegationManager redemptions.
+//
+// The DelegationManager runs a redemption's execution by calling executeFromExecutor on the chain's ROOT delegator and
+// checks nothing afterwards. A root on unlisted code can return success without making the call, still get its
+// RedeemedDelegation event, and leave an unrelated Transfer in the same tx to read as "under that permission" (proved
+// on Arbitrum and Base forks by NablaZ's own fork tests at blocks 532,800,000 and 69,700,000). So the reader reads a
+// delegation's terms and pairs an action to it ONLY when every check below passes for the redemption's root; any
+// check that fails, or cannot be completed, fails closed: no terms, no pairing, the lower label an unpaired action
+// takes. Nothing is ever raised by this rule.
+//
+// The checks, per redemption (root R, redemption block N, its transaction):
+// 1. R's code is listed, as the transaction saw it (src/verified-delegators.ts):
+//    - EIP-7702: R's code is exactly 0xef0100 ‖ a listed EIP-7702 implementation for the chain;
+//    - proxy: keccak256 of R's code is the pinned proxy hash AND R's ERC-1967 slot holds a listed ERC-1967
+//      implementation for the chain. The slot alone is not enough.
+//    Each listed implementation's own code hash is verified once per chain (verifiedImplementations); one mismatch
+//    closes the rule for that chain.
+// 2. As-of the redemption, not as-of now: R's code (and, for a proxy, its slot) at N-1 and at N are equal. They are
+//    end-of-block reads, so a change and a change back inside block N leaves them equal; S253 closes that too: for an
+//    EIP-7702 root, no EIP-7702 authorization in block N recovers to R; for a proxy root, R emitted no Upgraded in
+//    block N in another tx. Any of these is "the account's code changed in that block". No proof from the receipt's
+//    position is attempted: a change in block N fails closed.
+// 3. No upgrade in the transaction: the receipt holds no Upgraded(address) from R.
+// 4. Not try mode: every redeemDelegations batch whose root is R ran with exec type 0x00 (default), and the receipt
+//    holds no TryExecuteUnsuccessful(uint256,bytes) from R. The modes come from the tx's own calldata when it is one
+//    redeemDelegations call that covers every root link in the receipt, else from a debug_traceTransaction callTracer
+//    trace (every successful redeemDelegations frame to the manager).
+// 5. Any RPC failure or missing data in 1-4: "the check could not be completed". Never a pass.
+
+import { decodeAbiParameters, getAddress, keccak256, parseAbiParameters, size, slice, stringToHex, toFunctionSelector, toHex, type Address, type Hex } from "viem";
+import { recoverAuthorizationAddress } from "viem/utils";
+import { REDEEMED_DELEGATION_TOPIC, decodeRedeemedDelegation, hopOf, type ReceiptLogLike } from "./delegation.ts";
+import { DELEGATION_MANAGER, ERC1967_IMPLEMENTATION_SLOT, PINNED_PROXY, VERIFIED_DELEGATORS, type VerifiedDelegator } from "./verified-delegators.ts";
+
+/** Why a redemption failed R11, one per check (src/api/read.ts R11_REASON words each). */
+export type R11Reason = "unlisted-code" | "code-changed" | "upgraded" | "try-mode" | "incomplete";
+export type R11Verdict = { pass: true } | { pass: false; reason: R11Reason; detail: string };
+
+const PASS: R11Verdict = { pass: true };
+const fail = (reason: R11Reason, detail: string): R11Verdict => ({ pass: false, reason, detail });
+
+/** Upgraded(address indexed implementation): ERC-1967 (OpenZeppelin ERC1967Utils). */
+export const UPGRADED_TOPIC: Hex = keccak256(stringToHex("Upgraded(address)"));
+/** ERC-7579 ExecutionHelper's TryExecuteUnsuccessful(uint256 batchExecutionindex, bytes result). */
+export const TRY_EXECUTE_UNSUCCESSFUL_TOPIC: Hex = keccak256(stringToHex("TryExecuteUnsuccessful(uint256,bytes)"));
+/** DelegationManager.redeemDelegations(bytes[] permissionContexts, ModeCode[] modes, bytes[] executionCallDatas). */
+export const REDEEM_DELEGATIONS_SELECTOR: Hex = toFunctionSelector("redeemDelegations(bytes[],bytes32[],bytes[])");
+const EIP7702_PREFIX = "0xef0100";
+const EXEC_DEFAULT = 0x00;
+const EXEC_TRY = 0x01;
+
+const lc = (a: string) => a.toLowerCase();
+
+// ── Pure parts ──────────────────────────────────────────────────────
+
+/** The listed rows for a chain (none: every root of that chain fails as unlisted). */
+export const listedFor = (chainId: number, list: readonly VerifiedDelegator[] = VERIFIED_DELEGATORS) => list.filter((r) => r.chainId === chainId);
+
+/** The implementation an EIP-7702 designator points at: code exactly 0xef0100 ‖ 20 bytes. Else null. */
+export function designatorTarget(code: Hex | undefined): Address | null {
+  if (!code || size(code) !== 23 || lc(slice(code, 0, 3)) !== EIP7702_PREFIX) return null;
+  return getAddress(slice(code, 3));
+}
+
+/** The address an ERC-1967 slot word holds; null for an empty slot or a word with high bits set. */
+export function slotAddress(word: Hex | undefined): Address | null {
+  if (!word) return null;
+  const v = BigInt(word);
+  if (v === 0n || v >> 160n !== 0n) return null;
+  return getAddress(toHex(v, { size: 20 }));
+}
+
+const norm = (code: Hex | undefined): Hex => (code && code !== "0x" ? (lc(code) as Hex) : "0x");
+
+/** How a root's code reaches the list, by its code alone: a listed designator, the pinned proxy (slot still to read), or neither. */
+export function codeShape(chainId: number, code: Hex | undefined, verified: ReadonlySet<string>, list: readonly VerifiedDelegator[] = VERIFIED_DELEGATORS): "eip7702" | "proxy" | "unlisted" {
+  const target = designatorTarget(code);
+  if (target) return listedFor(chainId, list).some((r) => r.pointer === "eip7702-designator" && lc(r.implementation) === lc(target) && verified.has(lc(target))) ? "eip7702" : "unlisted";
+  const c = norm(code);
+  if (c !== "0x" && size(c) === PINNED_PROXY.size && keccak256(c) === PINNED_PROXY.codeHash) return "proxy";
+  return "unlisted";
+}
+
+/** Whether a proxy root's slot word names a listed ERC-1967 implementation for the chain (verified at start-up). */
+export function slotListed(chainId: number, word: Hex | undefined, verified: ReadonlySet<string>, list: readonly VerifiedDelegator[] = VERIFIED_DELEGATORS): boolean {
+  const impl = slotAddress(word);
+  return impl !== null && verified.has(lc(impl)) && listedFor(chainId, list).some((r) => r.pointer === "erc1967-slot" && lc(r.implementation) === lc(impl));
+}
+
+/** Check 3: an Upgraded log emitted by the root in this receipt. */
+export const upgradedInReceipt = (logs: readonly ReceiptLogLike[], root: Address) => logs.some((l) => lc(l.address) === lc(root) && l.topics[0] === UPGRADED_TOPIC);
+/** Check 4: a TryExecuteUnsuccessful log emitted by the root in this receipt. */
+export const tryFailedInReceipt = (logs: readonly ReceiptLogLike[], root: Address) => logs.some((l) => lc(l.address) === lc(root) && l.topics[0] === TRY_EXECUTE_UNSUCCESSFUL_TOPIC);
+
+/** The exec type of an ERC-7579 ModeCode: its second byte. */
+export const execTypeOf = (mode: Hex) => Number(BigInt(slice(mode, 1, 2)));
+
+const DELEGATIONS = parseAbiParameters("(address delegate, address delegator, bytes32 authority, (address enforcer, bytes terms, bytes args)[] caveats, uint256 salt, bytes signature)[]");
+
+/**
+ * One redeemDelegations call's batches: for each non-empty permission context, its root (the last delegation's
+ * delegator: contexts are leaf first) and its mode. An empty context is the caller's own unhooked call; it emits no
+ * RedeemedDelegation and is left out. Throws on calldata that does not decode.
+ */
+export function redeemBatches(input: Hex): { root: Address; mode: Hex }[] {
+  if (lc(slice(input, 0, 4)) !== REDEEM_DELEGATIONS_SELECTOR) throw new Error("not a redeemDelegations call");
+  const [contexts, modes] = decodeAbiParameters(parseAbiParameters("bytes[], bytes32[], bytes[]"), slice(input, 4));
+  if (contexts.length !== modes.length) throw new Error("permission contexts and modes differ in length");
+  const out: { root: Address; mode: Hex }[] = [];
+  contexts.forEach((ctx, i) => {
+    if (ctx === "0x" || size(ctx) === 0) return;
+    const [ds] = decodeAbiParameters(DELEGATIONS, ctx);
+    if (ds.length === 0) return;
+    out.push({ root: getAddress(ds[ds.length - 1]!.delegator), mode: modes[i]! });
+  });
+  return out;
+}
+
+type Frame = { to?: string; input?: string; error?: string; calls?: Frame[] };
+
+/** Every redeemDelegations input to the manager in a callTracer trace, skipping reverted frames (their events are gone). */
+export function redeemInputsInTrace(trace: Frame, manager: Address): Hex[] {
+  const out: Hex[] = [];
+  const walk = (f: Frame) => {
+    if (f.error) return;
+    if (f.to && lc(f.to) === lc(manager) && typeof f.input === "string" && lc(f.input.slice(0, 10)) === REDEEM_DELEGATIONS_SELECTOR) out.push(f.input as Hex);
+    for (const c of f.calls ?? []) walk(c);
+  };
+  walk(trace);
+  return out;
+}
+
+/** The root-link RedeemedDelegation logs of the manager in a receipt: one per redeemed chain. */
+export function rootLinks(logs: readonly ReceiptLogLike[], manager: Address): ReceiptLogLike[] {
+  return logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(manager) && hopOf(decodeRedeemedDelegation(l).delegation) === "root");
+}
+
+/** Check 4 by mode: the exec types the tx ran this root's batches with. None found: the check cannot be completed. */
+export function tryModeVerdict(batches: readonly { root: Address; mode: Hex }[], root: Address): R11Verdict {
+  const mine = batches.filter((b) => lc(b.root) === lc(root));
+  if (mine.length === 0) return fail("incomplete", "no redeemDelegations batch in the transaction names this root");
+  if (mine.some((b) => execTypeOf(b.mode) === EXEC_TRY)) return fail("try-mode", "a batch of this root ran with exec type 0x01 (try)");
+  if (mine.some((b) => execTypeOf(b.mode) !== EXEC_DEFAULT)) return fail("incomplete", "a batch of this root ran with an unknown exec type");
+  return PASS;
+}
+
+// ── Reads ───────────────────────────────────────────────────────────
+
+/** The reads R11 makes: viem's PublicClient and Ponder's context.client both have them. Raw requests: eth_getLogs,
+ *  eth_getBlockByNumber, debug_traceTransaction. */
+export type RootReader = {
+  getCode(a: { address: Address; blockNumber?: bigint }): Promise<Hex | undefined>;
+  getStorageAt(a: { address: Address; slot: Hex; blockNumber: bigint }): Promise<Hex | undefined>;
+  request(a: { method: string; params: unknown[] }): Promise<unknown>;
+};
+
+/** Counters for the measurement note: RPC calls R11 made, and cache hits, by kind. */
+export const R11_STATS = { calls: {} as Record<string, number>, hits: {} as Record<string, number>, misses: {} as Record<string, number> };
+const count = (m: Record<string, number>, k: string) => void (m[k] = (m[k] ?? 0) + 1);
+
+/** A bounded memo: a promise per key; a rejected promise is dropped so the next caller reads again. */
+class Memo<T> {
+  private m = new Map<string, Promise<T>>();
+  private readonly kind: string;
+  private readonly max: number;
+  constructor(kind: string, max = 20_000) {
+    this.kind = kind;
+    this.max = max;
+  }
+  get(key: string, make: () => Promise<T>): Promise<T> {
+    const hit = this.m.get(key);
+    if (hit) return count(R11_STATS.hits, this.kind), hit;
+    count(R11_STATS.misses, this.kind);
+    const p = make();
+    p.catch(() => this.m.delete(key));
+    if (this.m.size >= this.max) this.m.delete(this.m.keys().next().value!);
+    this.m.set(key, p);
+    return p;
+  }
+  clear() { this.m.clear(); }
+}
+
+const implMemo = new Memo<ReadonlySet<string> | { closed: string }>("implementations");
+const rootMemo = new Memo<RootState>("root-code");
+const blockAuthMemo = new Memo<ReadonlySet<string>>("block-authorizations");
+const modesMemo = new Memo<{ root: Address; mode: Hex }[]>("tx-modes");
+
+/** Tests: forget every cached read and every counter. */
+export function resetR11() {
+  for (const m of [implMemo, rootMemo, blockAuthMemo, modesMemo]) m.clear();
+  for (const k of ["calls", "hits", "misses"] as const) R11_STATS[k] = {};
+}
+
+async function call<T>(kind: string, f: () => Promise<T>): Promise<T> {
+  count(R11_STATS.calls, kind);
+  return f();
+}
+
+/**
+ * Check 1's start-up half: the chain's listed implementations whose code hash matches the list, once per chain per
+ * process. One mismatch, or a listed implementation with no code, closes the rule for the chain. A read error rejects
+ * (not cached), and the caller reads it as "could not be completed".
+ */
+export function verifiedImplementations(client: RootReader, chainId: number, list: readonly VerifiedDelegator[] = VERIFIED_DELEGATORS) {
+  return implMemo.get(String(chainId), async () => {
+    const out = new Set<string>();
+    for (const r of listedFor(chainId, list)) {
+      const code = await call("eth_getCode", () => client.getCode({ address: r.implementation }));
+      if (!code || code === "0x" || keccak256(code) !== r.codeHash) return { closed: `${r.name} at ${r.implementation} does not have the listed code hash` };
+      out.add(lc(r.implementation));
+    }
+    return out;
+  });
+}
+
+/** What the reads at N-1 and N say about a root, before any per-transaction check. */
+type RootState =
+  | { verdict: R11Verdict }
+  | { kind: "eip7702"; verdict: null }
+  | { kind: "proxy"; verdict: null; upgradeTxs: string[] };
+
+function rootState(client: RootReader, chainId: number, root: Address, block: bigint, verified: ReadonlySet<string>): Promise<RootState> {
+  return rootMemo.get(`${chainId}:${lc(root)}:${block}`, async () => {
+    // Check 1, as the transaction saw it: the end-of-block code at N (check 2 then pins it to N-1).
+    const codeAt = await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block }));
+    const shape = codeShape(chainId, codeAt, verified);
+    if (shape === "unlisted") return { verdict: fail("unlisted-code", "the root's code at the redemption block is not on the list") };
+    let slotAt: Hex | undefined;
+    if (shape === "proxy") {
+      slotAt = await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block }));
+      if (!slotListed(chainId, slotAt, verified)) return { verdict: fail("unlisted-code", "the pinned proxy's ERC-1967 slot does not hold a listed implementation") };
+    }
+    // Check 2: the same code (and slot) at N-1.
+    const codeBefore = await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block - 1n }));
+    if (norm(codeBefore) !== norm(codeAt)) return { verdict: fail("code-changed", "the root's code at N-1 differs from its code at N") };
+    if (shape === "proxy") {
+      const slotBefore = await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block - 1n }));
+      if (slotAddress(slotBefore) === null || lc(slotAddress(slotBefore)!) !== lc(slotAddress(slotAt)!)) return { verdict: fail("code-changed", "the proxy's implementation at N-1 differs from N") };
+      // A change and a change back inside block N leaves N-1 and N equal; the first change emits Upgraded (listed code
+      // upgrades through ERC1967Utils). Kept per tx: check 3 names an Upgraded in the redemption's own tx.
+      const b = toHex(block);
+      const logs = await call("eth_getLogs", () => client.request({ method: "eth_getLogs", params: [{ address: root, fromBlock: b, toBlock: b, topics: [UPGRADED_TOPIC] }] }));
+      if (!Array.isArray(logs)) throw new Error("eth_getLogs: not a list");
+      return { kind: "proxy", verdict: null, upgradeTxs: logs.map((l: { transactionHash?: string }) => lc(String(l.transactionHash))) };
+    }
+    // EIP-7702: a change and a change back inside block N shows only as authorizations in the block's type-4 txs.
+    const authorities = await blockAuthorities(client, chainId, block);
+    if (authorities.has(lc(root))) return { verdict: fail("code-changed", "an EIP-7702 authorization for the root is in the redemption block") };
+    return { kind: "eip7702", verdict: null };
+  });
+}
+
+type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: Hex; v?: Hex; r: Hex; s: Hex };
+
+/** The authorities of every EIP-7702 authorization in a block's type-4 transactions. One that does not recover throws. */
+function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<ReadonlySet<string>> {
+  return blockAuthMemo.get(`${chainId}:${block}`, async () => {
+    const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { transactions?: unknown[] } | null;
+    if (!b || !Array.isArray(b.transactions)) throw new Error("eth_getBlockByNumber: no block");
+    const out = new Set<string>();
+    for (const tx of b.transactions as { type?: string; authorizationList?: RawAuth[] }[]) {
+      if (typeof tx !== "object" || lc(String(tx.type)) !== "0x4") continue;
+      if (!Array.isArray(tx.authorizationList)) throw new Error("type-4 transaction without an authorization list");
+      for (const a of tx.authorizationList) {
+        const yParity = Number(BigInt(a.yParity ?? a.v ?? "0x0"));
+        const who = await recoverAuthorizationAddress({ authorization: { chainId: Number(BigInt(a.chainId)), address: getAddress(a.address), nonce: Number(BigInt(a.nonce)), r: a.r, s: a.s, yParity } });
+        out.add(lc(who));
+      }
+    }
+    return out;
+  });
+}
+
+export type RedemptionTx = { hash: Hex; to?: Address | null; input?: Hex | null };
+
+/** Check 4's batches for a transaction: its own calldata when that is enough, else a callTracer trace. */
+function txBatches(client: RootReader, chainId: number, manager: Address, tx: RedemptionTx, logs: readonly ReceiptLogLike[]) {
+  return modesMemo.get(`${chainId}:${lc(tx.hash)}`, async () => {
+    const links = rootLinks(logs, manager).length;
+    if (tx.to && lc(tx.to) === lc(manager) && tx.input && lc(tx.input.slice(0, 10)) === REDEEM_DELEGATIONS_SELECTOR) {
+      const direct = redeemBatches(tx.input);
+      // One call that covers every root link in the receipt: no nested call to read.
+      if (direct.length === links) return direct;
+    }
+    const trace = await call("debug_traceTransaction", () => client.request({ method: "debug_traceTransaction", params: [tx.hash, { tracer: "callTracer" }] }));
+    if (!trace || typeof trace !== "object") throw new Error("debug_traceTransaction: no trace");
+    return redeemInputsInTrace(trace as Frame, manager).flatMap(redeemBatches);
+  });
+}
+
+/**
+ * R11 for one redemption root: checks 1-5 in order; the first that does not pass decides. `manager` is the emitter of
+ * the RedeemedDelegation; only DELEGATION_MANAGER is covered, so any other fails as unlisted.
+ */
+export async function verifyRoot(
+  client: RootReader,
+  x: { chainId: number; manager: Address; root: Address; blockNumber: bigint; tx: RedemptionTx; logs: readonly ReceiptLogLike[] },
+): Promise<R11Verdict> {
+  if (lc(x.manager) !== lc(DELEGATION_MANAGER)) return fail("unlisted-code", "the redemption is not through the covered DelegationManager");
+  if (listedFor(x.chainId).length === 0) return fail("unlisted-code", "nothing is listed for this chain");
+  try {
+    const verified = await verifiedImplementations(client, x.chainId);
+    if ("closed" in verified) return fail("unlisted-code", `the rule is closed on this chain: ${verified.closed}`);
+    const state = await rootState(client, x.chainId, x.root, x.blockNumber, verified as ReadonlySet<string>);
+    if (state.verdict) return state.verdict;
+    // Check 3: no Upgraded from the root in this tx; for a proxy, one in another tx of block N is a change in the block.
+    if (upgradedInReceipt(x.logs, x.root)) return fail("upgraded", "the receipt holds Upgraded from the root");
+    if (state.kind === "proxy" && state.upgradeTxs.length > 0) return fail("code-changed", "the root emitted Upgraded in the redemption block");
+    // Check 4.
+    if (tryFailedInReceipt(x.logs, x.root)) return fail("try-mode", "the receipt holds TryExecuteUnsuccessful from the root");
+    return tryModeVerdict(await txBatches(client, x.chainId, x.manager, x.tx, x.logs), x.root);
+  } catch {
+    // Check 5. The error itself is not kept: an RPC error can carry its endpoint.
+    return fail("incomplete", "a read the rule needs failed or returned no data");
+  }
+}
+
+/** R11 for every root of a receipt's redemptions from `manager`: lowercased root -> verdict. */
+export async function verifyRoots(client: RootReader, x: { chainId: number; manager: Address; blockNumber: bigint; tx: RedemptionTx; logs: readonly ReceiptLogLike[] }) {
+  const roots = [...new Set(x.logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(x.manager) && l.topics[1]).map((l) => lc(slice(l.topics[1]!, 12))))];
+  const out = new Map<string, R11Verdict>();
+  for (const r of roots) out.set(r, await verifyRoot(client, { ...x, root: getAddress(r) }));
+  return out;
+}

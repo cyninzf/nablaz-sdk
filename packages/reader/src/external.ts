@@ -8,7 +8,8 @@ import { sourceStart } from "./chains";
 import { assignBatchTransfers, delegationHash, hopOf, redemptionFlags, type Delegation, type ReceiptLogLike } from "./delegation";
 import { assignmentEvidence } from "./standard-tokens";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
-import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
+import { LABEL, SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
+import { verifyRoots, type R11Verdict } from "./verified-root";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
 
 type LogLike = { address: Address; topics: readonly (Hex | null)[]; logIndex: number };
@@ -154,12 +155,27 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
   // S252 R6, R7: which listed tokens run their listed implementation at this block, and who sent the tx.
   const evidenceIn = await assignmentEvidence(context.client, chainId, event.block.number, event.transaction.from, logs);
-  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, evidenceIn);
+  // R11 (S253): every root of the receipt's redemptions against the verified-account list, as of this block. A root
+  // with no verdict is not judged as passing.
+  const verdicts = await verifyRoots(context.client as never, {
+    chainId,
+    manager: event.log.address,
+    blockNumber: event.block.number,
+    tx: { hash: ev.txHash, to: event.transaction.to ?? null, input: event.transaction.input ?? null },
+    logs,
+  });
+  const verdictOf = (root: Address): R11Verdict => verdicts.get(lc(root)) ?? { pass: false, reason: "incomplete", detail: "no verdict for this root" };
+  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, { ...evidenceIn, rootCheck: verdictOf });
+  // R11: this redemption's chain runs from its root delegator; failing, its delegation's terms are not read.
+  const r11 = verdictOf(rootDelegator);
+  const rootCheck = r11.pass ? null : r11.reason;
   const bySender = assignments.filter((a) => lc(a.transfer.from) === lc(d.delegator));
   const mine = bySender.filter((a) => a.redemptionLogIndex === ev.logIndex);
   const ambiguousHere = bySender.filter((a) => a.redemptionLogIndex === null && Math.min(...a.candidates) === ev.logIndex);
 
   const enforcers = json(shape.enforcers);
+  // R11: no terms, and the label an unpaired action takes: (c) not determinable.
+  const read = rootCheck === null ? { enforcers, shape: shape.shape, label: shape.label } : { enforcers: [], shape: "c", label: LABEL.c };
   await context.db.insert(externalRedemptions).values({
     id: rowId(chainId, ev.txHash, ev.logIndex),
     ...ev,
@@ -170,9 +186,8 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     authority: d.authority,
     hop: hopOf(d),
     delegationHash: hash,
-    enforcers,
-    shape: shape.shape,
-    label: shape.label,
+    ...read,
+    rootCheck,
     // S251 A1 R5: only a Transfer its terms name marks the redemption as having moved tokens; R15: a zero amount
     // never sets possiblyMoved (src/delegation.ts redemptionFlags).
     ...redemptionFlags(mine),
@@ -181,7 +196,13 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
 
   const pid = `${chainId}-dm-${hash}`;
   const row = await context.db.find(externalPermissions, { id: pid });
-  if (row) await context.db.update(externalPermissions, { id: pid }).set({ useCount: row.useCount + 1 });
+  const terms = rootCheck === null ? { ...shapeJson(shape), enforcers, authority: d.authority, rootDelegator } : { authority: d.authority, rootDelegator, rootCheck };
+  // R11: a permission first seen in a redemption that failed the rule carries no terms; the first redemption of it
+  // that passes gives it its terms and becomes the log it cites. A passing row is never lowered by a later failure:
+  // that redemption's own row and payments carry the failure.
+  if (row && rootCheck === null && (row.terms as { rootCheck?: string } | null)?.rootCheck)
+    await context.db.update(externalPermissions, { id: pid }).set({ ...ev, shape: shape.shape, label: shape.label, terms, useCount: row.useCount + 1 });
+  else if (row) await context.db.update(externalPermissions, { id: pid }).set({ useCount: row.useCount + 1 });
   else
     await context.db.insert(externalPermissions).values({
       id: pid,
@@ -190,9 +211,9 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
       subject: d.delegator,
       grantee: d.delegate,
       permissionId: hash,
-      shape: shape.shape,
-      label: shape.label,
-      terms: { ...shapeJson(shape), enforcers, authority: d.authority, rootDelegator },
+      shape: read.shape,
+      label: read.label,
+      terms,
       // A delegation is signed off chain; the chain shows it only when redeemed.
       status: "observed-by-use-only",
       firstSeen: "redemption",
@@ -218,6 +239,7 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
       assignment: a.assignment,
       candidateRedemptions: a.candidates,
       unprovenBasis: a.unprovenBasis,
+      rootCheck: a.rootCheck,
     });
   }
 });

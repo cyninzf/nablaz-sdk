@@ -13,6 +13,9 @@ import { bannedHits } from "../../lib/wording";
 import fx from "../fixtures/s251-dm-redemption-receipts.json" with { type: "json" };
 import redelegation from "../fixtures/s251-dm-redelegation-receipt.json" with { type: "json" };
 import tokenEvidence from "../fixtures/s252-token-evidence.json" with { type: "json" };
+import rootEvidence from "../fixtures/s253-root-evidence.json" with { type: "json" };
+import { replaying } from "../../scripts/r11-evidence";
+import { resetR11 } from "../../src/verified-root";
 
 vi.mock("ponder:registry", () => ({ ponder }));
 vi.mock("ponder:schema", async () => await import("../../ponder.schema"));
@@ -31,30 +34,42 @@ async function index(
   // S252 R6, R7: the recorded reads (test/fixtures/s252-token-evidence.json): the USDC implementation slot at the
   // receipt's block, that implementation's code, and the tx's sender.
   const ev = tokenEvidence as { txFrom: Record<string, string>; storage: Record<string, string>; code: Record<string, string> };
+  // R11 (S253): the root reads recorded by scripts/r11-evidence.ts (test/fixtures/s253-root-evidence.json) answer
+  // first; a read they do not hold falls through to the R6/R13 token reads below.
+  resetR11();
+  const r11 = replaying(r.chainId, (rootEvidence as { reads: Record<string, unknown> }).reads);
+  const first = <A,>(f: (a: A) => Promise<unknown>, g: (a: A) => Promise<unknown>) => async (a: A) => {
+    try {
+      return await f(a);
+    } catch (e) {
+      if (!String((e as Error).message).startsWith("not recorded")) throw e;
+      return g(a);
+    }
+  };
   const client = {
     getTransactionReceipt: async () => ({ logs: r.logs }),
-    getStorageAt: async (a: { address: string; slot: string; blockNumber: bigint }) => {
+    getStorageAt: first(r11.getStorageAt as any, async (a: { address: string; slot: string; blockNumber: bigint }) => {
       const v = ev.storage[`${r.chainId}:${a.address.toLowerCase()}:${a.blockNumber}:${a.slot}`];
       if (v === undefined) throw new Error(`no recorded storage for ${a.address} at ${a.blockNumber}`);
       return v;
-    },
-    getCode: async (a: { address: string }) => {
+    }),
+    getCode: first(r11.getCode as any, async (a: { address: string }) => {
       const v = ev.code[`${r.chainId}:${a.address.toLowerCase()}`];
       if (v === undefined) throw new Error(`no recorded code for ${a.address}`);
       return v;
-    },
+    }),
     // R13: USDC's Upgraded logs in the receipt's block: none at any fixture block (eth_getLogs, read 2026-12-13).
-    request: async (a: { method: string }) => {
+    request: first(r11.request as any, async (a: { method: string }) => {
       if (a.method !== "eth_getLogs") throw new Error(`unexpected ${a.method}`);
       return [];
-    },
+    }),
     ...(txOverrides.client ?? {}),
   };
   const context = { chain: { id: r.chainId }, client, db };
   const run = handlers.get("DelegationManager:RedeemedDelegation")!;
   for (const l of r.logs.filter((x) => x.topics[0] === REDEEMED_DELEGATION_TOPIC)) {
     const args = decodeRedeemedDelegation(l);
-    await run({ event: { args, log: l, block: { number: BigInt(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, from: (txOverrides.from ?? (tokenEvidence as { txFrom: Record<string, string> }).txFrom[txHash]) as Hex } }, context });
+    await run({ event: { args, log: l, block: { number: BigInt(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, ...(rootEvidence as { txs: Record<string, object> }).txs[txHash], from: (txOverrides.from ?? (tokenEvidence as { txFrom: Record<string, string> }).txFrom[txHash]) as Hex } }, context });
   }
   return { payments: rows(schema.externalPayments), redemptions: rows(schema.externalRedemptions) };
 }
