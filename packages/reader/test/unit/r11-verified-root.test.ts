@@ -90,9 +90,12 @@ function client(chainId: number, o: { code?: Record<string, Hex>; slot?: Record<
   };
 }
 
+/** A stand-in block hash for a recorded block (the recordings key reads by number; the hash keys R11's caches). */
+const hashOf = (n: bigint | number | string) => keccak256(toHex(BigInt(n)));
+
 function run(tx: string, c: RootReader, logs?: ReceiptLogLike[], txOver: { input?: Hex } = {}): Promise<R11Verdict> {
   const r = receipts[tx]!;
-  return verifyRoot(c, { chainId: r.chainId, manager: DELEGATION_MANAGER, root: rootOf(tx), blockNumber: BigInt(r.blockNumber), tx: { hash: tx as Hex, ...txs[tx]!, ...txOver }, logs: logs ?? r.logs });
+  return verifyRoot(c, { chainId: r.chainId, manager: DELEGATION_MANAGER, root: rootOf(tx), blockNumber: BigInt(r.blockNumber), blockHash: hashOf(r.blockNumber), tx: { hash: tx as Hex, ...txs[tx]!, ...txOver }, logs: logs ?? r.logs });
 }
 
 const REDEEM_ABI = parseAbi(["function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)"]);
@@ -220,7 +223,7 @@ describe("R11 the checks (recorded receipts and reads)", () => {
       code: { [`${root.toLowerCase()}:${N - 1n}`]: designator(LISTED), [`${root.toLowerCase()}:${N}`]: designator(LISTED) },
       request: (a) => (a.method === "eth_getBlockByNumber" ? block : undefined),
     });
-    const v = await verifyRoot(c, { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: N, tx: { hash: OWN, to: null, input: null }, logs: [] });
+    const v = await verifyRoot(c, { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: N, blockHash: hashOf(N), tx: { hash: OWN, to: null, input: null }, logs: [] });
     expect(v).toMatchObject({ pass: false, reason: "code-changed" });
     expect(v.pass ? "" : v.detail).toMatch(/another transaction/);
   });
@@ -257,6 +260,32 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     }
   });
 
+  // S254 relay 4, item 4.
+  it("a reorg: the same block number with another hash reuses nothing; the same hash reuses every read", async () => {
+    const block = authBlock();
+    const own = block.transactions.find((t) => t.type === "0x4")!;
+    const forked = { transactions: [...block.transactions, { ...own, hash: `0x${"ab".repeat(32)}` }] }; // another tx authorizes the root
+    let answer: unknown = forked;
+    const seen: string[] = [];
+    const c = client(42161, { seen, request: (a) => (a.method === "eth_getBlockByNumber" ? answer : undefined) });
+    const r = receipts[REPOINTED_TX]!;
+    const at = (blockHash: Hex) => verifyRoot(c, { chainId: 42161, manager: DELEGATION_MANAGER, root: rootOf(REPOINTED_TX), blockNumber: BigInt(r.blockNumber), blockHash, tx: { hash: REPOINTED_TX as Hex, ...txs[REPOINTED_TX]! }, logs: r.logs });
+    const H1 = `0x${"01".repeat(32)}` as Hex;
+    const H2 = `0x${"02".repeat(32)}` as Hex;
+    expect(reasonOf(await at(H1))).toBe("code-changed");
+    const first = seen.length;
+    // The canonical block at the same number, after the reorg: every per-block read is made again, and it passes.
+    answer = undefined;
+    expect(await at(H2)).toEqual({ pass: true });
+    const second = seen.slice(first);
+    expect(second.filter((w) => w.startsWith(`getCode ${rootOf(REPOINTED_TX).toLowerCase()}`)).length).toBe(2);
+    expect(second).toContain("eth_getBlockByNumber");
+    // The first hash again: answered from its own cache, unchanged by the second.
+    const before = seen.length;
+    expect(reasonOf(await at(H1))).toBe("code-changed");
+    expect(seen.length).toBe(before);
+  });
+
   it("code differs between N-1 and N with no authorization for the root anywhere in block N: fails as changed in that block", async () => {
     const v = await run(CHANGED_TX, client(8453, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [{ hash: CHANGED_TX, type: "0x2" }] } : undefined) }));
     expect(reasonOf(v)).toBe("code-changed");
@@ -287,7 +316,7 @@ describe("R11 the checks (recorded receipts and reads)", () => {
         code: { [`${root.toLowerCase()}:${N - 1n}`]: "0x", [`${root.toLowerCase()}:${N}`]: designator(last) },
         request: (a) => (a.method === "eth_getBlockByNumber" ? block : a.method === "debug_traceTransaction" ? { to: DELEGATION_MANAGER, input } : undefined),
       });
-      return verifyRoot(c, { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: N, tx: { hash: OWN, to: null, input: null }, logs: [] });
+      return verifyRoot(c, { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: N, blockHash: hashOf(N), tx: { hash: OWN, to: null, input: null }, logs: [] });
     }
 
     it("ending on a listed designator: passes", async () => {
@@ -446,7 +475,7 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     const other = encodeAbiParameters(DELEGATIONS_ABI, [[{ delegate: root, delegator: "0x00000000000000000000000000000000000000a1", authority: `0x${"ff".repeat(32)}`, caveats: [], salt: 0n, signature: "0x" }]]);
     const input = encodeFunctionData({ abi: REDEEM_ABI, functionName: "redeemDelegations", args: [[other, other], [`0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`], ["0x", "0x"]] });
     const seen: string[] = [];
-    const v = await verifyRoot(client(42161, { seen }), { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: BigInt(r.blockNumber), tx: { hash: TWO_IN_ONE as Hex, to: DELEGATION_MANAGER, input }, logs: r.logs });
+    const v = await verifyRoot(client(42161, { seen }), { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: BigInt(r.blockNumber), blockHash: hashOf(r.blockNumber), tx: { hash: TWO_IN_ONE as Hex, to: DELEGATION_MANAGER, input }, logs: r.logs });
     expect(seen).toContain("debug_traceTransaction");
     expect(v).toEqual({ pass: true }); // the recorded trace covers both
   });
@@ -605,7 +634,7 @@ describe("R11 the checks (recorded receipts and reads)", () => {
 
   it("a chain with no list rows, and any other manager, fail as not on the list", async () => {
     const r = receipts[LISTED_TX]!;
-    const x = { root: rootOf(LISTED_TX), blockNumber: BigInt(r.blockNumber), tx: { hash: LISTED_TX as Hex, ...txs[LISTED_TX]! }, logs: r.logs };
+    const x = { root: rootOf(LISTED_TX), blockNumber: BigInt(r.blockNumber), blockHash: hashOf(r.blockNumber), tx: { hash: LISTED_TX as Hex, ...txs[LISTED_TX]! }, logs: r.logs };
     expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 137, manager: DELEGATION_MANAGER }))).toBe("unlisted-code");
     expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 42161, manager: "0x0000000000000000000000000000000000000001" }))).toBe("unlisted-code");
   });
@@ -644,7 +673,7 @@ async function index(txHash: string, over: Parameters<typeof client>[1] = {}, st
   const run = handlers.get("DelegationManager:RedeemedDelegation")!;
   for (const l of r.logs.filter((x) => x.topics[0] === REDEEMED_DELEGATION_TOPIC)) {
     await run({
-      event: { args: decodeRedeemedDelegation(l), log: l, block: { number: BigInt(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, ...txs[txHash], from: ev.txFrom[txHash] ?? "0x0000000000000000000000000000000000000001" } },
+      event: { args: decodeRedeemedDelegation(l), log: l, block: { number: BigInt(r.blockNumber), hash: hashOf(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, ...txs[txHash], from: ev.txFrom[txHash] ?? "0x0000000000000000000000000000000000000001" } },
       context: { chain: { id: r.chainId }, client: c, db },
     });
   }

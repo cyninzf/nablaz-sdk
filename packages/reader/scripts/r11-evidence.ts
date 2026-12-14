@@ -73,7 +73,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       const client = recording(r.chainId, reads);
       const tx = await createPublicClient({ transport: http(process.env[RPC[r.chainId]!]) }).getTransaction({ hash: hash as Hex });
       txs[hash] = { to: tx.to ?? null, input: tx.input };
-      const v = await verifyRoots(client, { chainId: r.chainId, manager: DELEGATION_MANAGER, blockNumber: BigInt(r.blockNumber), tx: { hash: hash as Hex, to: tx.to, input: tx.input }, logs: r.logs });
+      const v = await verifyRoots(client, { chainId: r.chainId, manager: DELEGATION_MANAGER, blockNumber: BigInt(r.blockNumber), blockHash: tx.blockHash!, tx: { hash: hash as Hex, to: tx.to, input: tx.input }, logs: r.logs });
       console.log(hash.slice(0, 10), r.chainId, [...v.entries()].map(([k, x]) => `${k.slice(0, 10)}=${x.pass ? "pass" : x.reason}`).join(" "));
     }
   }

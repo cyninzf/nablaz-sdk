@@ -162,6 +162,7 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     chainId,
     manager: event.log.address,
     blockNumber: event.block.number,
+    blockHash: event.block.hash,
     tx: { hash: ev.txHash, to: event.transaction.to ?? null, input: event.transaction.input ?? null },
     logs,
   });

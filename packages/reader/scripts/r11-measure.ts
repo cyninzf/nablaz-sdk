@@ -54,7 +54,7 @@ async function oneTx(hash: string, events: any[]) {
   const block = receipt.blockNumber;
   // As the indexer does: every RedeemedDelegation handler of the tx runs verifyRoots (the cache answers the repeats).
   let verdicts = new Map<string, R11Verdict>();
-  for (const _ of events) verdicts = await verifyRoots(client as never, { chainId, manager: DELEGATION_MANAGER, blockNumber: block, tx: { hash: hash as Hex, to: tx.to, input: tx.input }, logs: rlogs });
+  for (const _ of events) verdicts = await verifyRoots(client as never, { chainId, manager: DELEGATION_MANAGER, blockNumber: block, blockHash: receipt.blockHash, tx: { hash: hash as Hex, to: tx.to, input: tx.input }, logs: rlogs });
   const evidence = await assignmentEvidence(client as never, chainId, block, tx.from, rlogs);
   const verdictOf = (r: Address): R11Verdict => verdicts.get(r.toLowerCase()) ?? { pass: false, reason: "incomplete", detail: "no verdict" };
   const seen = new Map<number, [TransferAssignment, TransferAssignment]>();

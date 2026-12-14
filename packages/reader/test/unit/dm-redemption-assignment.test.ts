@@ -3,7 +3,7 @@
 // (test/fixtures/s251-dm-redemption-receipts.json) and asserts the stored payment rows.
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import { encodeAbiParameters, getAbiItem, type Hex } from "viem";
+import { encodeAbiParameters, getAbiItem, keccak256, toHex, type Hex } from "viem";
 import { handlers, memoryDb, ponder } from "./handler-harness";
 import { DelegationManagerAbi, REDEEMED_DELEGATION_TOPIC, decodeRedeemedDelegation, delegationHash, type ReceiptLogLike } from "../../src/delegation";
 import * as schema from "../../ponder.schema";
@@ -69,7 +69,7 @@ async function index(
   const run = handlers.get("DelegationManager:RedeemedDelegation")!;
   for (const l of r.logs.filter((x) => x.topics[0] === REDEEMED_DELEGATION_TOPIC)) {
     const args = decodeRedeemedDelegation(l);
-    await run({ event: { args, log: l, block: { number: BigInt(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, ...(rootEvidence as { txs: Record<string, object> }).txs[txHash], from: (txOverrides.from ?? (tokenEvidence as { txFrom: Record<string, string> }).txFrom[txHash]) as Hex } }, context });
+    await run({ event: { args, log: l, block: { number: BigInt(r.blockNumber), hash: keccak256(toHex(BigInt(r.blockNumber))), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, ...(rootEvidence as { txs: Record<string, object> }).txs[txHash], from: (txOverrides.from ?? (tokenEvidence as { txFrom: Record<string, string> }).txFrom[txHash]) as Hex } }, context });
   }
   return { payments: rows(schema.externalPayments), redemptions: rows(schema.externalRedemptions) };
 }

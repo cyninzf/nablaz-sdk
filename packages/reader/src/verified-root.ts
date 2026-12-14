@@ -331,8 +331,12 @@ type RootState =
   | { kind: "eip7702"; verdict: null; sameAsBefore: boolean }
   | { kind: "proxy"; verdict: null; upgradeTxs: string[] };
 
-function rootState(client: RootReader, chainId: number, root: Address, block: bigint, verified: ReadonlySet<string>): Promise<RootState> {
-  return rootMemo.get(`${chainId}:${lc(root)}:${block}`, async () => {
+/** S254 relay 4, item 4: every per-block cache key carries the block's hash, so a reorged block at the same number
+ *  (Ponder re-runs its events with the new hash) never reuses a read made for the other branch. */
+const blockKey = (chainId: number, block: bigint, blockHash: Hex) => `${chainId}:${block}:${lc(blockHash)}`;
+
+function rootState(client: RootReader, chainId: number, root: Address, block: bigint, blockHash: Hex, verified: ReadonlySet<string>): Promise<RootState> {
+  return rootMemo.get(`${blockKey(chainId, block, blockHash)}:${lc(root)}`, async () => {
     // Check 1, as the transaction saw it: the end-of-block code at N (check 2 then pins it to N-1).
     const codeAt = hexAnswer("eth_getCode", await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block })));
     const shape = codeShape(chainId, codeAt, verified);
@@ -400,8 +404,8 @@ export function authorizationSkip(a: RawAuth, chainId: number): string | null {
  *  transaction objects, each with a hash and a type; a hash in place of an object, or an entry without a hash or a
  *  type, does not decode (definitive), never a pass. The caller checks the redemption's own tx is among them. An authorization the protocol skips (S254 relay 2, item 2: one that does not recover, or for
  *  another chain) is skipped here too and counted in R11_STATS.skippedAuthorizations; it is never "incomplete". */
-function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<BlockEvidence> {
-  return blockAuthMemo.get(`${chainId}:${block}`, async () => {
+function blockAuthorities(client: RootReader, chainId: number, block: bigint, blockHash: Hex): Promise<BlockEvidence> {
+  return blockAuthMemo.get(blockKey(chainId, block, blockHash), async () => {
     const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { transactions?: unknown[] } | null;
     if (!b) throw new R11Transport("eth_getBlockByNumber"); // a null block is the transport's
     if (!Array.isArray(b.transactions)) throw new R11Incomplete("eth_getBlockByNumber: the block's transactions do not decode", "eth_getBlockByNumber");
@@ -437,8 +441,8 @@ function blockAuthorities(client: RootReader, chainId: number, block: bigint): P
 export type RedemptionTx = { hash: Hex; to?: Address | null; input?: Hex | null };
 
 /** Check 4's batches for a transaction: its own calldata when that is enough, else a callTracer trace. */
-function txBatches(client: RootReader, chainId: number, manager: Address, tx: RedemptionTx, logs: readonly ReceiptLogLike[]) {
-  return modesMemo.get(`${chainId}:${lc(tx.hash)}`, async () => {
+function txBatches(client: RootReader, chainId: number, block: bigint, blockHash: Hex, manager: Address, tx: RedemptionTx, logs: readonly ReceiptLogLike[]) {
+  return modesMemo.get(`${blockKey(chainId, block, blockHash)}:${lc(tx.hash)}`, async () => {
     if (tx.to && lc(tx.to) === lc(manager) && tx.input && lc(tx.input.slice(0, 10)) === REDEEM_DELEGATIONS_SELECTOR) {
       const direct = decoded("the transaction's redeemDelegations calldata", () => redeemBatches(tx.input!));
       // One call that covers every root link in the receipt (as a multiset of roots): no nested call to read.
@@ -461,19 +465,19 @@ function txBatches(client: RootReader, chainId: number, manager: Address, tx: Re
  */
 export async function verifyRoot(
   client: RootReader,
-  x: { chainId: number; manager: Address; root: Address; blockNumber: bigint; tx: RedemptionTx; logs: readonly ReceiptLogLike[] },
+  x: { chainId: number; manager: Address; root: Address; blockNumber: bigint; blockHash: Hex; tx: RedemptionTx; logs: readonly ReceiptLogLike[] },
 ): Promise<R11Verdict> {
   if (lc(x.manager) !== lc(DELEGATION_MANAGER)) return fail("unlisted-code", "the redemption is not through the covered DelegationManager");
   if (listedFor(x.chainId).length === 0) return fail("unlisted-code", "nothing is listed for this chain");
   try {
     const verified = await verifiedImplementations(client, x.chainId);
     if ("closed" in verified) return fail("unlisted-code", `the rule is closed on this chain: ${verified.closed}`);
-    const state = await rootState(client, x.chainId, x.root, x.blockNumber, verified as ReadonlySet<string>);
+    const state = await rootState(client, x.chainId, x.root, x.blockNumber, x.blockHash, verified as ReadonlySet<string>);
     if (state.verdict) return state.verdict;
     // Check 2 for an EIP-7702 root (S254 ruling 1): the block's authorizations for it.
     if (state.kind === "eip7702") {
       const own = lc(x.tx.hash);
-      const evidence = await blockAuthorities(client, x.chainId, x.blockNumber);
+      const evidence = await blockAuthorities(client, x.chainId, x.blockNumber, x.blockHash);
       // Relay 4, item 1: the block must hold the redemption's own tx, or it is not the evidence for it.
       if (!evidence.txs.has(own)) return incomplete("the redemption's own transaction is not in the block the RPC returned", "eth_getBlockByNumber", "definitive");
       const txs = evidence.authorities.get(lc(x.root)) ?? new Set<string>();
@@ -485,7 +489,7 @@ export async function verifyRoot(
     if (state.kind === "proxy" && state.upgradeTxs.length > 0) return fail("code-changed", "the root emitted Upgraded in the redemption block");
     // Check 4.
     if (tryFailedInReceipt(x.logs, x.root)) return fail("try-mode", "the receipt holds TryExecuteUnsuccessful from the root");
-    return tryModeVerdict(await txBatches(client, x.chainId, x.manager, x.tx, x.logs), x.root);
+    return tryModeVerdict(await txBatches(client, x.chainId, x.blockNumber, x.blockHash, x.manager, x.tx, x.logs), x.root);
   } catch (e) {
     // Check 5 (relay 2, ruling 4): fail closed and keep indexing; never rethrown.
     if (e instanceof R11Incomplete) return incomplete(e.message, e.read, "definitive");
@@ -497,7 +501,7 @@ export async function verifyRoot(
 }
 
 /** R11 for every root of a receipt's redemptions from `manager`: lowercased root -> verdict. */
-export async function verifyRoots(client: RootReader, x: { chainId: number; manager: Address; blockNumber: bigint; tx: RedemptionTx; logs: readonly ReceiptLogLike[] }) {
+export async function verifyRoots(client: RootReader, x: { chainId: number; manager: Address; blockNumber: bigint; blockHash: Hex; tx: RedemptionTx; logs: readonly ReceiptLogLike[] }) {
   const roots = [...new Set(x.logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(x.manager) && l.topics[1]).map((l) => lc(slice(l.topics[1]!, 12))))];
   const out = new Map<string, R11Verdict>();
   for (const r of roots) out.set(r, await verifyRoot(client, { ...x, root: getAddress(r) }));
