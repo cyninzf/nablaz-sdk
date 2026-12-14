@@ -150,10 +150,15 @@ export type ReceiptLog = { address: Address; topics: readonly Hex[]; data: Hex; 
 const topicAddress = (t: Hex | undefined) => (t ? bytes32ToAddress(t) : null);
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
+/** An ERC-20 Transfer log's shape, as the Transfer decoder (src/delegation.ts erc20TransfersFrom, S252 R9) reads it:
+ *  three topics and one 32-byte word of data. */
+export const isErc20TransferShape = (l: { topics: readonly Hex[]; data: Hex }) => l.topics.length === 3 && typeof l.data === "string" && /^0x[0-9a-fA-F]{64}$/.test(l.data);
+
 /**
  * The token Transfer that settles the AuthorizationUsed at `authLogIndex`: the first Transfer from the
  * vault after it in the same receipt. Observed in Phase 0 (P0-1): USDC emits AuthorizationUsed, then the
- * Transfer, adjacent.
+ * Transfer, adjacent. S254 relay 4, item 5: if that first Transfer does not have the Transfer decoder's shape (three
+ * topics, a 32-byte amount), nothing is paired (null): never a throw, and never the next Transfer in its place.
  */
 export function pairTransfer(logs: readonly ReceiptLog[], token: Address, vault: Address, authLogIndex: number) {
   const t = [...logs]
@@ -165,7 +170,7 @@ export function pairTransfer(logs: readonly ReceiptLog[], token: Address, vault:
         l.topics[0] === TRANSFER_TOPIC &&
         same(topicAddress(l.topics[1]) ?? "", vault),
     );
-  if (!t) return null;
+  if (!t || !isErc20TransferShape(t)) return null;
   return { logIndex: t.logIndex, to: topicAddress(t.topics[2])!, value: BigInt(t.data), topics: t.topics };
 }
 
