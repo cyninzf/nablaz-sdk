@@ -141,10 +141,13 @@ cannot be DelegationManager roots, because each reverts when handed a call.
    - the data does not decode: calldata, a trace, a block's transactions, or a type-4 transaction without its list;
    - no redeemDelegations batch in the transaction names the root.
 
+   A fault in the rule's own code, not in a read, is also "the check could not be completed", with failure
+   `internal`: its own value in `r11_incomplete`, never `transport`, and never sent to Sentry (S254 relay 3).
+
    **Where the count lives.** Each such root is one row of the Ponder table `r11_incomplete`, in the reader's
    schema next to `external_redemptions`. The row's id is `chainId-tx-root`. It records the chain, block, tx, root,
    which read failed (`eth_getCode`, `eth_getStorageAt`, `eth_getLogs`, `eth_getBlockByNumber`,
-   `debug_traceTransaction`, or the decode that failed), `failure` (`transport` or `definitive`), and the rule's
+   `debug_traceTransaction`, or the decode that failed), `failure` (`transport`, `definitive` or `internal`), and the rule's
    own sentence.
    - The row is committed with the redemption's own rows, so it survives a restart. A replay after a rollback finds
      it or inserts it once.
