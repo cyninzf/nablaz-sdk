@@ -197,6 +197,38 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(reasonOf(v)).toBe("code-changed");
   });
 
+  // S254 relay 3, item 1: PE's case (proto #393 section 8, test_fork_S254_stateless7702_repointWithinBlock_noLog).
+  it("PE repoint within the block: two other txs of block N re-point the root and point it back, no log, the code at N-1 and N both listed: not verified", async () => {
+    const LISTED = "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B" as Address;
+    const UNLISTED = "0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7" as Address;
+    const N = 532_609_913n;
+    const account = privateKeyToAccount(generatePrivateKey());
+    const root = account.address;
+    const raw = (a: { chainId: number; address: Address; nonce: number; yParity?: number; r: Hex; s: Hex }) => ({ chainId: toHex(a.chainId), address: a.address, nonce: toHex(a.nonce), yParity: toHex(a.yParity ?? 0), r: a.r, s: a.s });
+    const away = raw(await account.signAuthorization({ chainId: 42161, address: UNLISTED, nonce: 1 }));
+    const back = raw(await account.signAuthorization({ chainId: 42161, address: LISTED, nonce: 2 }));
+    const OWN = `0x${"11".repeat(32)}` as Hex;
+    const block = { transactions: [{ hash: `0x${"a1".repeat(32)}`, type: "0x4", authorizationList: [away] }, { hash: OWN, type: "0x2" }, { hash: `0x${"a2".repeat(32)}`, type: "0x4", authorizationList: [back] }] };
+    const c = client(42161, {
+      code: { [`${root.toLowerCase()}:${N - 1n}`]: designator(LISTED), [`${root.toLowerCase()}:${N}`]: designator(LISTED) },
+      request: (a) => (a.method === "eth_getBlockByNumber" ? block : undefined),
+    });
+    const v = await verifyRoot(c, { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: N, tx: { hash: OWN, to: null, input: null }, logs: [] });
+    expect(v).toMatchObject({ pass: false, reason: "code-changed" });
+    expect(v.pass ? "" : v.detail).toMatch(/another transaction/);
+  });
+
+  // S254 relay 3, item 3(b): check 1's designator is the one in force when the redemption tx runs, not the block's
+  // start (N-1) alone nor its end (N) alone. With the root's authorization in its own tx and none elsewhere, the code
+  // at N is what the tx ran under; with one elsewhere, nothing is passed (PE repoint test above).
+  it("the designator is taken as of the redemption tx: unlisted at the block's start and listed by the tx's own authorization passes; listed at the start and unlisted after the tx fails", async () => {
+    const listed = designator("0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B");
+    const unlisted = designator("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
+    expect(await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX, 1n)]: unlisted, [at(REPOINTED_TX)]: listed } }))).toEqual({ pass: true });
+    resetR11();
+    expect(reasonOf(await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX, 1n)]: listed, [at(REPOINTED_TX)]: unlisted } })))).toBe("unlisted-code");
+  });
+
   it("code differs between N-1 and N with no authorization for the root anywhere in block N: fails as changed in that block", async () => {
     const v = await run(CHANGED_TX, client(8453, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [] } : undefined) }));
     expect(reasonOf(v)).toBe("code-changed");
@@ -288,6 +320,35 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     const root = rootOf(PROXY_TX);
     const logs = [...receipts[PROXY_TX]!.logs, { address: root, topics: [UPGRADED_TOPIC, pad("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7")], data: "0x" as Hex, logIndex: 999 }];
     expect(reasonOf(await run(PROXY_TX, client(8453), logs))).toBe("upgraded");
+  });
+
+  // S254 relay 3, item 3(a).
+  it("an Upgraded log from the root disqualifies it whatever address it names: listed implementations, the slot's own, zero, unlisted; proxy or 7702 root", async () => {
+    const named = [...new Set(VERIFIED_DELEGATORS.map((d) => d.implementation.toLowerCase())), "0x0000000000000000000000000000000000000000", "0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7"] as Hex[];
+    for (const tx of [PROXY_TX, LISTED_TX])
+      for (const impl of named) {
+        resetR11();
+        const logs = [...receipts[tx]!.logs, { address: rootOf(tx), topics: [UPGRADED_TOPIC, pad(impl)], data: "0x" as Hex, logIndex: 999 }];
+        expect(reasonOf(await run(tx, client(receipts[tx]!.chainId), logs)), `${tx.slice(0, 10)} ${impl}`).toBe("upgraded");
+      }
+  });
+
+  // S254 relay 3, item 2: an opcode walk, PUSH1-PUSH32 data skipped.
+  it("the pinned 163-byte proxy bytecode holds no SSTORE (0x55) opcode", () => {
+    const code = reads[replayKey("getCode", { chainId: 8453, address: rootOf(PROXY_TX), blockNumber: BigInt(receipts[PROXY_TX]!.blockNumber) })] as Hex;
+    expect(keccak256(code)).toBe(PINNED_PROXY.codeHash);
+    const bytes = Buffer.from(code.slice(2), "hex");
+    expect(bytes.length).toBe(PINNED_PROXY.size);
+    const ops: number[] = [];
+    for (let i = 0; i < bytes.length; i++) {
+      const op = bytes[i]!;
+      ops.push(op);
+      if (op >= 0x60 && op <= 0x7f) i += op - 0x5f; // PUSH1..PUSH32: skip the immediate
+    }
+    expect(ops).not.toContain(0x55);
+    // The walk is real: the proxy delegates (DELEGATECALL 0xf4) and reads the slot (SLOAD 0x54).
+    expect(ops).toContain(0xf4);
+    expect(ops).toContain(0x54);
   });
 
   it("proxy root that emitted Upgraded in another tx of block N: fails as changed in that block", async () => {
