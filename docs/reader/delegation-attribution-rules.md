@@ -107,6 +107,18 @@ cannot be DelegationManager roots, because each reverts when handed a call.
      Several authorizations inside that one transaction are allowed: what counts is where they end, and check 1
      reads that at N. (b) needs at least one such authorization. Code that differs with no authorization for R
      anywhere in block N fails.
+
+     **Invalid authorizations** (S254 relay 2, item 2). The protocol skips an authorization that is not valid, and
+     it changes no code. R11 skips the same ones and never records them as "incomplete". An authorization is
+     skipped if:
+     - it does not recover;
+     - its chainId is neither 0 nor this chain;
+     - its nonce is 2^64 or more, its y-parity is not 0 or 1, or its s is above secp256k1n/2 or r or s is 0;
+     - a field does not decode.
+
+     Each skip is counted by kind in the measurement stats (`skippedAuthorizations`). The authority's nonce at that
+     point in the block is not read. An authorization the protocol skipped for a stale nonce still counts here, which
+     can only fail a redemption, never pass one.
 3. **No upgrade in the transaction.** The receipt must hold no `Upgraded(address)` emitted by R. The relay states this for a proxy root; the code applies it to every root.
    **Pending PE** (S254): check 3 assumes that no delegatecall path in the listed DeleGators can rewrite the ERC-1967
    slot without emitting Upgraded. This is not verified in this repository. It is with PE as a read-only check of
@@ -182,7 +194,7 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 - TryExecuteUnsuccessful from the root, or exec type `0x01`;
 - an exec type other than `0x00` or `0x01`;
 - no redeemDelegations batch found for the root;
-- calldata, a trace, a block's transactions or an authorization that does not decode;
+- calldata, a trace, or a block's transactions that do not decode (an invalid authorization is skipped, not this);
 - an RPC that answers -32601 or -32004, or HTTP 404, 405 or 501 (method not supported);
 - a read that still fails after the transport's retries and the grounding fallback (counted in `r11_incomplete`);
 - in `src/external.ts`, a root with no result.

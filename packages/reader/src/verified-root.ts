@@ -219,7 +219,7 @@ export type RootReader = {
 };
 
 /** Counters for the measurement note: RPC calls R11 made, and cache hits, by kind. */
-export const R11_STATS = { calls: {} as Record<string, number>, hits: {} as Record<string, number>, misses: {} as Record<string, number> };
+export const R11_STATS = { calls: {} as Record<string, number>, hits: {} as Record<string, number>, misses: {} as Record<string, number>, skippedAuthorizations: {} as Record<string, number> };
 const count = (m: Record<string, number>, k: string) => void (m[k] = (m[k] ?? 0) + 1);
 
 /** A bounded memo: a promise per key; a rejected promise is dropped so the next caller reads again. */
@@ -252,7 +252,7 @@ const modesMemo = new Memo<{ root: Address; mode: Hex }[]>("tx-modes");
 /** Tests: forget every cached read and every counter. */
 export function resetR11() {
   for (const m of [implMemo, rootMemo, blockAuthMemo, modesMemo]) m.clear();
-  for (const k of ["calls", "hits", "misses"] as const) R11_STATS[k] = {};
+  for (const k of ["calls", "hits", "misses", "skippedAuthorizations"] as const) R11_STATS[k] = {};
 }
 
 async function call<T>(kind: string, f: () => Promise<T>): Promise<T> {
@@ -321,8 +321,30 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
 
 type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: Hex; v?: Hex; r: Hex; s: Hex };
 
+const SECP256K1_HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
+const MAX_NONCE = 2n ** 64n - 1n;
+
+/** Why the protocol skips an authorization (EIP-7702: it is invalid and changes no code), or null if it may apply.
+ *  Only what can be read from the block: the authority's nonce at that point is not checked, so an authorization
+ *  the protocol skipped for its nonce still counts here (the rule stays closed for it). */
+export function authorizationSkip(a: RawAuth, chainId: number): string | null {
+  try {
+    const c = BigInt(a.chainId);
+    if (c !== 0n && c !== BigInt(chainId)) return "chain-id";
+    if (BigInt(a.nonce) > MAX_NONCE) return "nonce";
+    const y = BigInt(a.yParity ?? a.v ?? "0x0");
+    if (y !== 0n && y !== 1n) return "y-parity";
+    if (BigInt(a.s) > SECP256K1_HALF_N || BigInt(a.s) === 0n || BigInt(a.r) === 0n) return "signature";
+    getAddress(a.address);
+    return null;
+  } catch {
+    return "does-not-decode";
+  }
+}
+
 /** Every EIP-7702 authority in a block's type-4 transactions, with the hashes of the txs that carry an authorization
- *  for it (lowercased). One that does not recover throws. */
+ *  for it (lowercased). An authorization the protocol skips (S254 relay 2, item 2: one that does not recover, or for
+ *  another chain) is skipped here too and counted in R11_STATS.skippedAuthorizations; it is never "incomplete". */
 function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
   return blockAuthMemo.get(`${chainId}:${block}`, async () => {
     const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { transactions?: unknown[] } | null;
@@ -334,12 +356,17 @@ function blockAuthorities(client: RootReader, chainId: number, block: bigint): P
       if (!Array.isArray(tx.authorizationList)) throw new R11Incomplete("a type-4 transaction without an authorization list", "eth_getBlockByNumber");
       if (typeof tx.hash !== "string") throw new R11Incomplete("a type-4 transaction without a hash", "eth_getBlockByNumber");
       for (const a of tx.authorizationList) {
-        const authorization = decoded("an EIP-7702 authorization", () => ({ chainId: Number(BigInt(a.chainId)), address: getAddress(a.address), nonce: Number(BigInt(a.nonce)), r: a.r, s: a.s, yParity: Number(BigInt(a.yParity ?? a.v ?? "0x0")) }));
+        const skip = authorizationSkip(a, chainId);
+        if (skip) {
+          count(R11_STATS.skippedAuthorizations, skip);
+          continue;
+        }
         let who: Address;
         try {
-          who = await recoverAuthorizationAddress({ authorization });
+          who = await recoverAuthorizationAddress({ authorization: { chainId: Number(BigInt(a.chainId)), address: getAddress(a.address), nonce: Number(BigInt(a.nonce)), r: a.r, s: a.s, yParity: Number(BigInt(a.yParity ?? a.v ?? "0x0")) } });
         } catch {
-          throw new R11Incomplete("an EIP-7702 authorization does not recover", "eth_getBlockByNumber");
+          count(R11_STATS.skippedAuthorizations, "does-not-recover");
+          continue;
         }
         out.set(lc(who), new Set([...(out.get(lc(who)) ?? []), lc(tx.hash)]));
       }

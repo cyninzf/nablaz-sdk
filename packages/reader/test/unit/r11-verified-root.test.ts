@@ -177,6 +177,18 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(v.pass ? "" : v.detail).toMatch(/another transaction/);
   });
 
+  it("the recorded block 532,609,913 plus another tx holding a copy of its authorization that does not recover (r out of range) or names chain 1: passes, the copy skipped and counted", async () => {
+    const block = authBlock() as unknown as { transactions: { hash: string; type: string; authorizationList?: Record<string, string>[] }[] };
+    const own = block.transactions.find((t) => t.type === "0x4")!;
+    for (const [why, bad] of [["does-not-recover", { r: `0x${"ff".repeat(32)}` }], ["chain-id", { chainId: "0x1" }]] as const) {
+      resetR11();
+      const other = { ...own, hash: `0x${"ab".repeat(32)}`, authorizationList: own.authorizationList!.map((a) => ({ ...a, ...bad })) };
+      const v = await run(REPOINTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [...block.transactions, other] } : undefined) }));
+      expect(v, why).toEqual({ pass: true });
+      expect(R11_STATS.skippedAuthorizations, why).toEqual({ [why]: own.authorizationList!.length });
+    }
+  });
+
   it("listed at N-1 and N, and an authorization for the root only in another tx of block N: fails as changed in that block", async () => {
     const listed = designator("0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B");
     const block = authBlock();
@@ -197,12 +209,17 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     const OWN = `0x${"11".repeat(32)}` as Hex;
     const N = 532_609_913n;
 
-    async function synthetic(last: Address) {
+    type Signed = { chainId: number; address: Address; nonce: number; yParity?: number; r: Hex; s: Hex };
+    const rawOf = (a: Signed) => ({ chainId: toHex(a.chainId), address: a.address, nonce: toHex(a.nonce), yParity: toHex(a.yParity ?? 0), r: a.r, s: a.s });
+    const OTHER = `0x${"33".repeat(32)}` as Hex;
+
+    /** `other`: the authorization list of another type-4 tx in block N, made with the root's key. */
+    async function synthetic(last: Address, other?: (account: ReturnType<typeof privateKeyToAccount>) => Promise<unknown[]>) {
       const account = privateKeyToAccount(generatePrivateKey());
       const root = account.address;
       const auths = [await account.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 0 }), await account.signAuthorization({ chainId: 42161, address: last, nonce: 1 })];
-      const raw = auths.map((a) => ({ chainId: toHex(a.chainId), address: a.address, nonce: toHex(a.nonce), yParity: toHex(a.yParity ?? 0), r: a.r, s: a.s }));
-      const block = { transactions: [{ hash: OWN, type: "0x4", authorizationList: raw }] };
+      const raw = auths.map(rawOf);
+      const block = { transactions: [{ hash: OWN, type: "0x4", authorizationList: raw }, ...(other ? [{ hash: OTHER, type: "0x4", authorizationList: await other(account) }] : [])] };
       // One redeemDelegations batch naming the root, default mode, seen in a trace (the tx is not a direct call).
       const ctx = encodeAbiParameters(DELEGATIONS_ABI, [[{ delegate: root, delegator: root, authority: `0x${"ff".repeat(32)}`, caveats: [], salt: 0n, signature: "0x" }]]);
       const input = encodeFunctionData({ abi: REDEEM_ABI, functionName: "redeemDelegations", args: [[ctx], [`0x${"00".repeat(32)}`], ["0x"]] });
@@ -219,6 +236,31 @@ describe("R11 the checks (recorded receipts and reads)", () => {
 
     it("ending on an unlisted designator: fails at check 1, not on the list", async () => {
       expect(reasonOf(await synthetic(UNLISTED_IMPL))).toBe("unlisted-code");
+    });
+
+    // S254 relay 2, item 2: an authorization the protocol skips changes no code, so it is skipped here and counted.
+    it("a block with one valid and one invalid authorization: the invalid one (another chain, or one that does not recover) is skipped and counted, never incomplete", async () => {
+      const cases: [string, (a: ReturnType<typeof privateKeyToAccount>) => Promise<unknown[]>][] = [
+        ["chain-id", async (a) => [rawOf(await a.signAuthorization({ chainId: 1, address: UNLISTED_IMPL, nonce: 2 }))]],
+        ["does-not-recover", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), r: `0x${"ff".repeat(32)}` }]],
+        ["signature", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), s: `0x${"ff".repeat(32)}` }]],
+        ["y-parity", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), yParity: "0x5" }]],
+        ["does-not-decode", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), address: "0x1234" }]],
+      ];
+      for (const [why, other] of cases) {
+        resetR11();
+        expect(await synthetic(LISTED_IMPL, other), why).toEqual({ pass: true });
+        expect(R11_STATS.skippedAuthorizations, why).toEqual({ [why]: 1 });
+      }
+    });
+
+    it("the same root's valid authorization in the other tx, for this chain or for chain 0, still counts: changed in the block", async () => {
+      for (const chainId of [42161, 0]) {
+        resetR11();
+        const v = await synthetic(LISTED_IMPL, async (a) => [rawOf(await a.signAuthorization({ chainId, address: UNLISTED_IMPL, nonce: 2 }))]);
+        expect(reasonOf(v), String(chainId)).toBe("code-changed");
+        expect(R11_STATS.skippedAuthorizations).toEqual({});
+      }
     });
   });
 
@@ -333,11 +375,11 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(await run(LISTED_TX, client(42161))).toEqual({ pass: true });
   });
 
-  it("data that does not decode: could not be completed (a block without a transaction list, an authorization that does not recover, a trace whose call does not decode)", async () => {
+  it("data that does not decode: could not be completed (a block without a transaction list, a type-4 tx without its list, a trace whose call does not decode)", async () => {
     expect(reasonOf(await run(LISTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: "x" } : undefined) })))).toBe("incomplete");
     resetR11();
-    const badAuth = { transactions: [{ hash: `0x${"22".repeat(32)}`, type: "0x4", authorizationList: [{ chainId: "0xa4b1", address: "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B", nonce: "0x0", yParity: "0x0", r: "0x0", s: "0x0" }] }] };
-    expect(reasonOf(await run(LISTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? badAuth : undefined) })))).toBe("incomplete");
+    const noList = { transactions: [{ hash: `0x${"22".repeat(32)}`, type: "0x4" }] };
+    expect(reasonOf(await run(LISTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? noList : undefined) })))).toBe("incomplete");
     resetR11();
     const badTrace = { to: DELEGATION_MANAGER, input: "0xcef6d209deadbeef" };
     expect(reasonOf(await run(TWO_IN_ONE, client(42161, { request: (a) => (a.method === "debug_traceTransaction" ? badTrace : undefined) })))).toBe("incomplete");

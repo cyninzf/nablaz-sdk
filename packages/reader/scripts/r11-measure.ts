@@ -115,6 +115,7 @@ const out = {
   transfers,
   rpc: { r11Calls: R11_STATS.calls, r11CallsTotal: totalCalls, perRedemption: +(totalCalls / Math.max(perEvent.length, 1)).toFixed(3), perTx: +(totalCalls / Math.max(byTx.size, 1)).toFixed(3) },
   cache: { hits: R11_STATS.hits, misses: R11_STATS.misses, hitRate: +(hits / Math.max(hits + misses, 1)).toFixed(4) },
+  skippedAuthorizations: R11_STATS.skippedAuthorizations,
   errors,
   seconds: Math.round((Date.now() - started) / 1000),
 };
