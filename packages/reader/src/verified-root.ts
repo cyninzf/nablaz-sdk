@@ -69,6 +69,16 @@ export class R11Transport extends Error {
   }
 }
 
+/** A fault in this rule's own code, or in local code a read runs (a TypeError and its kin, with no RPC code or HTTP
+ *  status anywhere in it): recorded as "incomplete", internal (S254 relay 4, item 7). */
+export class R11Internal extends Error {
+  readonly read: string;
+  constructor(read: string) {
+    super(`${read}: a fault in local code, not the RPC's answer`);
+    this.read = read;
+  }
+}
+
 /** JSON-RPC "method not found" and "method not supported" (EIP-1474). */
 export const METHOD_NOT_FOUND = -32601;
 export const METHOD_NOT_SUPPORTED = -32004;
@@ -84,11 +94,27 @@ const causes = (e: unknown) => {
 export function rpcCodeOf(e: unknown): number | undefined {
   return causes(e).map((x) => x.code).find((c): c is number => typeof c === "number");
 }
-/** Whether an RPC error is a definitive "the method is not supported" (relay 2, ruling 4). */
+/** Whether an RPC error is a definitive "the method is not supported" (relay 2, ruling 4): any code in the cause chain,
+ *  not only the outermost (S254 relay 4, item 7: an inner -32601 under an outer -32603 or 429 is definitive). */
 export function isDefinitiveRpcError(e: unknown): boolean {
-  const code = rpcCodeOf(e);
-  if (code === METHOD_NOT_FOUND || code === METHOD_NOT_SUPPORTED) return true;
-  return causes(e).some((x) => typeof x.status === "number" && (DEFINITIVE_HTTP as readonly number[]).includes(x.status));
+  const chain = causes(e);
+  if (chain.some((x) => x.code === METHOD_NOT_FOUND || x.code === METHOD_NOT_SUPPORTED)) return true;
+  return chain.some((x) => typeof x.status === "number" && (DEFINITIVE_HTTP as readonly number[]).includes(x.status));
+}
+/** A local fault: a TypeError, RangeError, ReferenceError or SyntaxError with no RPC code or HTTP status anywhere in its
+ *  cause chain. viem wraps a failed fetch (itself a TypeError) in an HttpRequestError, so that stays the transport's. */
+export function isLocalFault(e: unknown): boolean {
+  const chain = causes(e);
+  if (chain.some((x) => typeof x.code === "number" || typeof x.status === "number")) return false;
+  return e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError || e instanceof SyntaxError;
+}
+
+/** A hex answer a read returned: undefined or null stay undefined (no code, an empty slot); anything else must be hex
+ *  of at most `maxBytes`, or the data does not decode (definitive, S254 relay 4, item 7). */
+function hexAnswer(read: string, v: unknown, maxBytes?: number): Hex | undefined {
+  if (v === undefined || v === null) return undefined;
+  if (typeof v !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(v) || (maxBytes !== undefined && (v.length - 2) / 2 > maxBytes)) throw new R11Incomplete(`${read}: the answer does not decode`, read);
+  return v as Hex;
 }
 
 /** Runs a decode; a throw is the data not decoding (definitive). */
@@ -128,7 +154,7 @@ export function designatorTarget(code: Hex | undefined): Address | null {
 
 /** The address an ERC-1967 slot word holds; null for an empty slot or a word with high bits set. */
 export function slotAddress(word: Hex | undefined): Address | null {
-  if (!word) return null;
+  if (!word || word === "0x") return null;
   const v = BigInt(word);
   if (v === 0n || v >> 160n !== 0n) return null;
   return getAddress(toHex(v, { size: 20 }));
@@ -260,8 +286,10 @@ async function call<T>(kind: string, f: () => Promise<T>): Promise<T> {
   try {
     return await f();
   } catch (e) {
-    // Relay 2, ruling 4: "method not supported" is an answer; anything else is the transport's, after its retries.
+    // Relay 2, ruling 4: "method not supported" is an answer; a local fault is internal (relay 4, item 7); anything else
+    // is the transport's, after its retries.
     if (isDefinitiveRpcError(e)) throw new R11Incomplete(`${kind} is not supported by this RPC`, kind);
+    if (isLocalFault(e)) throw new R11Internal(kind);
     throw new R11Transport(kind);
   }
 }
@@ -275,7 +303,7 @@ export function verifiedImplementations(client: RootReader, chainId: number, lis
   return implMemo.get(String(chainId), async () => {
     const out = new Set<string>();
     for (const r of listedFor(chainId, list)) {
-      const code = await call("eth_getCode", () => client.getCode({ address: r.implementation }));
+      const code = hexAnswer("eth_getCode", await call("eth_getCode", () => client.getCode({ address: r.implementation })));
       if (!code || code === "0x" || keccak256(code) !== r.codeHash) return { closed: `${r.name} at ${r.implementation} does not have the listed code hash` };
       out.add(lc(r.implementation));
     }
@@ -292,20 +320,20 @@ type RootState =
 function rootState(client: RootReader, chainId: number, root: Address, block: bigint, verified: ReadonlySet<string>): Promise<RootState> {
   return rootMemo.get(`${chainId}:${lc(root)}:${block}`, async () => {
     // Check 1, as the transaction saw it: the end-of-block code at N (check 2 then pins it to N-1).
-    const codeAt = await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block }));
+    const codeAt = hexAnswer("eth_getCode", await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block })));
     const shape = codeShape(chainId, codeAt, verified);
     if (shape === "unlisted") return { verdict: fail("unlisted-code", "the root's code at the redemption block is not on the list") };
     let slotAt: Hex | undefined;
     if (shape === "proxy") {
-      slotAt = await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block }));
+      slotAt = hexAnswer("eth_getStorageAt", await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block })), 32);
       if (!slotListed(chainId, slotAt, verified)) return { verdict: fail("unlisted-code", "the pinned proxy's ERC-1967 slot does not hold a listed implementation") };
     }
     // Check 2: the same code (and slot) at N-1; for an EIP-7702 root, a difference is judged per tx (verifyRoot).
-    const codeBefore = await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block - 1n }));
+    const codeBefore = hexAnswer("eth_getCode", await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block - 1n })));
     const sameAsBefore = norm(codeBefore) === norm(codeAt);
     if (shape === "proxy") {
       if (!sameAsBefore) return { verdict: fail("code-changed", "the proxy root's code at N-1 differs from its code at N") };
-      const slotBefore = await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block - 1n }));
+      const slotBefore = hexAnswer("eth_getStorageAt", await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block - 1n })), 32);
       if (slotAddress(slotBefore) === null || lc(slotAddress(slotBefore)!) !== lc(slotAddress(slotAt)!)) return { verdict: fail("code-changed", "the proxy's implementation at N-1 differs from N") };
       // A change and a change back inside block N leaves N-1 and N equal; the first change emits Upgraded (listed code
       // upgrades through ERC1967Utils). Kept per tx: check 3 names an Upgraded in the redemption's own tx.
@@ -436,6 +464,7 @@ export async function verifyRoot(
     // Check 5 (relay 2, ruling 4): fail closed and keep indexing; never rethrown.
     if (e instanceof R11Incomplete) return incomplete(e.message, e.read, "definitive");
     if (e instanceof R11Transport) return incomplete(e.message, e.read, "transport");
+    if (e instanceof R11Internal) return incomplete(e.message, e.read, "internal");
     // Not a read: a fault in this code (S254 relay 3). Still closed; its own failure value, never a transport report.
     return incomplete("the rule failed before it could finish", "none", "internal");
   }

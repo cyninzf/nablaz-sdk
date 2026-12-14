@@ -52,7 +52,7 @@ const TWO_IN_ONE = "0x75b167e4ce66a4016256f81e70d71c31c4842d18a554b236ffde98974b
 const rootOf = (tx: string) => decodeRedeemedDelegation(receipts[tx]!.logs.find((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC)!).rootDelegator;
 
 /** The recorded reads, with some replaced: `code` and `slot` by (address, block); `fail` throws on the n-th read. */
-function client(chainId: number, o: { code?: Record<string, Hex>; slot?: Record<string, Hex>; request?: (a: { method: string; params: unknown[] }) => unknown; failAt?: number; failIf?: (what: string) => boolean; failCode?: number; failStatus?: number; seen?: string[] } = {}): RootReader {
+function client(chainId: number, o: { code?: Record<string, Hex>; slot?: Record<string, Hex>; request?: (a: { method: string; params: unknown[] }) => unknown; failAt?: number; failIf?: (what: string) => boolean; failCode?: number; failStatus?: number; failWith?: (m: string) => unknown; seen?: string[] } = {}): RootReader {
   const base = replaying(chainId, reads);
   let n = 0;
   const step = (what: string) => {
@@ -60,7 +60,9 @@ function client(chainId: number, o: { code?: Record<string, Hex>; slot?: Record<
     // A transport failure by default; with failCode, a JSON-RPC error with that code; with failStatus, an HTTP error
     // with that status under a wrapping error (as viem carries them).
     const err = (m: string) =>
-      o.failStatus !== undefined
+      o.failWith
+        ? o.failWith(m)
+        : o.failStatus !== undefined
         ? Object.assign(new Error(`wrapped: ${m}`), { cause: Object.assign(new Error(m), { status: o.failStatus }) })
         : Object.assign(new Error(m), o.failCode === undefined ? {} : { code: o.failCode });
     if (o.failIf?.(what)) throw err(`injected RPC failure (${what})`);
@@ -480,6 +482,42 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     // Every failure value an "incomplete" verdict can carry, and only "transport" is ever sent.
     for (const failure of ["definitive", "internal"]) expect(await reportR11Incomplete({ id: failure, chainId: 1, blockNumber: 1n, txHash: "0x1", root: "0x2", read: "r", failure, detail: "" }, { SENTRY_DSN: "https://k@o1.example.invalid/1" }, (async () => new Response("{}")) as typeof fetch)).toBe(false);
     expect(await reportR11Incomplete({ id: "t", chainId: 1, blockNumber: 1n, txHash: "0x1", root: "0x2", read: "r", failure: "transport", detail: "" }, { SENTRY_DSN: "https://k@o1.example.invalid/1" }, (async () => new Response("{}")) as typeof fetch)).toBe(true);
+  });
+
+  // S254 relay 4, item 7: failure kinds.
+  it("a local TypeError (or RangeError) thrown inside a read, with no RPC code or status: internal, not transport", async () => {
+    for (const make of [(m: string) => new TypeError(m), (m: string) => new RangeError(m)])
+      await everyRead(LISTED_TX, (k) => ({ failAt: k, failWith: make }), (v, why) => expect(v, why).toMatchObject({ pass: false, reason: "incomplete", failure: "internal" }));
+    // A failed fetch is a TypeError that viem wraps in an error with an HTTP context: the transport's.
+    resetR11();
+    const wrapped = (m: string) => Object.assign(new Error(`HTTP request failed: ${m}`), { status: undefined, cause: new TypeError("fetch failed") });
+    expect(await run(LISTED_TX, client(42161, { failAt: 1, failWith: wrapped }))).toMatchObject({ failure: "transport" });
+    resetR11();
+    const withStatus = (m: string) => Object.assign(new TypeError(m), { status: 503 });
+    expect(await run(LISTED_TX, client(42161, { failAt: 1, failWith: withStatus }))).toMatchObject({ failure: "transport" });
+  });
+
+  it("a nested RPC error code is read through the cause chain: an inner -32601 or -32004 under an outer -32603 or 429 is definitive", async () => {
+    for (const outer of [-32603, 429])
+      for (const inner of [-32601, -32004]) {
+        resetR11();
+        const nested = (m: string) => Object.assign(new Error(m), { code: outer, cause: Object.assign(new Error("inner"), { cause: Object.assign(new Error("innermost"), { code: inner }) }) });
+        expect(await run(LISTED_TX, client(42161, { failAt: 1, failWith: nested })), `${outer}/${inner}`).toMatchObject({ reason: "incomplete", failure: "definitive" });
+      }
+  });
+
+  it("malformed data a read returns is definitive, not internal: a proxy slot that is not hex or is longer than a word, code that is not hex", async () => {
+    for (const bad of ["0xzz", "0x" + "00".repeat(33), "12345", "0x1"]) {
+      resetR11();
+      expect(await run(PROXY_TX, client(8453, { slot: { [at(PROXY_TX)]: bad as Hex } })), bad).toMatchObject({ reason: "incomplete", failure: "definitive", read: "eth_getStorageAt" });
+    }
+    for (const bad of ["0xnothex", "0xabc"]) {
+      resetR11();
+      expect(await run(LISTED_TX, client(42161, { code: { [at(LISTED_TX)]: bad as Hex } })), bad).toMatchObject({ reason: "incomplete", failure: "definitive", read: "eth_getCode" });
+    }
+    resetR11();
+    // An empty slot word ("0x") is an empty slot: not on the list, not incomplete.
+    expect(reasonOf(await run(PROXY_TX, client(8453, { slot: { [at(PROXY_TX)]: "0x" } })))).toBe("unlisted-code");
   });
 
   it("a failed read is not cached: the same root at the same block passes once the RPC answers", async () => {

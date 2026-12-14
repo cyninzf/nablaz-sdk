@@ -137,11 +137,14 @@ cannot be DelegationManager roots, because each reverts when handed a call.
    process and restarts the machine. One bad answer that never clears would hold the whole reader down.
 
    The same reason is recorded for a definitive answer, read once:
-   - the RPC says the method is not supported: JSON-RPC -32601 or -32004, or HTTP 404, 405 or 501;
-   - the data does not decode: calldata, a trace, a block's transactions, or a type-4 transaction without its list;
+   - the RPC says the method is not supported: JSON-RPC -32601 or -32004, or HTTP 404, 405 or 501, anywhere in the
+     error's cause chain (an inner -32601 under an outer -32603 counts);
+   - the data does not decode: calldata, a trace, a block's transactions, a type-4 transaction without its list, or
+     an answer that is not hex (code, or a slot word that is not hex or is longer than 32 bytes);
    - no redeemDelegations batch in the transaction names the root.
 
-   A fault in the rule's own code, not in a read, is also "the check could not be completed", with failure
+   A fault in the rule's own code, or a local TypeError, RangeError, ReferenceError or SyntaxError inside a read with
+   no RPC code or HTTP status in it (S254 relay 4, item 7), is also "the check could not be completed", with failure
    `internal`: its own value in `r11_incomplete`, never `transport`, and never sent to Sentry (S254 relay 3).
 
    **Where the count lives.** Each such root is one row of the Ponder table `r11_incomplete`, in the reader's
