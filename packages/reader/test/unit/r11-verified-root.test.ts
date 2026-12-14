@@ -186,10 +186,10 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(v.pass ? "" : v.detail).toMatch(/another transaction/);
   });
 
-  it("the recorded block 532,609,913 plus another tx holding a copy of its authorization that does not recover (r out of range) or names chain 1: passes, the copy skipped and counted", async () => {
+  it("the recorded block 532,609,913 plus another tx holding a copy of its authorization that does not recover (r = 5, on no curve point), has r out of range, or names chain 1: passes, the copy skipped and counted", async () => {
     const block = authBlock() as unknown as { transactions: { hash: string; type: string; authorizationList?: Record<string, string>[] }[] };
     const own = block.transactions.find((t) => t.type === "0x4")!;
-    for (const [why, bad] of [["does-not-recover", { r: `0x${"ff".repeat(32)}` }], ["chain-id", { chainId: "0x1" }]] as const) {
+    for (const [why, bad] of [["does-not-recover", { r: "0x5" }], ["signature", { r: `0x${"ff".repeat(32)}` }], ["chain-id", { chainId: "0x1" }]] as const) {
       resetR11();
       const other = { ...own, hash: `0x${"ab".repeat(32)}`, authorizationList: own.authorizationList!.map((a) => ({ ...a, ...bad })) };
       const v = await run(REPOINTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [...block.transactions, other] } : undefined) }));
@@ -328,19 +328,45 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     });
 
     // S254 relay 2, item 2: an authorization the protocol skips changes no code, so it is skipped here and counted.
-    it("a block with one valid and one invalid authorization: the invalid one (another chain, or one that does not recover) is skipped and counted, never incomplete", async () => {
+    it("a block with one valid and one invalid authorization: the complete, provably invalid one (another chain, does not recover, r or s out of range, bad y-parity) is skipped and counted, never incomplete", async () => {
       const cases: [string, (a: ReturnType<typeof privateKeyToAccount>) => Promise<unknown[]>][] = [
         ["chain-id", async (a) => [rawOf(await a.signAuthorization({ chainId: 1, address: UNLISTED_IMPL, nonce: 2 }))]],
-        ["does-not-recover", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), r: `0x${"ff".repeat(32)}` }]],
+        ["does-not-recover", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), r: "0x5" }]],
         ["signature", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), s: `0x${"ff".repeat(32)}` }]],
+        ["signature", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), r: `0x${"ff".repeat(32)}` }]],
         ["y-parity", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), yParity: "0x5" }]],
-        ["does-not-decode", async (a) => [{ ...rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })), address: "0x1234" }]],
       ];
       for (const [why, other] of cases) {
         resetR11();
         expect(await synthetic(LISTED_IMPL, other), why).toEqual({ pass: true });
         expect(R11_STATS.skippedAuthorizations, why).toEqual({ [why]: 1 });
       }
+    });
+
+    // S254 relay 5, item 1: an entry missing a field, or one that does not parse, is not an invalid authorization.
+    it("an authorization entry missing a field or not parsing in another tx: incomplete (definitive), never skipped", async () => {
+      const bad: [string, (r: Record<string, string>) => unknown][] = [
+        ["address too short", (r) => ({ ...r, address: "0x1234" })],
+        ["no address", ({ address: _, ...r }) => r],
+        ["no r", ({ r: _, ...r }) => r],
+        ["no s", ({ s: _, ...r }) => r],
+        ["no nonce", ({ nonce: _, ...r }) => r],
+        ["no chainId", ({ chainId: _, ...r }) => r],
+        ["no yParity and no v", ({ yParity: _, ...r }) => r],
+        ["nonce not hex", (r) => ({ ...r, nonce: "12" })],
+        ["s longer than 32 bytes", (r) => ({ ...r, s: `0x1${"00".repeat(32)}` })],
+        ["not an object", () => "0xdeadbeef"],
+        ["null", () => null],
+      ];
+      for (const [why, f] of bad) {
+        resetR11();
+        const v = await synthetic(LISTED_IMPL, async (a) => [f(rawOf(await a.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 2 })) as Record<string, string>)]);
+        expect(v, why).toMatchObject({ pass: false, reason: "incomplete", failure: "definitive", read: "eth_getBlockByNumber" });
+        expect(R11_STATS.skippedAuthorizations, why).toEqual({});
+      }
+      // v in place of yParity is complete.
+      resetR11();
+      expect(await synthetic(LISTED_IMPL, async (a) => [(({ yParity, ...r }) => ({ ...r, v: yParity }))(rawOf(await a.signAuthorization({ chainId: 1, address: UNLISTED_IMPL, nonce: 2 })))])).toEqual({ pass: true });
     });
 
     // S254 relay 4, item 8: nonces stay bigint; one at 2^64 - 1 or above is invalid (skipped and counted).
@@ -780,6 +806,28 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     });
     expect(store.rows(schema.r11Incomplete).length).toBe(1);
     expect(posts.length).toBe(1);
+  });
+
+  // S254 relay 5, item 1.
+  it("the recorded 0x75b167e4… receipt with another type-4 tx in its block carrying a malformed authorization: both payments get no terms, one incomplete row (definitive)", async () => {
+    const r = receipts[TWO_IN_ONE]!;
+    const seen: string[] = [];
+    await index(TWO_IN_ONE, { seen });
+    expect(seen).toContain("eth_getBlockByNumber"); // its root is an EIP-7702 root: R11 reads the block
+    const recorded = (a: { method: string; params: unknown[] }) => reads[replayKey("request", { chainId: r.chainId, ...a })] as { transactions: unknown[] };
+    const malformed = { hash: `0x${"99".repeat(32)}`, type: "0x4", authorizationList: [{ chainId: "0xa4b1", address: "0x1234", nonce: "0x0", yParity: "0x0", r: "0x1", s: "0x1" }] };
+    const { payments, redemptions, incomplete } = await index(TWO_IN_ONE, {
+      request: (a) => (a.method === "eth_getBlockByNumber" ? { ...recorded(a), transactions: [...recorded(a).transactions, malformed] } : undefined),
+    });
+    expect(payments.map((p) => [p.assignment, p.permissionId, p.rootCheck])).toEqual([
+      ["unverified-root", null, "incomplete"],
+      ["unverified-root", null, "incomplete"],
+    ]);
+    expect(redemptions.map((x) => [x.rootCheck, x.enforcers, x.hadTransfer, x.possiblyMoved])).toEqual([
+      ["incomplete", [], false, false],
+      ["incomplete", [], false, false],
+    ]);
+    expect(incomplete.map((x) => [x.read, x.failure])).toEqual([["eth_getBlockByNumber", "definitive"]]);
   });
 
   // S254 relay 4, item 3.

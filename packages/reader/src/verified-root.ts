@@ -370,7 +370,8 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
 
 export type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: Hex; v?: Hex; r: Hex; s: Hex };
 
-const SECP256K1_HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
+const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
+const SECP256K1_HALF_N = SECP256K1_N / 2n;
 /** EIP-7702: an authorization whose nonce is 2^64 - 1 or more is invalid (the authority's nonce could not be bumped). */
 const NONCE_LIMIT = 2n ** 64n - 1n;
 
@@ -381,31 +382,51 @@ export function authorityOf(a: RawAuth): Promise<Address> {
   const chainId = BigInt(a.chainId);
   const nonce = BigInt(a.nonce);
   const hash = keccak256(concatHex(["0x05", toRlp([chainId ? numberToHex(chainId) : "0x", getAddress(a.address), nonce ? numberToHex(nonce) : "0x"])]));
-  return recoverAddress({ hash, signature: { r: a.r, s: a.s, yParity: Number(BigInt(a.yParity ?? a.v ?? "0x0")) } });
+  return recoverAddress({ hash, signature: { r: toHex(BigInt(a.r), { size: 32 }), s: toHex(BigInt(a.s), { size: 32 }), yParity: Number(BigInt(a.yParity ?? a.v!)) } });
 }
 
-/** Why the protocol skips an authorization (EIP-7702: it is invalid and changes no code), or null if it may apply.
+const QUANTITY = /^0x[0-9a-fA-F]{1,64}$/;
+const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
+
+/** S254 relay 5, item 1: an authorization entry with every field present and parseable, or a throw (definitive): an
+ *  entry missing a field, or one that does not parse, is not an invalid authorization. The reader cannot tell what it
+ *  was, so the block's evidence is incomplete. chainId, nonce, yParity (or v), r, s: hex quantities of at most 32
+ *  bytes; address: 20 bytes. */
+export function parsedAuthorization(a: unknown): RawAuth {
+  const x = a as Record<string, unknown> | null;
+  const y = x?.yParity ?? x?.v;
+  const ok =
+    x !== null &&
+    typeof x === "object" &&
+    [x.chainId, x.nonce, x.r, x.s, y].every((v) => typeof v === "string" && QUANTITY.test(v)) &&
+    typeof x.address === "string" &&
+    ADDRESS.test(x.address);
+  if (!ok) throw new R11Incomplete("eth_getBlockByNumber: an EIP-7702 authorization is missing a field or does not parse", "eth_getBlockByNumber");
+  return { chainId: x.chainId as Hex, address: x.address as Address, nonce: x.nonce as Hex, yParity: y as Hex, r: x.r as Hex, s: x.s as Hex };
+}
+
+/** Why the protocol skips a complete authorization (EIP-7702: it is invalid and changes no code), or null if it may
+ *  apply: a chain id neither 0 nor this chain's, a nonce of 2^64 - 1 or more, a y-parity other than 0 or 1, r or s
+ *  zero or not below secp256k1n, or s above secp256k1n / 2. One that does not recover is skipped by the caller.
  *  Only what can be read from the block: the authority's nonce at that point is not checked, so an authorization
  *  the protocol skipped for its nonce still counts here (the rule stays closed for it). */
 export function authorizationSkip(a: RawAuth, chainId: number): string | null {
-  try {
-    const c = BigInt(a.chainId);
-    if (c !== 0n && c !== BigInt(chainId)) return "chain-id";
-    if (BigInt(a.nonce) >= NONCE_LIMIT) return "nonce";
-    const y = BigInt(a.yParity ?? a.v ?? "0x0");
-    if (y !== 0n && y !== 1n) return "y-parity";
-    if (BigInt(a.s) > SECP256K1_HALF_N || BigInt(a.s) === 0n || BigInt(a.r) === 0n) return "signature";
-    getAddress(a.address);
-    return null;
-  } catch {
-    return "does-not-decode";
-  }
+  const c = BigInt(a.chainId);
+  if (c !== 0n && c !== BigInt(chainId)) return "chain-id";
+  if (BigInt(a.nonce) >= NONCE_LIMIT) return "nonce";
+  const y = BigInt(a.yParity ?? a.v!);
+  if (y !== 0n && y !== 1n) return "y-parity";
+  const r = BigInt(a.r);
+  const s = BigInt(a.s);
+  if (r === 0n || s === 0n || r >= SECP256K1_N || s > SECP256K1_HALF_N) return "signature";
+  return null;
 }
 
 /** Every EIP-7702 authority in a block's type-4 transactions, with the hashes of the txs that carry an authorization
  *  for it (lowercased), and the hashes of every tx in the block. S254 relay 4, item 1: the block must list full
  *  transaction objects, each with a hash and a type; a hash in place of an object, or an entry without a hash or a
- *  type, does not decode (definitive), never a pass. The caller checks the redemption's own tx is among them. An authorization the protocol skips (S254 relay 2, item 2: one that does not recover, or for
+ *  type, does not decode (definitive), never a pass. The caller checks the redemption's own tx is among them. An entry missing a field or not parsing is incomplete
+ *  (definitive, S254 relay 5, item 1). A complete authorization the protocol skips (one that does not recover, or for
  *  another chain) is skipped here too and counted in R11_STATS.skippedAuthorizations; it is never "incomplete". */
 function blockAuthorities(client: RootReader, chainId: number, block: bigint, blockHash: Hex): Promise<BlockEvidence> {
   return blockAuthMemo.get(blockKey(chainId, block, blockHash), async () => {
@@ -421,7 +442,8 @@ function blockAuthorities(client: RootReader, chainId: number, block: bigint, bl
       txs.add(lc(tx.hash));
       if (BigInt(tx.type) !== 4n) continue;
       if (!Array.isArray(tx.authorizationList)) throw new R11Incomplete("a type-4 transaction without an authorization list", "eth_getBlockByNumber");
-      for (const a of tx.authorizationList) {
+      for (const entry of tx.authorizationList) {
+        const a = parsedAuthorization(entry);
         const skip = authorizationSkip(a, chainId);
         if (skip) {
           count(R11_STATS.skippedAuthorizations, skip);

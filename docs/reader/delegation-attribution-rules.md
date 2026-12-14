@@ -114,12 +114,17 @@ cannot be DelegationManager roots, because each reverts when handed a call.
      anywhere in block N fails.
 
      **Invalid authorizations** (S254 relay 2, item 2). The protocol skips an authorization that is not valid, and
-     it changes no code. R11 skips the same ones and never records them as "incomplete". An authorization is
-     skipped if:
+     it changes no code. R11 skips the same ones and never records them as "incomplete". A complete authorization
+     is skipped if:
      - it does not recover;
      - its chainId is neither 0 nor this chain;
-     - its nonce is 2^64 - 1 or more (kept as an integer, never rounded), its y-parity is not 0 or 1, or its s is above secp256k1n/2 or r or s is 0;
-     - a field does not decode.
+     - its nonce is 2^64 - 1 or more (kept as an integer, never rounded);
+     - its y-parity is not 0 or 1;
+     - r or s is 0, r or s is not below secp256k1n, or s is above secp256k1n/2.
+
+     **Incomplete authorizations** (S254 relay 5, item 1). An entry missing a field (chainId, address, nonce,
+     yParity or v, r, s), or one whose fields do not parse, is not an invalid authorization: the reader cannot tell
+     what it was. The redemption is "the check could not be completed" (definitive). It is never skipped.
 
      Each skip is counted by kind in the measurement stats (`skippedAuthorizations`). The authority's nonce at that
      point in the block is not read. An authorization the protocol skipped for a stale nonce still counts here, which
