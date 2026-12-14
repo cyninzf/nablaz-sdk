@@ -561,6 +561,27 @@ export const externalRedemptions = onchainTable(
   }),
 );
 
+/** R11 (S254 relay 2, ruling 4): one row per root whose check could not be completed in a redemption tx, with the read
+ *  that failed. "transport": the read still failed after Ponder's retries and the grounding fallback; "definitive":
+ *  the RPC said the method is not supported, or the data did not decode. The redemption's rows carry
+ *  root_check "incomplete" (closed). Rebuilt with every other table on a reindex, which re-runs each check. */
+export const r11Incomplete = onchainTable(
+  "r11_incomplete",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-tx-root
+    chainId: t.integer().notNull(),
+    blockNumber: t.bigint().notNull(),
+    txHash: t.hex().notNull(),
+    root: t.hex().notNull(),
+    read: t.text().notNull(),
+    failure: t.text().notNull(), // "transport" | "definitive"
+    detail: t.text().notNull(),
+  }),
+  (t) => ({
+    byFailure: index().on(t.chainId, t.failure),
+  }),
+);
+
 /** Agent Credit Lines Borrowed / Repaid / Defaulted at a configured lender. */
 export const creditLineEvents = onchainTable(
   "credit_line_events",

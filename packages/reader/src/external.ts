@@ -2,7 +2,7 @@
 // DelegationManager, Agent Credit Lines. Labels from src/labels.ts; the reproduce column from src/oneliners.ts.
 
 import { ponder, type Context } from "ponder:registry";
-import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissionEvents, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
+import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissionEvents, externalPermissions, externalRedemptions, feedbacks, r11Incomplete, railSettlements } from "ponder:schema";
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
 import { assignBatchTransfers, delegationHash, hopOf, redemptionFlags, type Delegation, type ReceiptLogLike } from "./delegation";
@@ -10,6 +10,7 @@ import { assignmentEvidence } from "./standard-tokens";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { LABEL, SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
 import { verifyRoots, type R11Verdict } from "./verified-root";
+import { reportR11Incomplete } from "./r11-report";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
 
 type LogLike = { address: Address; topics: readonly (Hex | null)[]; logIndex: number };
@@ -165,6 +166,16 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     logs,
   });
   const verdictOf = (root: Address): R11Verdict => verdicts.get(lc(root)) ?? { pass: false, reason: "incomplete", detail: "no verdict for this root" };
+  // S254 relay 2, ruling 4: a check that could not be completed is counted in r11_incomplete (persistent, one row per
+  // chain, tx and root, whichever handler of the tx gets there first) and a transport row is reported to Sentry once.
+  for (const [root, v] of verdicts) {
+    if (v.pass || v.reason !== "incomplete" || !v.failure) continue;
+    const id = `${chainId}-${ev.txHash}-${root}`;
+    if (await context.db.find(r11Incomplete, { id })) continue;
+    const row = { id, chainId, blockNumber: event.block.number, txHash: ev.txHash, root: root as Hex, read: v.read ?? "none", failure: v.failure, detail: v.detail };
+    await context.db.insert(r11Incomplete).values(row).onConflictDoNothing();
+    void reportR11Incomplete(row);
+  }
   const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, { ...evidenceIn, rootCheck: verdictOf });
   // R11: this redemption's chain runs from its root delegator; failing, its delegation's terms are not read.
   const r11 = verdictOf(rootDelegator);

@@ -29,10 +29,14 @@
 //    holds no TryExecuteUnsuccessful(uint256,bytes) from R. The modes come from the tx's own calldata when it is one
 //    redeemDelegations call that covers every root link in the receipt, else from a debug_traceTransaction callTracer
 //    trace (every successful redeemDelegations frame to the manager).
-// 5. "The check could not be completed" (incomplete), never a pass, only on a definitive answer (S254 ruling 4): the
-//    RPC says the method is not supported (-32601), the data does not decode, or no redeemDelegations batch in the tx
-//    names the root. A transport failure (timeout, rate limit, 5xx, connection, a null block or trace) is not an
-//    answer: it is rethrown, so the handler fails and writes nothing, as R6 and R13 do (src/standard-tokens.ts).
+// 5. "The check could not be completed" (incomplete), never a pass (S254 ruling 4 as revised, relay 2). Two kinds:
+//    - definitive: the RPC says the method is not supported (-32601, -32004, HTTP 404/405/501), the data does not
+//      decode, or no redeemDelegations batch in the tx names the root;
+//    - transport: a read that still fails after Ponder's own retries (up to 10 attempts with backoff) and the reader's
+//      grounding-RPC fallback (src/rpc.ts): a timeout, rate limit, 5xx, connection error, a null block or trace.
+//    Neither is rethrown, so one persistent bad answer never holds the reader down (a handler throw is a process exit
+//    and a machine restart in Ponder 0.18.6). The verdict names the read and the kind; src/external.ts stores each in
+//    r11_incomplete and reports a transport row to Sentry (src/r11-report.ts). R6 and R13 still rethrow.
 
 import { decodeAbiParameters, getAddress, keccak256, parseAbiParameters, size, slice, stringToHex, toFunctionSelector, toHex, type Address, type Hex } from "viem";
 import { recoverAuthorizationAddress } from "viem/utils";
@@ -41,20 +45,50 @@ import { DELEGATION_MANAGER, ERC1967_IMPLEMENTATION_SLOT, PINNED_PROXY, VERIFIED
 
 /** Why a redemption failed R11, one per check (src/api/read.ts R11_REASON words each). */
 export type R11Reason = "unlisted-code" | "code-changed" | "upgraded" | "try-mode" | "incomplete";
-export type R11Verdict = { pass: true } | { pass: false; reason: R11Reason; detail: string };
+/** On an "incomplete" verdict: which read, and whether the answer was definitive or the transport's. */
+export type R11Failure = "definitive" | "transport";
+export type R11Verdict = { pass: true } | { pass: false; reason: R11Reason; detail: string; read?: string; failure?: R11Failure };
 
 const PASS: R11Verdict = { pass: true };
 
-/** A definitive answer that leaves a check unfinished: recorded as "incomplete". Any other error is rethrown. */
-export class R11Incomplete extends Error {}
+/** A definitive answer that leaves a check unfinished: recorded as "incomplete", definitive. */
+export class R11Incomplete extends Error {
+  readonly read: string;
+  constructor(message: string, read: string) {
+    super(message);
+    this.read = read;
+  }
+}
+/** A read that failed after the transport's own retries: recorded as "incomplete", transport. Its cause is not kept:
+ *  an RPC error can carry its endpoint. */
+export class R11Transport extends Error {
+  readonly read: string;
+  constructor(read: string) {
+    super(`${read} failed after the transport's retries`);
+    this.read = read;
+  }
+}
 
-/** JSON-RPC "method not found" (EIP-1474). */
+/** JSON-RPC "method not found" and "method not supported" (EIP-1474). */
 export const METHOD_NOT_FOUND = -32601;
+export const METHOD_NOT_SUPPORTED = -32004;
+/** HTTP statuses that say the method is not there: Method Not Allowed, Not Found, Not Implemented. */
+export const DEFINITIVE_HTTP = [404, 405, 501] as const;
 
+const causes = (e: unknown) => {
+  const out: { code?: unknown; status?: unknown }[] = [];
+  for (let x = e as { code?: unknown; status?: unknown; cause?: unknown } | undefined, i = 0; x && typeof x === "object" && i < 10; x = x.cause as typeof x, i++) out.push(x);
+  return out;
+};
 /** The JSON-RPC code of an error, or of any error in its cause chain (viem wraps the transport's error). */
 export function rpcCodeOf(e: unknown): number | undefined {
-  for (let x = e as { code?: unknown; cause?: unknown } | undefined, i = 0; x && i < 10; x = x.cause as typeof x, i++) if (typeof x.code === "number") return x.code;
-  return undefined;
+  return causes(e).map((x) => x.code).find((c): c is number => typeof c === "number");
+}
+/** Whether an RPC error is a definitive "the method is not supported" (relay 2, ruling 4). */
+export function isDefinitiveRpcError(e: unknown): boolean {
+  const code = rpcCodeOf(e);
+  if (code === METHOD_NOT_FOUND || code === METHOD_NOT_SUPPORTED) return true;
+  return causes(e).some((x) => typeof x.status === "number" && (DEFINITIVE_HTTP as readonly number[]).includes(x.status));
 }
 
 /** Runs a decode; a throw is the data not decoding (definitive). */
@@ -63,10 +97,11 @@ function decoded<T>(what: string, f: () => T): T {
     return f();
   } catch (e) {
     if (e instanceof R11Incomplete) throw e;
-    throw new R11Incomplete(`${what} does not decode`);
+    throw new R11Incomplete(`${what} does not decode`, what);
   }
 }
 const fail = (reason: R11Reason, detail: string): R11Verdict => ({ pass: false, reason, detail });
+const incomplete = (detail: string, read: string, failure: R11Failure): R11Verdict => ({ pass: false, reason: "incomplete", detail, read, failure });
 
 /** Upgraded(address indexed implementation): ERC-1967 (OpenZeppelin ERC1967Utils). */
 export const UPGRADED_TOPIC: Hex = keccak256(stringToHex("Upgraded(address)"));
@@ -167,9 +202,9 @@ export function rootLinks(logs: readonly ReceiptLogLike[], manager: Address): Re
 /** Check 4 by mode: the exec types the tx ran this root's batches with. None found: the check cannot be completed. */
 export function tryModeVerdict(batches: readonly { root: Address; mode: Hex }[], root: Address): R11Verdict {
   const mine = batches.filter((b) => lc(b.root) === lc(root));
-  if (mine.length === 0) return fail("incomplete", "no redeemDelegations batch in the transaction names this root");
+  if (mine.length === 0) return incomplete("no redeemDelegations batch in the transaction names this root", "redeemDelegations batches", "definitive");
   if (mine.some((b) => execTypeOf(b.mode) === EXEC_TRY)) return fail("try-mode", "a batch of this root ran with exec type 0x01 (try)");
-  if (mine.some((b) => execTypeOf(b.mode) !== EXEC_DEFAULT)) return fail("incomplete", "a batch of this root ran with an unknown exec type");
+  if (mine.some((b) => execTypeOf(b.mode) !== EXEC_DEFAULT)) return incomplete("a batch of this root ran with an unknown exec type", "redeemDelegations batches", "definitive");
   return PASS;
 }
 
@@ -225,16 +260,16 @@ async function call<T>(kind: string, f: () => Promise<T>): Promise<T> {
   try {
     return await f();
   } catch (e) {
-    // S254 ruling 4: only "method not supported" is an answer; anything else is the transport, rethrown.
-    if (rpcCodeOf(e) === METHOD_NOT_FOUND) throw new R11Incomplete(`${kind} is not supported by this RPC`);
-    throw e;
+    // Relay 2, ruling 4: "method not supported" is an answer; anything else is the transport's, after its retries.
+    if (isDefinitiveRpcError(e)) throw new R11Incomplete(`${kind} is not supported by this RPC`, kind);
+    throw new R11Transport(kind);
   }
 }
 
 /**
  * Check 1's start-up half: the chain's listed implementations whose code hash matches the list, once per chain per
  * process. One mismatch, or a listed implementation with no code, closes the rule for the chain. A read error rejects
- * (not cached): rethrown, or "incomplete" for a method the RPC does not support.
+ * (not cached), and the caller records "incomplete".
  */
 export function verifiedImplementations(client: RootReader, chainId: number, list: readonly VerifiedDelegator[] = VERIFIED_DELEGATORS) {
   return implMemo.get(String(chainId), async () => {
@@ -276,8 +311,8 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
       // upgrades through ERC1967Utils). Kept per tx: check 3 names an Upgraded in the redemption's own tx.
       const b = toHex(block);
       const logs = await call("eth_getLogs", () => client.request({ method: "eth_getLogs", params: [{ address: root, fromBlock: b, toBlock: b, topics: [UPGRADED_TOPIC] }] }));
-      if (logs === null || logs === undefined) throw new Error("eth_getLogs: no answer");
-      if (!Array.isArray(logs)) throw new R11Incomplete("eth_getLogs: the answer is not a list");
+      if (logs === null || logs === undefined) throw new R11Transport("eth_getLogs");
+      if (!Array.isArray(logs)) throw new R11Incomplete("eth_getLogs: the answer is not a list", "eth_getLogs");
       return { kind: "proxy", verdict: null, upgradeTxs: logs.map((l: { transactionHash?: string }) => lc(String(l.transactionHash))) };
     }
     return { kind: "eip7702", verdict: null, sameAsBefore };
@@ -291,20 +326,20 @@ type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: Hex; v?: 
 function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
   return blockAuthMemo.get(`${chainId}:${block}`, async () => {
     const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { transactions?: unknown[] } | null;
-    if (!b) throw new Error("eth_getBlockByNumber: no block"); // a null block is the transport's: retried
-    if (!Array.isArray(b.transactions)) throw new R11Incomplete("eth_getBlockByNumber: the block's transactions do not decode");
+    if (!b) throw new R11Transport("eth_getBlockByNumber"); // a null block is the transport's
+    if (!Array.isArray(b.transactions)) throw new R11Incomplete("eth_getBlockByNumber: the block's transactions do not decode", "eth_getBlockByNumber");
     const out = new Map<string, Set<string>>();
     for (const tx of b.transactions as { hash?: string; type?: string; authorizationList?: RawAuth[] }[]) {
       if (typeof tx !== "object" || lc(String(tx.type)) !== "0x4") continue;
-      if (!Array.isArray(tx.authorizationList)) throw new R11Incomplete("a type-4 transaction without an authorization list");
-      if (typeof tx.hash !== "string") throw new R11Incomplete("a type-4 transaction without a hash");
+      if (!Array.isArray(tx.authorizationList)) throw new R11Incomplete("a type-4 transaction without an authorization list", "eth_getBlockByNumber");
+      if (typeof tx.hash !== "string") throw new R11Incomplete("a type-4 transaction without a hash", "eth_getBlockByNumber");
       for (const a of tx.authorizationList) {
         const authorization = decoded("an EIP-7702 authorization", () => ({ chainId: Number(BigInt(a.chainId)), address: getAddress(a.address), nonce: Number(BigInt(a.nonce)), r: a.r, s: a.s, yParity: Number(BigInt(a.yParity ?? a.v ?? "0x0")) }));
         let who: Address;
         try {
           who = await recoverAuthorizationAddress({ authorization });
         } catch {
-          throw new R11Incomplete("an EIP-7702 authorization does not recover");
+          throw new R11Incomplete("an EIP-7702 authorization does not recover", "eth_getBlockByNumber");
         }
         out.set(lc(who), new Set([...(out.get(lc(who)) ?? []), lc(tx.hash)]));
       }
@@ -325,8 +360,8 @@ function txBatches(client: RootReader, chainId: number, manager: Address, tx: Re
       if (direct.length === links) return direct;
     }
     const trace = await call("debug_traceTransaction", () => client.request({ method: "debug_traceTransaction", params: [tx.hash, { tracer: "callTracer" }] }));
-    if (trace === null || trace === undefined) throw new Error("debug_traceTransaction: no trace"); // the transport's: retried
-    if (typeof trace !== "object") throw new R11Incomplete("debug_traceTransaction: the trace does not decode");
+    if (trace === null || trace === undefined) throw new R11Transport("debug_traceTransaction"); // the transport's
+    if (typeof trace !== "object") throw new R11Incomplete("debug_traceTransaction: the trace does not decode", "debug_traceTransaction");
     return decoded("a traced redeemDelegations call", () => redeemInputsInTrace(trace as Frame, manager).flatMap(redeemBatches));
   });
 }
@@ -360,9 +395,11 @@ export async function verifyRoot(
     if (tryFailedInReceipt(x.logs, x.root)) return fail("try-mode", "the receipt holds TryExecuteUnsuccessful from the root");
     return tryModeVerdict(await txBatches(client, x.chainId, x.manager, x.tx, x.logs), x.root);
   } catch (e) {
-    // Check 5 (S254 ruling 4): a definitive answer is "incomplete"; the transport's failure is rethrown.
-    if (e instanceof R11Incomplete) return fail("incomplete", e.message);
-    throw e;
+    // Check 5 (relay 2, ruling 4): fail closed and keep indexing; never rethrown.
+    if (e instanceof R11Incomplete) return incomplete(e.message, e.read, "definitive");
+    if (e instanceof R11Transport) return incomplete(e.message, e.read, "transport");
+    // Not a read: a fault in this code. Still closed, counted as the transport's so it is reported.
+    return incomplete("the rule failed before it could finish", "none", "transport");
   }
 }
 

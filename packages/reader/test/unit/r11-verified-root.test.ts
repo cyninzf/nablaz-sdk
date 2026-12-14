@@ -25,6 +25,7 @@ import { bannedHits } from "../../lib/wording";
 import { replayKey, replaying } from "../../scripts/r11-evidence";
 import { LABEL } from "../../src/labels";
 import { handlers, memoryDb, ponder } from "./handler-harness";
+import { r11Event, resetR11Reports, sentryTarget } from "../../src/r11-report";
 import * as schema from "../../ponder.schema";
 import rootEvidence from "../fixtures/s253-root-evidence.json" with { type: "json" };
 import r11Receipts from "../fixtures/s253-r11-receipts.json" with { type: "json" };
@@ -48,13 +49,17 @@ const TWO_IN_ONE = "0x75b167e4ce66a4016256f81e70d71c31c4842d18a554b236ffde98974b
 const rootOf = (tx: string) => decodeRedeemedDelegation(receipts[tx]!.logs.find((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC)!).rootDelegator;
 
 /** The recorded reads, with some replaced: `code` and `slot` by (address, block); `fail` throws on the n-th read. */
-function client(chainId: number, o: { code?: Record<string, Hex>; slot?: Record<string, Hex>; request?: (a: { method: string; params: unknown[] }) => unknown; failAt?: number; failIf?: (what: string) => boolean; failCode?: number; seen?: string[] } = {}): RootReader {
+function client(chainId: number, o: { code?: Record<string, Hex>; slot?: Record<string, Hex>; request?: (a: { method: string; params: unknown[] }) => unknown; failAt?: number; failIf?: (what: string) => boolean; failCode?: number; failStatus?: number; seen?: string[] } = {}): RootReader {
   const base = replaying(chainId, reads);
   let n = 0;
   const step = (what: string) => {
     o.seen?.push(what);
-    // A transport failure by default; with failCode, a JSON-RPC error with that code (as viem carries it).
-    const err = (m: string) => Object.assign(new Error(m), o.failCode === undefined ? {} : { code: o.failCode });
+    // A transport failure by default; with failCode, a JSON-RPC error with that code; with failStatus, an HTTP error
+    // with that status under a wrapping error (as viem carries them).
+    const err = (m: string) =>
+      o.failStatus !== undefined
+        ? Object.assign(new Error(`wrapped: ${m}`), { cause: Object.assign(new Error(m), { status: o.failStatus }) })
+        : Object.assign(new Error(m), o.failCode === undefined ? {} : { code: o.failCode });
     if (o.failIf?.(what)) throw err(`injected RPC failure (${what})`);
     if (++n === o.failAt) throw err(`injected RPC failure at read ${n} (${what})`);
   };
@@ -88,6 +93,8 @@ const REDEEM_ABI = parseAbi(["function redeemDelegations(bytes[] permissionConte
 const DELEGATIONS_ABI = parseAbiParameters("(address delegate, address delegator, bytes32 authority, (address enforcer, bytes terms, bytes args)[] caveats, uint256 salt, bytes signature)[]");
 /** The recorded block of 0x75b5969b (Arbitrum 532,609,913): its one type-4 tx is 0x75b5969b, authorizing 0x5c580000. */
 const authBlock = () => (r11Receipts as unknown as { blocks: Record<string, { transactions: { hash: string; type: string }[] }> }).blocks["42161:532609913"]!;
+/** Assignment order: a Transfer under R11 never ranks above itself without it. */
+const RANK: Record<string, number> = { terms: 2, possible: 1, ambiguous: 0, "unverified-root": 0 };
 const reasonOf = (v: R11Verdict) => (v.pass ? "pass" : v.reason);
 const at = (tx: string, d = 0n) => `${rootOf(tx).toLowerCase()}:${BigInt(receipts[tx]!.blockNumber) - d}`;
 const designator = (impl: string) => `0xef0100${impl.slice(2).toLowerCase()}` as Hex;
@@ -270,47 +277,60 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(reasonOf(v)).toBe("incomplete");
   });
 
-  // S254 ruling 4: a transport failure is rethrown (the handler fails, Ponder's retry path applies); only a definitive
-  // answer is "incomplete": the method is not supported (-32601), the data does not decode, no batch names the root.
-  it("a transport error on any read is rethrown, never recorded (every read of a passing redemption, one at a time)", async () => {
-    for (const tx of [LISTED_TX, PROXY_TX, TWO_IN_ONE]) {
-      const chainId = receipts[tx]!.chainId;
-      const seen: string[] = [];
+  // S254 relay 2, ruling 4: a read that still fails after the transport's retries is "incomplete" (transport), never
+  // rethrown; a definitive answer is "incomplete" (definitive): -32601, -32004, HTTP 404/405/501, data that does not
+  // decode, no batch naming the root.
+  const everyRead = async (tx: string, over: (k: number) => Parameters<typeof client>[1], check: (v: R11Verdict, why: string) => void) => {
+    const chainId = receipts[tx]!.chainId;
+    const seen: string[] = [];
+    resetR11();
+    expect(await run(tx, client(chainId, { seen }))).toEqual({ pass: true });
+    expect(seen.length).toBeGreaterThan(3);
+    for (let k = 1; k <= seen.length; k++) {
       resetR11();
-      expect(await run(tx, client(chainId, { seen }))).toEqual({ pass: true });
-      expect(seen.length).toBeGreaterThan(3);
-      for (let k = 1; k <= seen.length; k++) {
-        resetR11();
-        await expect(run(tx, client(chainId, { failAt: k })), `${tx.slice(0, 10)} read ${k}: ${seen[k - 1]}`).rejects.toThrow(/injected RPC failure/);
-      }
+      check(await run(tx, client(chainId, over(k))), `${tx.slice(0, 10)} read ${k}: ${seen[k - 1]}`);
+    }
+  };
+
+  it("a transport failure on any read (after the transport's retries): could not be completed, not rethrown", async () => {
+    for (const tx of [LISTED_TX, PROXY_TX, TWO_IN_ONE])
+      await everyRead(tx, (k) => ({ failAt: k }), (v, why) => {
+        expect(v, why).toMatchObject({ pass: false, reason: "incomplete", failure: "transport" });
+        expect((v as { read?: string }).read, why).toMatch(/^(getCode|getStorageAt|eth_|debug_)/);
+        expect((v as { detail: string }).detail, why).not.toMatch(/injected|http|:\/\//);
+      });
+  });
+
+  it("a method the RPC does not support on any read (-32601, -32004): could not be completed, definitive", async () => {
+    for (const failCode of [-32601, -32004])
+      for (const tx of [LISTED_TX, PROXY_TX, TWO_IN_ONE])
+        await everyRead(tx, (k) => ({ failAt: k, failCode }), (v, why) => expect(v, `${failCode} ${why}`).toMatchObject({ pass: false, reason: "incomplete", failure: "definitive" }));
+  });
+
+  it("HTTP 404, 405 and 501 under a wrapping error are definitive; 429, 500, 503 are the transport's", async () => {
+    for (const [failStatus, failure] of [[404, "definitive"], [405, "definitive"], [501, "definitive"], [429, "transport"], [500, "transport"], [503, "transport"]] as const) {
+      resetR11();
+      expect(await run(LISTED_TX, client(42161, { failAt: 1, failStatus }))).toMatchObject({ pass: false, reason: "incomplete", failure });
     }
   });
 
-  it("a method the RPC does not support (-32601) on any read: could not be completed", async () => {
-    for (const tx of [LISTED_TX, PROXY_TX, TWO_IN_ONE]) {
-      const chainId = receipts[tx]!.chainId;
-      const seen: string[] = [];
-      resetR11();
-      await run(tx, client(chainId, { seen }));
-      for (let k = 1; k <= seen.length; k++) {
-        resetR11();
-        const v = await run(tx, client(chainId, { failAt: k, failCode: -32601 }));
-        expect(v, `${tx.slice(0, 10)} read ${k}: ${seen[k - 1]}`).toMatchObject({ pass: false, reason: "incomplete" });
-      }
-    }
-  });
-
-  it("other JSON-RPC codes (429, -32005 limit, -32603 internal) are the transport's: rethrown", async () => {
+  it("other JSON-RPC codes (429, -32005 limit, -32603 internal) are the transport's: could not be completed", async () => {
     for (const code of [429, -32005, -32603]) {
       resetR11();
-      await expect(run(LISTED_TX, client(42161, { failAt: 1, failCode: code }))).rejects.toThrow(/injected/);
+      expect(await run(LISTED_TX, client(42161, { failAt: 1, failCode: code }))).toMatchObject({ pass: false, reason: "incomplete", failure: "transport" });
     }
   });
 
-  it("a null block or a null trace is the transport's: rethrown", async () => {
-    await expect(run(LISTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? null : undefined) }))).rejects.toThrow(/no block/);
+  it("a null block or a null trace is the transport's: could not be completed", async () => {
+    expect(await run(LISTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? null : undefined) }))).toMatchObject({ reason: "incomplete", failure: "transport", read: "eth_getBlockByNumber" });
     resetR11();
-    await expect(run(TWO_IN_ONE, client(42161, { request: (a) => (a.method === "debug_traceTransaction" ? null : undefined) }))).rejects.toThrow(/no trace/);
+    expect(await run(TWO_IN_ONE, client(42161, { request: (a) => (a.method === "debug_traceTransaction" ? null : undefined) }))).toMatchObject({ reason: "incomplete", failure: "transport", read: "debug_traceTransaction" });
+  });
+
+  it("a failed read is not cached: the same root at the same block passes once the RPC answers", async () => {
+    resetR11();
+    expect(await run(LISTED_TX, client(42161, { failAt: 1 }))).toMatchObject({ reason: "incomplete" });
+    expect(await run(LISTED_TX, client(42161))).toEqual({ pass: true });
   });
 
   it("data that does not decode: could not be completed (a block without a transaction list, an authorization that does not recover, a trace whose call does not decode)", async () => {
@@ -379,7 +399,7 @@ async function index(txHash: string, over: Parameters<typeof client>[1] = {}, st
       context: { chain: { id: r.chainId }, client: c, db },
     });
   }
-  return { payments: rows(schema.externalPayments), redemptions: rows(schema.externalRedemptions), permissions: rows(schema.externalPermissions) };
+  return { payments: rows(schema.externalPayments), redemptions: rows(schema.externalRedemptions), permissions: rows(schema.externalPermissions), incomplete: rows(schema.r11Incomplete) };
 }
 
 describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a3340, Transfers 2 and 4)", () => {
@@ -436,18 +456,108 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     for (const code of Object.keys(R11_REASON)) expect(bannedHits(unverifiedRedemption(code) + unverifiedRootPayment([1], code))).toEqual([]);
   });
 
-  it("a transport error on the root's code read: the handler rethrows and writes no row", async () => {
+  const DSN = "https://publickey@o1.ingest.example.invalid/42";
+  const withSentry = async <T,>(f: () => Promise<T>) => {
+    const posts: { url: string; init: RequestInit }[] = [];
+    resetR11Reports();
+    vi.stubEnv("SENTRY_DSN", DSN);
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => (posts.push({ url, init }), new Response("{}", { status: 200 })));
+    try {
+      const out = await f();
+      await new Promise((r) => setTimeout(r, 0));
+      return { out, posts };
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  };
+
+  it("a transport failure after retries on the root's code read: the handler does not throw, the rows say 'incomplete', the counter has one row, Sentry gets one event", async () => {
     const root = rootOf(TWO_IN_ONE).toLowerCase();
-    const out = memoryDb();
-    await expect(index(TWO_IN_ONE, { failIf: (w) => w.startsWith(`getCode ${root}`) }, out)).rejects.toThrow(/injected RPC failure/);
-    for (const t of [schema.externalPayments, schema.externalRedemptions, schema.externalPermissions]) expect(out.rows(t)).toEqual([]);
+    const { out, posts } = await withSentry(() => index(TWO_IN_ONE, { failIf: (w) => w.startsWith(`getCode ${root}`) }));
+    expect(out.payments.map((p) => p.rootCheck)).toEqual(["incomplete", "incomplete"]);
+    expect(out.redemptions.map((r) => [r.rootCheck, r.label, r.enforcers])).toEqual([["incomplete", LABEL.c, []], ["incomplete", LABEL.c, []]]);
+    expect(out.incomplete).toEqual([
+      { id: `42161-${TWO_IN_ONE}-${root}`, chainId: 42161, blockNumber: BigInt(receipts[TWO_IN_ONE]!.blockNumber), txHash: TWO_IN_ONE, root, read: "eth_getCode", failure: "transport", detail: "eth_getCode failed after the transport's retries" },
+    ]);
+    // Two handlers of the tx, one row, one event; nothing of the transport, the RPC or the DSN's key in its body.
+    expect(posts.length).toBe(1);
+    expect(posts[0]!.url).toBe("https://o1.ingest.example.invalid/api/42/envelope/");
+    const body = String(posts[0]!.init.body);
+    expect(body).toContain(`"fingerprint":["r11-incomplete","42161-${TWO_IN_ONE}-${root}"]`);
+    expect(body).not.toMatch(/injected|publickey|127\.0\.0\.1|rpc_url|alchemy|quiknode|infura/i);
   });
 
-  it("a method the RPC does not support on the root's code read: the rows say 'the check could not be completed'", async () => {
+  it("a restart replays the same row: the counter keeps one row and the process reports it once", async () => {
     const root = rootOf(TWO_IN_ONE).toLowerCase();
-    const { payments, redemptions } = await index(TWO_IN_ONE, { failIf: (w) => w.startsWith(`getCode ${root}`), failCode: -32601 });
-    expect(payments.map((p) => p.rootCheck)).toEqual(["incomplete", "incomplete"]);
-    expect(redemptions.map((r) => r.rootCheck)).toEqual(["incomplete", "incomplete"]);
+    const store = memoryDb();
+    const fail = { failIf: (w: string) => w.startsWith(`getCode ${root}`) };
+    const { posts } = await withSentry(async () => {
+      await index(TWO_IN_ONE, fail, store);
+      // Ponder rolls back the payments and redemptions of an uncommitted range; the counter row is kept here to test
+      // that a replay never doubles it.
+      const again = memoryDb();
+      const keep = (t: object) => (t === schema.r11Incomplete ? store : again);
+      await index(TWO_IN_ONE, fail, { db: { insert: (t: object) => keep(t).db.insert(t), find: (t: object, k: { id: string }) => keep(t).db.find(t, k), update: (t: object, k: { id: string }) => keep(t).db.update(t, k) } as never, rows: (t: object) => keep(t).rows(t) });
+    });
+    expect(store.rows(schema.r11Incomplete).length).toBe(1);
+    expect(posts.length).toBe(1);
+  });
+
+  it("-32004 (method not supported) on the root's code read: the rows say 'incomplete', the counter row is definitive, no Sentry event", async () => {
+    const root = rootOf(TWO_IN_ONE).toLowerCase();
+    const { out, posts } = await withSentry(() => index(TWO_IN_ONE, { failIf: (w) => w.startsWith(`getCode ${root}`), failCode: -32004 }));
+    expect(out.payments.map((p) => p.rootCheck)).toEqual(["incomplete", "incomplete"]);
+    expect(out.redemptions.map((r) => r.rootCheck)).toEqual(["incomplete", "incomplete"]);
+    expect(out.incomplete.map((r) => [r.read, r.failure])).toEqual([["eth_getCode", "definitive"]]);
+    expect(posts).toEqual([]);
+  });
+
+  it("no SENTRY_DSN: the counter row is written and nothing is sent", async () => {
+    const root = rootOf(TWO_IN_ONE).toLowerCase();
+    vi.stubEnv("SENTRY_DSN", "");
+    const calls: unknown[] = [];
+    vi.stubGlobal("fetch", async (...a: unknown[]) => (calls.push(a), new Response("{}")));
+    try {
+      const { incomplete } = await index(TWO_IN_ONE, { failIf: (w) => w.startsWith(`getCode ${root}`) });
+      expect(incomplete.length).toBe(1);
+      expect(calls).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a later run with a working RPC never labels a row above its pre-R11 label", async () => {
+    // Pre-R11: these redemptions pass R11, so the passing run's rows are the pre-R11 rows.
+    for (const tx of [TWO_IN_ONE, PROXY_TX, LISTED_TX]) {
+      const pre = await index(tx);
+      const root = rootOf(tx).toLowerCase();
+      // First run: the root's code read fails after retries. Its permission rows persist; then a later redemption of
+      // the same permissions runs with a working RPC (payments and redemptions in a fresh table, permissions shared).
+      const store = memoryDb();
+      const failed = await index(tx, { failIf: (w) => w.startsWith(`getCode ${root}`) }, store);
+      const later = memoryDb();
+      const keep = (t: object) => (t === schema.externalPermissions || t === schema.r11Incomplete ? store : later);
+      const after = await index(tx, {}, { db: { insert: (t: object) => keep(t).db.insert(t), find: (t: object, k: { id: string }) => keep(t).db.find(t, k), update: (t: object, k: { id: string }) => keep(t).db.update(t, k) } as never, rows: (t: object) => keep(t).rows(t) });
+      // A reindex with a working RPC: fresh tables.
+      const reindex = await index(tx);
+      for (const run of [failed, after, reindex]) {
+        run.redemptions.forEach((x, k) => expect([pre.redemptions[k]!.label, LABEL.c]).toContain(x.label));
+        run.payments.forEach((p) => expect(RANK[p.assignment]!).toBeLessThanOrEqual(RANK[pre.payments.find((q) => q.logIndex === p.logIndex)!.assignment]!));
+        run.permissions.forEach((p) => expect([pre.permissions.find((q) => q.id === p.id)!.label, LABEL.c]).toContain(p.label));
+      }
+      expect(after.permissions.map((p) => p.label)).toEqual(pre.permissions.map((p) => p.label));
+      expect(reindex.redemptions.map((r) => r.label)).toEqual(pre.redemptions.map((r) => r.label));
+    }
+  });
+
+  it("the Sentry target is read from the DSN; a DSN that does not parse sends nothing", () => {
+    expect(sentryTarget("https://k@o9.ingest.sentry.io/123")).toEqual({ url: "https://o9.ingest.sentry.io/api/123/envelope/", key: "k" });
+    for (const bad of [undefined, "", "not a url", "https://o9.ingest.sentry.io/123", "https://k@host/"]) expect(sentryTarget(bad)).toBeNull();
+    const e = r11Event({ id: "1-0xa-0xb", chainId: 1, blockNumber: 5n, txHash: "0xa", root: "0xb", read: "getCode", failure: "transport", detail: "getCode failed after the transport's retries" }, "e");
+    expect(e.fingerprint).toEqual(["r11-incomplete", "1-0xa-0xb"]);
+    expect(bannedHits(JSON.stringify(e))).toEqual([]);
   });
 
   it("a permission first seen through a failing redemption carries no terms; one seen through a passing one does", async () => {
@@ -473,7 +583,6 @@ function rng(seed: number) {
 }
 
 describe("R11 property: for any input, R11 never gives a higher label than the reader gave before R11", () => {
-  const RANK: Record<string, number> = { terms: 2, possible: 1, ambiguous: 0, "unverified-root": 0 };
   const REASONS = ["unlisted-code", "code-changed", "upgraded", "try-mode", "incomplete"] as const;
 
   it("2,000 random batches from the recorded receipts: per Transfer, assignment and permission never rise", () => {
@@ -519,7 +628,7 @@ describe("R11 property: for any input, R11 never gives a higher label than the r
       const r = receipts[tx]!;
       const root = rootOf(tx).toLowerCase();
       const fails = [(w: string) => w.startsWith(`getCode ${root}`), (w: string) => w.startsWith("getCode") && w.endsWith(":latest"), (w: string) => w === "eth_getBlockByNumber", (w: string) => w === "debug_traceTransaction"];
-      for (const over of [{ code: { [at(tx)]: bad, [at(tx, 1n)]: bad } }, ...fails.map((failIf) => ({ failIf, failCode: -32601 }))]) {
+      for (const over of [{ code: { [at(tx)]: bad, [at(tx, 1n)]: bad } }, ...fails.flatMap((failIf) => [{ failIf }, { failIf, failCode: -32004 }])]) {
         const failing = await index(tx, over);
         expect(failing.redemptions.length).toBe(passing.redemptions.length);
         failing.redemptions.forEach((x, k) => expect([passing.redemptions[k]!.label, LABEL.c]).toContain(x.label));

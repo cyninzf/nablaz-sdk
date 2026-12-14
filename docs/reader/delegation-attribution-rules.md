@@ -115,30 +115,40 @@ cannot be DelegationManager roots, because each reverts when handed a call.
    hold no `TryExecuteUnsuccessful(uint256,bytes)` from R. The modes come from the tx's own calldata when it is one
    redeemDelegations call covering every root link in the receipt. Otherwise they come from a
    `debug_traceTransaction` callTracer trace.
-5. **Could not be completed** (S254 ruling 4). The redemption fails as "the check could not be completed" only on a
-   definitive answer:
-   - the RPC says the method is not supported (JSON-RPC -32601);
-   - the data does not decode: calldata, a trace, a block's transactions or an authorization;
+5. **Could not be completed** (S254 ruling 4, revised in S254 relay 2). This is never a pass. Ponder's own transport
+   retries run first, unchanged: up to 10 attempts per request, waiting 125 ms × 2^i between them. So does the
+   reader's fallback from the indexer RPC to the grounding RPC (`packages/reader/src/rpc.ts`). If an R11 read still
+   fails after those, the redemption fails as "the check could not be completed": no terms, no pairing, the lower
+   label. The error is **not** rethrown, and the reader keeps indexing. A handler throw in Ponder 0.18.6 ends the
+   process and restarts the machine. One bad answer that never clears would hold the whole reader down.
+
+   The same reason is recorded for a definitive answer, read once:
+   - the RPC says the method is not supported: JSON-RPC -32601 or -32004, or HTTP 404, 405 or 501;
+   - the data does not decode: calldata, a trace, a block's transactions, or a type-4 transaction without its list;
    - no redeemDelegations batch in the transaction names the root.
 
-   A transport failure is not an answer. That covers a timeout, a rate limit, a 5xx, a connection error, or a null
-   block or trace. It is rethrown, as R6 and R13 do, so the handler fails and writes nothing. Terms are never served
-   on a check that did not run.
+   **Where the count lives.** Each such root is one row of the Ponder table `r11_incomplete`, in the reader's
+   schema next to `external_redemptions`. The row's id is `chainId-tx-root`. It records the chain, block, tx, root,
+   which read failed (`eth_getCode`, `eth_getStorageAt`, `eth_getLogs`, `eth_getBlockByNumber`,
+   `debug_traceTransaction`, or the decode that failed), `failure` (`transport` or `definitive`), and the rule's
+   own sentence.
+   - The row is committed with the redemption's own rows, so it survives a restart. A replay after a rollback finds
+     it or inserts it once.
+   - The redemption's rows also carry `root_check = 'incomplete'`, so `r11_incomplete` joins to them on chain and tx.
+   - A `transport` row is reported to Sentry once per process: one event, fingerprinted by the row id, so a replay
+     after a restart groups with the first. The event holds the chain, block, tx, root, the read and the rule's
+     sentence. It never holds the transport's error, an RPC URL or the DSN key.
+   - Reporting is off unless `SENTRY_DSN` is set on the machine (`packages/reader/src/r11-report.ts`). A `definitive`
+     row is counted but not reported.
 
-   **How the retry works** (Ponder 0.18.6, read from its source).
-   - Each RPC request is first retried inside Ponder's RPC layer: up to 10 attempts, waiting 125 ms × 2^i between
-     them, about 64 s of waiting in all (`src/rpc/index.ts`, `RETRY_COUNT`, `BASE_DURATION`). Codes Ponder treats
-     as final are not retried: -32700, -32601, -32004, -32006, a revert, and HTTP 404/405/501/505. The reader's own
-     transport also falls back from the indexer leg to the grounding leg (`packages/reader/src/rpc.ts`).
-   - If the read still fails, the handler throws. Ponder rolls back the uncommitted block range, logs "Error while
-     processing event", and wraps the error as a non-retryable IndexingFunctionError. The process exits with code 1.
-     `scripts/reader-start.sh` then stops the front and exits non-zero, and Fly restarts the machine. Ponder resumes
-     from its last committed checkpoint and runs the same event again. Ponder does not retry the handler in-process:
-     the retry is the restart.
-   - While the machine is down, the public `/ready` (and `/live`) does not answer at all. After a restart, Ponder
-     writes `is_ready: 0` and its `/ready` answers 503 "Historical indexing is not complete." until it has caught
-     up again. The front then serves `{"ready":false}` on the public `/ready`. If the read keeps failing, every
-     restart dies on the same event, and `/ready` never returns 200.
+   **How a reindex picks them up.** A reindex (a new build id) rebuilds every table from the start block and runs
+   each redemption's check again. A row whose read now answers is judged afresh: it passes and is served with its
+   terms, or it fails a real check. Only roots that still cannot be checked are in `r11_incomplete` afterwards. There
+   is no repair in place. Between reindexes, a later redemption of the same permission that passes gives that
+   permission its terms (see what failing means, below). The failed redemption's own rows stay "incomplete" until the
+   next reindex. A later run never serves a label above the one the redemption had without R11.
+
+   **R6/R13 rethrow on a persistent RPC error, which restarts the reader; to revisit.**
 
 **What failing means.** The reader serves:
 
@@ -173,11 +183,9 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 - an exec type other than `0x00` or `0x01`;
 - no redeemDelegations batch found for the root;
 - calldata, a trace, a block's transactions or an authorization that does not decode;
-- an RPC that answers -32601 (method not supported);
+- an RPC that answers -32601 or -32004, or HTTP 404, 405 or 501 (method not supported);
+- a read that still fails after the transport's retries and the grounding fallback (counted in `r11_incomplete`);
 - in `src/external.ts`, a root with no result.
-
-A transport failure fails nothing: it is rethrown, the handler writes nothing, and the event runs again after the
-restart.
 
 **Reads and cache.** Results are cached by (chain, root, block), block authorizations by (chain, block), and modes
 by (chain, tx). A failed read is not cached. See `docs/measurements/s253-r11-verified-root.md` for the cost and the
