@@ -151,6 +151,17 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 by (chain, tx). A failed read is not cached. See `docs/measurements/s253-r11-verified-root.md` for the cost and the
 counts over Arbitrum 532,500,001 to 532,800,000 and Base 69,650,001 to 69,700,000.
 
+**Simulated fixtures** (S254 ruling 3). The S253 relay's descriptions of two fixture roots did not match the chain.
+The tests that use them say "simulated" and change one recorded read:
+- Arbitrum `0x5c580000328c54700b9941f2ec8cd66325fc33ac` was described as re-pointed to `0xb0ba02b8…` at its
+  redemption. On chain it had no code at 532,609,912 and the listed EIP7702StatelessDeleGator designator at
+  532,609,913, set by its own authorization in the redemption tx `0x75b5969b…`. That passes check 2 under (b). The
+  designator to `0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7` is what it holds at the head (read 2026-12-14), set
+  later. The "unlisted" test puts that designator at N-1 and N.
+- Arbitrum `0x841c0a4e60c47e109541cb2cae68606b1ffb3fa9` was described as cleared after its redemption. On chain it
+  holds the listed designator at 532,523,741, at 532,523,742, and still at the head (read 2026-12-14). The "cleared"
+  test replaces the head read with no code, to show the rule never reads the root at the head.
+
 **Tests.** `packages/reader/test/unit/r11-verified-root.test.ts` (fixtures, no RPC) and
 `packages/reader/test/unit/dm-redemption-assignment.test.ts`, which replays the recorded reads in
 `test/fixtures/s253-root-evidence.json`.

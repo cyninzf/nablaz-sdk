@@ -130,7 +130,11 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(await run(LISTED_TX, client(42161))).toEqual({ pass: true });
   });
 
-  it("unlisted 7702 root: Arbitrum 0x5c580000 re-pointed to 0xb0ba02b8 at N-1 and N fails as not on the list", async () => {
+  // S254 ruling 3: the relay described 0x5c580000 as re-pointed to 0xb0ba02b8 at its redemption. The chain says
+  // otherwise: no code at 532,609,912 and the listed EIP7702StatelessDeleGator designator at 532,609,913 (set by its
+  // own authorization in 0x75b5969b); the designator to 0xb0ba02b8 is at the head (read 2026-12-14), set later. So
+  // the unlisted case is simulated: 0xb0ba02b8 is put at N-1 and N.
+  it("SIMULATED unlisted 7702 root: Arbitrum 0x5c580000 given 0xef0100||0xb0ba02b8 at N-1 and N fails as not on the list (on chain it was listed at N)", async () => {
     const bad = designator("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
     const v = await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX)]: bad, [at(REPOINTED_TX, 1n)]: bad } }));
     expect(reasonOf(v)).toBe("unlisted-code");
@@ -140,7 +144,10 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(await run(REPOINTED_TX, client(42161))).toEqual({ pass: true });
   });
 
-  it("code cleared after the redemption, listed at N-1 and N: passes; the rule never reads the root at the head (Arbitrum 0x841c0a4e)", async () => {
+  // S254 ruling 3: the relay described 0x841c0a4e as cleared after its redemption. On chain it still holds the listed
+  // EIP7702StatelessDeleGator designator at the head (read 2026-12-14), as at 532,523,741 and 532,523,742. The
+  // clearing is simulated: the head read is replaced by no code.
+  it("SIMULATED code cleared after the redemption (Arbitrum 0x841c0a4e, listed at N-1 and N; on chain still listed at the head): passes; the rule never reads the root at the head", async () => {
     const seen: string[] = [];
     const root = rootOf(LISTED_TX).toLowerCase();
     expect(await run(LISTED_TX, client(42161, { code: { [`${root}:latest`]: "0x" }, seen }))).toEqual({ pass: true });
