@@ -90,3 +90,20 @@ Ponder's own DDL, and times five representative searches:
 ```
 node --import ./scripts/ts-resolve.mjs --experimental-strip-types scripts/search-measure.ts [dir] [scale]
 ```
+
+S254 run (2026-12-14, Codespace, 8 cores; PGlite in memory, so not the served Postgres: the plan shapes carry over, the
+absolute times do not). Rows: 2,000,000 external payments, 1,000,000 rail settlements, 1,000,000 redemptions, 20,000
+record entries, 5,000 vault payments, over 120 days. Each time is the median of five warm runs of one whole search:
+its statements, then its rows read by id. No RPC is included: the NablaZ label reads are not timed.
+
+| search | median ms | min-max ms | facts | indexes in the plans |
+|---|---|---|---|---|
+| "about $12 last Tuesday": one day, $11-$13, every chain | 8.5 | 7.6-9.1 | 20 (more) | external_payments_feed, rail_settlements_amount, rail_settlements_time, record_entries_counterparty, record_entries_feed, vault_payments_feed, vault_payments_payee |
+| the homepage example: Oct 25 2026, exactly $0.01 | 6.7 | 6.2-7.9 | 20 (more) | external_payments_amount, rail_settlements_time, record_entries_amount, record_entries_counterparty, vault_payments_amount, vault_payments_payee |
+| a quiet address prefix alone (0xc4f36a), every chain, all time | 16.4 | 14.0-18.4 | 1 | external_payments_amount, external_payments_chain_id_payee_index, external_payments_chain_id_payer_index, external_redemptions_chain_id_delegate_index, external_redemptions_chain_id_delegator_index, external_redemptions_chain_id_root_delegator_index, external_redemptions_time, rail_settlements_chain_id_authorizer_index, rail_settlements_final_receiver, rail_settlements_intake, rail_settlements_time, record_entries_chain_id_subject_seq_index, record_entries_counterparty, vault_payments_chain_id_account_index, vault_payments_payee |
+| a busy payer's prefix (0x3b065e) within 31 days | 17.2 | 16.8-20.7 | 20 (more) | external_payments_amount, external_payments_chain_id_payee_index, external_payments_chain_id_payer_index, external_redemptions_chain_id_delegate_index, external_redemptions_chain_id_delegator_index, external_redemptions_chain_id_root_delegator_index, external_redemptions_time, rail_settlements_chain_id_authorizer_index, rail_settlements_final_receiver, rail_settlements_intake, rail_settlements_time, record_entries_chain_id_subject_seq_index, record_entries_counterparty, vault_payments_chain_id_account_index, vault_payments_payee |
+| an amount alone, all time: $1.00-$1.25, every chain | 12.2 | 10.7-13.1 | 20 (more) | external_payments_feed, rail_settlements_time, record_entries_counterparty, record_entries_feed, vault_payments_amount, vault_payments_payee |
+| a 31-day window alone on Base, no other filter | 7.9 | 6.3-8.3 | 20 (more) | external_payments_feed, external_redemptions_time, rail_settlements_time, record_entries_counterparty, vault_payments_payee |
+
+No plan has a sequential scan. Where several indexes could serve an arm, the planner chose among them. One example:
+a busy one-day window reads the `*_feed` index backward and stops at 21 rows.
