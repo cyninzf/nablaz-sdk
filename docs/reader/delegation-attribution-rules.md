@@ -28,8 +28,8 @@ Every assignment except `terms` is served as `(c) not determinable`.
   Transfer comes from a run's redeemer, it is ambiguous.
 - **R3** (`assignBatchTransfers`). Exactly one chain left whose terms name the Transfer: `terms`. One left whose
   terms do not name it: `possible`. Two or more, or none: `ambiguous`.
-- **R4**. No R4 of this series is recorded in this repository. R4 / F11 in the code is the record-V3 hand-off rule,
-  a different series.
+- **R4**. This series has no R4 (S254 ruling 6). R4 / F11 in the code is the record-V3 hand-off rule, a different
+  series.
 - **R5** (`redemptionFlags`). `hadTransfer` is set only by a `terms` assignment. `possiblyMoved` carries
   `possible`.
 - **R6** (`src/standard-tokens.ts`). Only a token on the verified-standard list, running its listed
