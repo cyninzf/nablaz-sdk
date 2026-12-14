@@ -108,6 +108,9 @@ cannot be DelegationManager roots, because each reverts when handed a call.
      reads that at N. (b) needs at least one such authorization. Code that differs with no authorization for R
      anywhere in block N fails.
 3. **No upgrade in the transaction.** The receipt must hold no `Upgraded(address)` emitted by R. The relay states this for a proxy root; the code applies it to every root.
+   **Pending PE** (S254): check 3 assumes that no delegatecall path in the listed DeleGators can rewrite the ERC-1967
+   slot without emitting Upgraded. This is not verified in this repository. It is with PE as a read-only check of
+   the v1.3.0 source, and no code change rests on it until PE answers.
 4. **Not try mode.** Every redeemDelegations batch whose root is R must run with exec type `0x00`. The receipt must
    hold no `TryExecuteUnsuccessful(uint256,bytes)` from R. The modes come from the tx's own calldata when it is one
    redeemDelegations call covering every root link in the receipt. Otherwise they come from a
