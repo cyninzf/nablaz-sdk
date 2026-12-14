@@ -120,9 +120,11 @@ cannot be DelegationManager roots, because each reverts when handed a call.
      point in the block is not read. An authorization the protocol skipped for a stale nonce still counts here, which
      can only fail a redemption, never pass one.
 3. **No upgrade in the transaction.** The receipt must hold no `Upgraded(address)` emitted by R. The relay states this for a proxy root; the code applies it to every root.
-   **Pending PE** (S254): check 3 assumes that no delegatecall path in the listed DeleGators can rewrite the ERC-1967
-   slot without emitting Upgraded. This is not verified in this repository. It is with PE as a read-only check of
-   the v1.3.0 source, and no code change rests on it until PE answers.
+   **Established by PE** (proto #393 section 8, at `d53639ca`, fork tests green): all three DELEGATECALL sites in the
+   listed v1.3.0 accounts are safe for R11. SCL_RIP7212.verify writes no storage. The upgradeToAndCall path always
+   emits Upgraded before it changes the implementation. Call types 0xFF and 0xFE revert UnsupportedCallType. A 7702
+   root re-pointed and pointed back by two other transactions in the same block leaves no log
+   (`test_fork_S254_stateless7702_repointWithinBlock_noLog`); check 2 refuses that case.
 4. **Not try mode.** Every redeemDelegations batch whose root is R must run with exec type `0x00`. The receipt must
    hold no `TryExecuteUnsuccessful(uint256,bytes)` from R. The modes come from the tx's own calldata when it is one
    redeemDelegations call covering every root link in the receipt. Otherwise they come from a
