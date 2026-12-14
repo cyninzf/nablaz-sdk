@@ -26,6 +26,9 @@ export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemp
 /** S251 A1: the delegator's Transfers in the batch went to another redemption of the batch, or are ambiguous. */
 export const TRANSFER_NOT_THIS_REDEMPTION =
   "the delegator's ERC-20 Transfers in this redemption's executions are not shown to have moved tokens for it: each is assigned to another redemption of the same batch, is ambiguous, or is of zero amount; see the delegation_payment facts in this tx";
+/** R11 (S253): the root failed the verified-account rule, so none of its Transfers in the window is paired. */
+export const UNVERIFIED_ROOT_TRANSFERS =
+  "the delegator's ERC-20 Transfers in this redemption's executions are paired with no redemption: the account it ran from did not pass the verified-account check (R11); see the delegation_payment facts in this tx";
 /** S251 A1: an ambiguous delegation payment names no permission; the read says which redemptions it could be. */
 export const ambiguousPayment = (candidates: number[]) =>
   `${NOT_DETERMINABLE}: the evidence does not identify which redemption made this Transfer (RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx); no permission is assigned`;
@@ -46,6 +49,26 @@ export const UNPROVEN_BASIS: Record<string, string> = {
 /** R15: one redemption is left and its terms name the Transfer exactly, but attribution is unproven: no permission. */
 export const unprovenPayment = (redemption: number, basis: string) =>
   `${NOT_DETERMINABLE}: RedeemedDelegation log ${redemption} is the one redemption in this batch whose terms do not rule this Transfer out, and its terms match it exactly, but attribution is unproven: ${UNPROVEN_BASIS[basis] ?? basis}; no permission is assigned`;
+
+/** R11 (S253): why a redemption's root account failed the verified-account rule, one sentence per check
+ *  (src/verified-root.ts R11Reason). */
+export const R11_REASON: Record<string, string> = {
+  "unlisted-code": "the account's code is not on the verified list",
+  "code-changed": "the account's code changed in that block",
+  upgraded: "the account was upgraded in that transaction",
+  "try-mode": "the call ran in try mode",
+  incomplete: "the check could not be completed",
+};
+const r11Reason = (code: unknown) => R11_REASON[String(code)] ?? R11_REASON.incomplete!;
+/** R11: the redemption's own line: its terms are not read. */
+export const unverifiedRedemption = (code: unknown) =>
+  `${NOT_DETERMINABLE}: the account this redemption ran from did not pass the verified-account check (R11): ${r11Reason(code)}; its delegation's terms are not read and no Transfer is paired with it`;
+/** R11: a Transfer from a root that failed the rule names no permission and no redemption. */
+export const unverifiedRootPayment = (candidates: number[], code: unknown) =>
+  `${NOT_DETERMINABLE}: the account that sent this Transfer ran the redemption${candidates.length === 1 ? "" : "s"} at RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx, and did not pass the verified-account check (R11): ${r11Reason(code)}; no redemption and no permission is assigned`;
+/** R11: a permission first seen in a redemption that failed the rule. */
+export const unverifiedPermission = (code: unknown) =>
+  `${NOT_DETERMINABLE}: first seen in a redemption whose account did not pass the verified-account check (R11): ${r11Reason(code)}; its terms are not read`;
 
 /** A source's indexed range: from its start block to the block the read is taken at. */
 export type IndexedRange = { from: number | null; to: bigint };
@@ -459,6 +482,7 @@ export function permissionFacts(rows: Row[]): Fact[] {
       currentStatus: r.status,
       useCount: r.useCount,
       ...(r.terms as object),
+      ...((r.terms as { rootCheck?: string } | null)?.rootCheck ? { reason: unverifiedPermission((r.terms as { rootCheck: string }).rootCheck) } : {}),
     },
     cite: cite(r),
     reproduce: r.reproduce,
@@ -497,7 +521,9 @@ export function paymentFacts(rows: Row[], permissions: Map<string, Row>): Fact[]
       terms: {
         ...plain(r, ["payer", "payee", "token", "amount", "permissionId", "redemptionTx", "redemptionLogIndex"]),
         ...(r.assignment ? { assignment: r.assignment } : {}),
-        ...(r.assignment === "ambiguous"
+        ...(r.assignment === "unverified-root"
+          ? { permission: unverifiedRootPayment((r.candidateRedemptions as number[]) ?? [], r.rootCheck) }
+          : r.assignment === "ambiguous"
           ? { permission: ambiguousPayment((r.candidateRedemptions as number[]) ?? []) }
           : r.assignment === "possible"
             ? { permission: r.unprovenBasis ? unprovenPayment(Number(r.redemptionLogIndex), String(r.unprovenBasis)) : possiblePayment(Number(r.redemptionLogIndex)) }
@@ -533,8 +559,12 @@ export function redemptionFacts(rows: Row[]): Fact[] {
     terms: {
       ...plain(r, ["rootDelegator", "redeemer", "delegate", "delegator", "authority", "hop", "delegationHash", "hadTransfer", "possiblyMoved"]),
       enforcers: r.enforcers,
-      ...(r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
-      payment: r.hadTransfer
+      ...(r.rootCheck ? { rootCheck: r.rootCheck, reason: unverifiedRedemption(r.rootCheck) } : r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
+      payment: r.rootCheck
+        ? Number(r.windowTransfers ?? 0) > 0
+          ? UNVERIFIED_ROOT_TRANSFERS
+          : NO_TRANSFER
+        : r.hadTransfer
         ? "see the delegation_payment facts in this tx"
         : r.possiblyMoved
           ? POSSIBLY_MOVED

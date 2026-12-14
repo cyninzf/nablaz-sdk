@@ -1,7 +1,7 @@
 // R11 (S253, CTO): the verified-account list. Data only; the rule is src/verified-root.ts.
 //
 // The DelegationManager calls executeFromExecutor on a redemption's root account and checks nothing afterwards, so the
-// reader trusts a root to have made the call it was handed only when the root runs code on this list. The list names
+// reader takes a root to have made the call it was handed only when the root runs code on this list. The list names
 // CODE, not accounts: an implementation per chain with its runtime code hash, and how a root points at it.
 //
 // Source: MetaMask Delegation Framework v1.3.0. Each implementation reports VERSION() = "1.3.0" and

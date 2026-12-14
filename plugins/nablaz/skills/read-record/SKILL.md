@@ -191,7 +191,11 @@ redeemed. Value moved only if a `metamask:delegation_payment` fact exists for th
 ERC-20 `Transfer` sent by the delegator. The redemption's `terms.hadTransfer` and `terms.payment` say
 which applies. `terms.possiblyMoved` means a Transfer is stored against the redemption as `possible`: no
 other redemption of the batch is left for it, but its terms do not name it. Do not say that redemption
-moved tokens. A `coinbase:spend_permission_payment` is a payment by its own event. Name a payer by its
+moved tokens. A redemption with `terms.rootCheck`, or a payment with `assignment: unverified-root`, ran from
+an account that did not pass the verified-account check (R11): its code is not on the verified list, it
+changed in that block, the account was upgraded in that transaction, the call ran in try mode, or the
+check could not be completed. Its delegation's terms are not read, its label is `(c) not determinable`, and
+no Transfer is paired with it. Do not say that delegation allowed any payment. A `coinbase:spend_permission_payment` is a payment by its own event. Name a payer by its
 address and its source only. Never call the payer an agent: a fact shows which address signed, redeemed
 or paid, never what kind of party is behind it.
 
