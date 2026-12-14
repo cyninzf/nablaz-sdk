@@ -61,7 +61,7 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
-import { hitOf, mergeHits, parseSearch, searchBody, searchEnabled, searchSql, SEARCH_TABLE_NAMES, type SearchTable } from "./search";
+import { parseSearch, runSearch, searchEnabled, type SearchTable } from "./search";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt, withPaymentTimes } from "./grounding-rpc";
@@ -587,7 +587,7 @@ const SEARCH_DRIZZLE = {
   external_redemptions: externalRedemptions,
 } as const satisfies Record<SearchTable, unknown>;
 
-// GET /search (agent design §4, tool search_record; src/api/search.ts): facts found by time window, amount, token and
+// GET /search (the AI design §4, tool search_record; src/api/search.ts): facts found by time window, amount, token and
 // address prefix, each the fact GET /read builds for the same row. Off (503 {"ready":false}, no statement) unless
 // NABLAZ_SEARCH=on. One statement per chain finds the newest rows (every arm on an index, ponder.schema.ts); the rows
 // are then read by id as GET /read reads them, and labelled, cite-resolved and paired exactly as there.
@@ -602,38 +602,30 @@ app.get("/search", async (c) => {
   if (schema === undefined || !status || searched.some((ch) => status[ch.name] === undefined)) return c.json({ ready: false }, 503);
   const asOf = new Map(searched.map((ch) => [ch.chainId, BigInt(status[ch.name]!.number)]));
 
-  const hits = [];
-  for (const ch of searched) {
-    const text = searchSql(schema, ch.chainId, asOf.get(ch.chainId)!, q);
-    if (text) hits.push(...(await rowsOf(text)).map(hitOf));
-  }
-  const merged = mergeHits(hits);
-
-  // The rows, read by id as GET /read reads them (the same driver mapping, so the same builders give the same facts).
-  const rows = new Map<SearchTable, Map<string, Record<string, any>>>();
-  for (const t of SEARCH_TABLE_NAMES) {
-    const ids = merged.hits.filter((h) => h.table === t).map((h) => h.id);
-    const table = SEARCH_DRIZZLE[t];
-    const got: Record<string, any>[] = ids.length ? await db.select().from(table as typeof recordEntries).where(inArray((table as typeof recordEntries).id, ids)) : [];
-    rows.set(t, new Map(got.map((r) => [String(r.id), r])));
-  }
-
-  // As GET /read: an account's own record entries and its vault payments carry its NablaZ label at each row's own log
-  // (S251 B2); record entries' V3 cites are resolved on a chain carrying NablaZ; a payment is paired with its permission.
-  const labels = new Map<Record<string, any>, NablaLabel | null>();
-  const cites = new Map<string, CiteResolution>();
-  for (const ch of searched) {
-    const recs = [...rows.get("record_entries")!.values()].filter((r) => r.chainId === ch.chainId);
-    const vps = [...rows.get("vault_payments")!.values()].filter((r) => r.chainId === ch.chainId);
-    const asOfBlock = asOf.get(ch.chainId)!;
-    for (const r of recs.filter((e) => lc(e.writer) === lc(e.subject))) labels.set(r, await labelAtLog(ch, lc(r.subject), BigInt(r.blockNumber), Number(r.logIndex), asOfBlock));
-    for (const p of vps) labels.set(p, await labelAtLog(ch, lc(p.account), BigInt(p.blockNumber), Number(p.logIndex), asOfBlock));
-    if (hasNabla(ch) && recs.length) for (const [k, v] of await resolveCites(ch.chainId, recs as never, checkedCiteEmitters(ch))) cites.set(k, v);
-  }
-  const permIds = [...new Set([...rows.get("external_payments")!.values()].map(permissionIdOf).filter((x): x is string => !!x))];
-  const perms = permIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, permIds)) : [];
-
-  const body = searchBody(q, asOf, merged, rows, { labels, cites, paymentPermissions: new Map(perms.map((p) => [p.id, p])) });
+  const body = await runSearch(q, {
+    schema,
+    asOf,
+    query: rowsOf,
+    // The rows, read by id as GET /read reads them (the same driver mapping, so the same builders give the same facts).
+    rowsById: (t, ids) => db.select().from(SEARCH_DRIZZLE[t] as typeof recordEntries).where(inArray((SEARCH_DRIZZLE[t] as typeof recordEntries).id, ids)),
+    // As GET /read: an account's own record entries and its vault payments carry its NablaZ label at each row's own log
+    // (S251 B2); record entries' V3 cites are resolved on a chain carrying NablaZ; a payment is paired with its permission.
+    context: async (rows) => {
+      const labels = new Map<Record<string, any>, NablaLabel | null>();
+      const cites = new Map<string, CiteResolution>();
+      for (const ch of searched) {
+        const recs = [...rows.get("record_entries")!.values()].filter((r) => r.chainId === ch.chainId);
+        const vps = [...rows.get("vault_payments")!.values()].filter((r) => r.chainId === ch.chainId);
+        const asOfBlock = asOf.get(ch.chainId)!;
+        for (const r of recs.filter((e) => lc(e.writer) === lc(e.subject))) labels.set(r, await labelAtLog(ch, lc(r.subject), BigInt(r.blockNumber), Number(r.logIndex), asOfBlock));
+        for (const p of vps) labels.set(p, await labelAtLog(ch, lc(p.account), BigInt(p.blockNumber), Number(p.logIndex), asOfBlock));
+        if (hasNabla(ch) && recs.length) for (const [k, v] of await resolveCites(ch.chainId, recs as never, checkedCiteEmitters(ch))) cites.set(k, v);
+      }
+      const permIds = [...new Set([...rows.get("external_payments")!.values()].map(permissionIdOf).filter((x): x is string => !!x))];
+      const perms = permIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, permIds)) : [];
+      return { labels, cites, paymentPermissions: new Map(perms.map((p) => [p.id, p])) };
+    },
+  });
   return c.body(json(body), 200, { "content-type": "application/json" });
 });
 

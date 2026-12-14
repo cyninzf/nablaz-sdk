@@ -1,4 +1,4 @@
-// GET /search, record search (agent design §4, tool search_record): entries found by plain facts when a visitor has no
+// GET /search, record search (the AI design §4, tool search_record): entries found by plain facts when a visitor has no
 // link and no hash: a UTC time window, an amount, a token and an address prefix. Every answer is the same fact GET /read
 // serves for the same row (src/api/read.ts builders, the same labels and explanations, R11–R15 included), newest first,
 // at most SEARCH_LIMIT, with `more` when cut. Nothing found is an empty list with the block each chain was checked at,
@@ -363,3 +363,33 @@ export function searchBody(
     notes,
   };
 }
+
+/** What a search needs from the database: index.ts gives the served schema through Ponder; the tests give PGlite. */
+export type SearchDeps = {
+  schema: string;
+  /** Each searched chain's indexed block: nothing above it is matched, and the answer names it. */
+  asOf: Map<number, bigint>;
+  /** Runs one searchSql statement. */
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
+  /** The rows of `table` with these ids, read as GET /read reads that table. */
+  rowsById: (table: SearchTable, ids: string[]) => Promise<Row[]>;
+  /** The labels, cite resolutions and payment permissions of the rows, as GET /read builds them. */
+  context: (rows: Map<SearchTable, Map<string, Row>>) => Promise<SearchContext>;
+};
+
+/** One search: one statement per chain, the hits merged and cut, the rows read by id, the facts built as on GET /read. */
+export async function runSearch(q: SearchQuery, d: SearchDeps) {
+  const hits: SearchHit[] = [];
+  for (const chainId of q.chains) {
+    const text = searchSql(d.schema, chainId, d.asOf.get(chainId)!, q);
+    if (text) hits.push(...(await d.query(text)).map(hitOf));
+  }
+  const merged = mergeHits(hits);
+  const rows = new Map<SearchTable, Map<string, Row>>();
+  for (const t of SEARCH_TABLE_NAMES) {
+    const ids = merged.hits.filter((h) => h.table === t).map((h) => h.id);
+    rows.set(t, new Map((ids.length ? await d.rowsById(t, ids) : []).map((r) => [String(r.id), r])));
+  }
+  return searchBody(q, d.asOf, merged, rows, await d.context(rows));
+}
+

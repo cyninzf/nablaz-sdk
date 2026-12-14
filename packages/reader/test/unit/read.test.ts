@@ -234,7 +234,7 @@ describe("facts", () => {
 
 describe("R-S189-5: no payer is labelled an agent", () => {
   it("the API modules never use the word outside the Agent Credit Lines name and the agentId field", () => {
-    for (const p of ["../../src/api/read.ts", "../../src/api/index.ts", "../../src/labels.ts", "../../src/api/nabla-label.ts", "../../src/external.ts"]) {
+    for (const p of ["../../src/api/read.ts", "../../src/api/index.ts", "../../src/api/search.ts", "../../src/labels.ts", "../../src/api/nabla-label.ts", "../../src/external.ts"]) {
       const src = readFileSync(new URL(p, import.meta.url), "utf8")
         .replaceAll("Agent Credit Lines", "")
         .replaceAll("AgentCreditLine", "")
