@@ -25,7 +25,7 @@ import { bannedHits } from "../../lib/wording";
 import { replayKey, replaying } from "../../scripts/r11-evidence";
 import { LABEL } from "../../src/labels";
 import { handlers, memoryDb, ponder } from "./handler-harness";
-import { r11Event, resetR11Reports, sentryTarget } from "../../src/r11-report";
+import { r11Event, reportR11Incomplete, resetR11Reports, sentryTarget } from "../../src/r11-report";
 import * as schema from "../../ponder.schema";
 import rootEvidence from "../fixtures/s253-root-evidence.json" with { type: "json" };
 import r11Receipts from "../fixtures/s253-r11-receipts.json" with { type: "json" };
@@ -428,6 +428,21 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(await run(LISTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? null : undefined) }))).toMatchObject({ reason: "incomplete", failure: "transport", read: "eth_getBlockByNumber" });
     resetR11();
     expect(await run(TWO_IN_ONE, client(42161, { request: (a) => (a.method === "debug_traceTransaction" ? null : undefined) }))).toMatchObject({ reason: "incomplete", failure: "transport", read: "debug_traceTransaction" });
+  });
+
+  // S254 relay 3: a fault in the rule's own code is "internal", distinct from a read's failure, and never reported.
+  it("a fault in the rule's own code (not a read): incomplete with failure 'internal', never 'transport', never sent to Sentry", async () => {
+    const broken = [{ address: rootOf(LISTED_TX), topics: undefined, data: "0x", logIndex: 1 }] as unknown as ReceiptLogLike[];
+    const v = await run(LISTED_TX, client(42161), broken);
+    expect(v).toMatchObject({ pass: false, reason: "incomplete", failure: "internal", read: "none" });
+    const posts: unknown[] = [];
+    resetR11Reports();
+    const sent = await reportR11Incomplete({ id: "x", chainId: 42161, blockNumber: 1n, txHash: "0x1", root: "0x2", read: "none", failure: "internal", detail: "" }, { SENTRY_DSN: "https://k@o1.example.invalid/1" }, (async (...a: unknown[]) => (posts.push(a), new Response("{}"))) as typeof fetch);
+    expect(sent).toBe(false);
+    expect(posts).toEqual([]);
+    // Every failure value an "incomplete" verdict can carry, and only "transport" is ever sent.
+    for (const failure of ["definitive", "internal"]) expect(await reportR11Incomplete({ id: failure, chainId: 1, blockNumber: 1n, txHash: "0x1", root: "0x2", read: "r", failure, detail: "" }, { SENTRY_DSN: "https://k@o1.example.invalid/1" }, (async () => new Response("{}")) as typeof fetch)).toBe(false);
+    expect(await reportR11Incomplete({ id: "t", chainId: 1, blockNumber: 1n, txHash: "0x1", root: "0x2", read: "r", failure: "transport", detail: "" }, { SENTRY_DSN: "https://k@o1.example.invalid/1" }, (async () => new Response("{}")) as typeof fetch)).toBe(true);
   });
 
   it("a failed read is not cached: the same root at the same block passes once the RPC answers", async () => {

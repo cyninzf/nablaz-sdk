@@ -46,7 +46,8 @@ import { DELEGATION_MANAGER, ERC1967_IMPLEMENTATION_SLOT, PINNED_PROXY, VERIFIED
 /** Why a redemption failed R11, one per check (src/api/read.ts R11_REASON words each). */
 export type R11Reason = "unlisted-code" | "code-changed" | "upgraded" | "try-mode" | "incomplete";
 /** On an "incomplete" verdict: which read, and whether the answer was definitive or the transport's. */
-export type R11Failure = "definitive" | "transport";
+/** "internal": a fault in this rule's own code, not a read; counted, never reported as the transport's. */
+export type R11Failure = "definitive" | "transport" | "internal";
 export type R11Verdict = { pass: true } | { pass: false; reason: R11Reason; detail: string; read?: string; failure?: R11Failure };
 
 const PASS: R11Verdict = { pass: true };
@@ -425,8 +426,8 @@ export async function verifyRoot(
     // Check 5 (relay 2, ruling 4): fail closed and keep indexing; never rethrown.
     if (e instanceof R11Incomplete) return incomplete(e.message, e.read, "definitive");
     if (e instanceof R11Transport) return incomplete(e.message, e.read, "transport");
-    // Not a read: a fault in this code. Still closed, counted as the transport's so it is reported.
-    return incomplete("the rule failed before it could finish", "none", "transport");
+    // Not a read: a fault in this code (S254 relay 3). Still closed; its own failure value, never a transport report.
+    return incomplete("the rule failed before it could finish", "none", "internal");
   }
 }
 

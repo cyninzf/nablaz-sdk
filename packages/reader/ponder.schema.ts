@@ -574,7 +574,7 @@ export const r11Incomplete = onchainTable(
     txHash: t.hex().notNull(),
     root: t.hex().notNull(),
     read: t.text().notNull(),
-    failure: t.text().notNull(), // "transport" | "definitive"
+    failure: t.text().notNull(), // "transport" | "definitive" | "internal" (a fault in the rule's own code)
     detail: t.text().notNull(),
   }),
   (t) => ({
