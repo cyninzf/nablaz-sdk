@@ -3,7 +3,8 @@
 // many Transfers lose terms (lowered) and how many rise (raised, which must be 0); R11's extra RPC calls per
 // redemption and its cache hit rate. Prints counts only; never an RPC URL.
 //
-// Usage, from packages/reader, with READER_ARBITRUM_RPC_URL / READER_BASE_RPC_URL set:
+// Usage, from packages/reader, with the chain's RPC variable set (src/chains.ts CHAINS[<id>].rpcEnv; Arbitrum One and Base
+// only):
 //   node --import ./scripts/ts-resolve.mjs --experimental-strip-types scripts/r11-measure.ts <chainId> <fromBlock> <toBlock> [out.json]
 
 import { writeFileSync } from "node:fs";
@@ -13,8 +14,10 @@ import { assignmentEvidenceForTx } from "../src/standard-tokens.ts";
 import { shapeOfDelegation, LABEL } from "../src/labels.ts";
 import { DELEGATION_MANAGER } from "../src/verified-delegators.ts";
 import { R11_STATS, resetR11, verifyRoots, type R11Verdict } from "../src/verified-root.ts";
+import { CHAINS } from "../src/chains.ts";
 
-const RPC: Record<number, string> = { 42161: "READER_ARBITRUM_RPC_URL", 8453: "READER_BASE_RPC_URL" };
+// The two chains R11 is measured on, their RPC variable names from the canonical module (scripts/check-env-names.sh).
+const RPC: Record<number, string> = Object.fromEntries([42161, 8453].map((id) => [id, Object.values(CHAINS).find((c) => c.chainId === id)!.rpcEnv]));
 const [chainArg, fromArg, toArg, outPath] = process.argv.slice(2);
 const chainId = Number(chainArg);
 const from = BigInt(fromArg!);

@@ -4,7 +4,7 @@
 // debug_traceTransaction), keyed by
 // replayKey. Prints nothing but counts; never an RPC URL.
 //
-// Usage, from packages/reader, with READER_ARBITRUM_RPC_URL and READER_BASE_RPC_URL set:
+// Usage, from packages/reader, with the Arbitrum One and Base RPC variables set (src/chains.ts CHAINS[<id>].rpcEnv):
 //   node --experimental-strip-types scripts/r11-evidence.ts <out.json> <receipts.json>...
 
 import { readFileSync, writeFileSync } from "node:fs";
@@ -12,8 +12,10 @@ import { createPublicClient, http, type Address, type Hex } from "viem";
 import type { ReceiptLogLike } from "../src/delegation.ts";
 import { DELEGATION_MANAGER } from "../src/verified-delegators.ts";
 import { resetR11, verifyRoots, type RootReader } from "../src/verified-root.ts";
+import { CHAINS } from "../src/chains.ts";
 
-const RPC: Record<number, string> = { 42161: "READER_ARBITRUM_RPC_URL", 8453: "READER_BASE_RPC_URL" };
+// The two chains R11 is measured on, their RPC variable names from the canonical module (scripts/check-env-names.sh).
+const RPC: Record<number, string> = Object.fromEntries([42161, 8453].map((id) => [id, Object.values(CHAINS).find((c) => c.chainId === id)!.rpcEnv]));
 
 /** The key a recorded read is stored and replayed under. */
 export function replayKey(kind: string, a: Record<string, unknown>): string {
