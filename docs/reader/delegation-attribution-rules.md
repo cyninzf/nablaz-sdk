@@ -32,7 +32,10 @@ Every assignment except `terms` is served as `(c) not determinable`.
   series.
 - **R5** (`redemptionFlags`). `hadTransfer` is set only by a `terms` assignment. `possiblyMoved` carries
   `possible`. A Transfer paired with an AuthorizationUsed (R12) or a self-transfer (R14) sets neither (S254 relay 4,
-  item 6).
+  item 6). The two flags are a ladder (S254 relay 5, item 4): `hadTransfer` (moved under this redemption) above
+  `possiblyMoved` (may have moved under it) above neither. A row never climbs it relative to the rules before
+  R11-R15 (39de61f). An exact match R13 demotes steps down from `hadTransfer` to `possiblyMoved`: a real Transfer
+  happened in its window. A row that had neither never gains `possiblyMoved`.
 - **R6** (`src/standard-tokens.ts`). Only a token on the verified-standard list, running its listed
   implementation at the Transfer's block, can exclude a chain or be `terms`. Today that is native USDC on
   Arbitrum One and Base.
