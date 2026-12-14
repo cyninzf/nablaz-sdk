@@ -60,8 +60,12 @@ paid under that permission. The evidence is NablaZ's own fork tests on Arbitrum 
 and 69,700,000.
 
 **Scope.** R11 covers redemptions through DelegationManager `0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3`. The list
-has rows for Arbitrum One (42161) and Base (8453). The reader also indexes this manager on Polygon, OP Mainnet and
-Linea. Those chains have no list rows, so every root there fails as not on the verified list.
+has rows for Arbitrum One (42161) and Base (8453).
+
+**Known limit** (S254 ruling 5): Polygon (137), OP Mainnet (10) and Linea (59144). The reader indexes this manager
+on all three, but there is no verified-account list on this chain yet; at most "possible" and no terms. No rows are
+to be added. In the code, every root on these chains fails as "the account's code is not on the verified list". Its
+Transfers are therefore `unverified-root`, below `possible`. Its redemptions carry no terms and read (c).
 
 **The list** (`packages/reader/src/verified-delegators.ts`). It names code, not accounts. These are the MetaMask
 Delegation Framework v1.3.0 implementations. Each reports `VERSION()` = `1.3.0` and `delegationManager()` = the
