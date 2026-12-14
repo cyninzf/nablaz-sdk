@@ -48,13 +48,15 @@
 // relay 2 (same vehicle, still its one reindex) ac93b87e4f to 3700c9eacd: src/verified-root.ts (ruling 4 revised, a
 // read that fails after the transport's retries is "incomplete", not rethrown; item 2, an invalid authorization
 // skipped), src/external.ts and the new src/r11-report.ts (the r11_incomplete row and its Sentry report), and
-// ponder.schema.ts (the table r11_incomplete). The pin always equals scripts/bid.mjs at the PR's head.
+// ponder.schema.ts (the table r11_incomplete). S254 relay 3: 3700c9eacd to a989ee0d65, src/verified-root.ts (a fault
+// in the rule's own code is failure "internal") and a ponder.schema.ts comment. The pin always equals scripts/bid.mjs
+// at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "3700c9eacd";
+const PINNED = "a989ee0d65";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
