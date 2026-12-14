@@ -7,7 +7,7 @@ import { pad, type Address, type Hex } from "viem";
 import { AUTHORIZATION_USED_TOPIC } from "../../src/derive";
 import * as D from "../../src/delegation";
 import { type ReceiptLogLike } from "../../src/delegation";
-import { POSSIBLY_MOVED, TRANSFER_NOT_THIS_REDEMPTION, paymentFacts, possiblePayment, redemptionFacts } from "../../src/api/read";
+import { POSSIBLY_MOVED, TRANSFER_NOT_ESTABLISHED, TRANSFER_NOT_THIS_REDEMPTION, paymentFacts, possiblePayment, redemptionFacts } from "../../src/api/read";
 import { bannedHits } from "../../lib/wording";
 import { A, C, DM, STANDARD, USDC, X, assigned, delegation, exactExecution, periodTransfer, rd, transfer } from "./dm-builders";
 
@@ -66,10 +66,19 @@ const payment = (assignment: string, unprovenBasis: string | null, amount = 100n
   chainId: 42161, blockNumber: 1n, txHash: "0x01", logIndex: 1, reproduce: "", source: "delegation_manager", payer: A, payee: X, token: USDC, amount,
   permissionId: null, redemptionTx: "0x01", redemptionLogIndex: 2, assignment, candidateRedemptions: [2], unprovenBasis,
 });
-const redemption = (hadTransfer: boolean, possiblyMoved: boolean, windowTransfers: number) => ({
+const redemption = (hadTransfer: boolean, possiblyMoved: boolean, windowTransfers: number, unflaggedTransfers = 0) => ({
   chainId: 42161, blockNumber: 1n, txHash: "0x01", logIndex: 2, reproduce: "", rootDelegator: A, redeemer: C, delegate: C, delegator: A,
-  authority: D.ROOT_AUTHORITY, hop: "root", delegationHash: "0x02", enforcers: [], shape: "b", label: "(b)", hadTransfer, possiblyMoved, windowTransfers,
+  authority: D.ROOT_AUTHORITY, hop: "root", delegationHash: "0x02", enforcers: [], shape: "b", label: "(b)", hadTransfer, possiblyMoved, windowTransfers, unflaggedTransfers,
 });
+/** The redemption row src/external.ts writes for the redemption at `at`, from the real assignment. */
+const rowFor = (logs: ReceiptLogLike[], at: number) => {
+  const all = D.assignBatchTransfers(logs, DM, at, undefined, undefined, { standard: STANDARD }).assignments;
+  const bySender = all.filter((a) => a.transfer.from.toLowerCase() === A.toLowerCase());
+  const mine = bySender.filter((a) => a.redemptionLogIndex === at);
+  const f = D.redemptionFlags(mine);
+  return redemption(f.hadTransfer, f.possiblyMoved, bySender.length, mine.filter((a) => a.noMovementFlag).length);
+};
+const lineOf = (row: ReturnType<typeof redemption>) => (redemptionFacts([row] as any)[0]!.terms as { payment: string }).payment;
 const permissionLine = (row: ReturnType<typeof payment>) => (paymentFacts([row] as any, new Map())[0]!.terms as { permission: string }).permission;
 
 describe("R15 (wording and zero): an exact match on an unverified token or a zero amount is unproven attribution, not terms that do not name it", () => {
@@ -103,6 +112,25 @@ describe("R15 (wording and zero): an exact match on an unverified token or a zer
     expect(one([transfer(1, OFF, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(OFF, X, 100n)]))])).toEqual({ hadTransfer: false, possiblyMoved: true });
     expect(one([transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)]))])).toEqual({ hadTransfer: true, possiblyMoved: false });
   });
+  // S254 relay 5, item 5.
+  it("R12 and R14 rows (Transfers in the window, neither flag) read exactly 'do not establish that this redemption moved tokens'; never TRANSFER_NOT_THIS_REDEMPTION", () => {
+    expect(TRANSFER_NOT_ESTABLISHED).toBe("the delegator's ERC-20 Transfers in this redemption's executions do not establish that this redemption moved tokens; see the delegation_payment facts in this tx");
+    const r12 = rowFor([authorizationUsed(0, USDC, A), transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)]))], 2);
+    const r14 = rowFor([transfer(1, USDC, A, A, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, A, 100n)]))], 2);
+    for (const [why, row] of [["R12", r12], ["R14", r14]] as const) {
+      expect([row.hadTransfer, row.possiblyMoved, row.windowTransfers, row.unflaggedTransfers], why).toEqual([false, false, 1, 1]);
+      expect(lineOf(row), why).toBe(TRANSFER_NOT_ESTABLISHED);
+    }
+    // The rows the old sentence describes keep it: a zero amount stored against this redemption, and a Transfer
+    // assigned to another redemption of the batch.
+    const zero = rowFor([transfer(1, USDC, A, X, 0n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 0n)]))], 2);
+    expect(lineOf(zero)).toBe(TRANSFER_NOT_THIS_REDEMPTION);
+    const other = rowFor([transfer(1, USDC, A, X, 100n), rd(2, A, C, delegation(A, C, [exactExecution(USDC, X, 100n)])), rd(3, A, C, delegation(A, C, [exactExecution(USDC, C, 5n)]))], 3);
+    expect([other.windowTransfers, other.unflaggedTransfers]).toEqual([1, 0]);
+    expect(lineOf(other)).toBe(TRANSFER_NOT_THIS_REDEMPTION);
+    expect(bannedHits(TRANSFER_NOT_ESTABLISHED + TRANSFER_NOT_THIS_REDEMPTION)).toEqual([]);
+  });
+
   it("a redemption whose only Transfer is a zero-amount one stored against it does not say it went to another redemption", () => {
     const line = (redemptionFacts([redemption(false, false, 1)] as any)[0]!.terms as { payment: string }).payment;
     expect(line).toBe(TRANSFER_NOT_THIS_REDEMPTION);

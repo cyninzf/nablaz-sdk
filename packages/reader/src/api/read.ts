@@ -23,7 +23,12 @@ export const NOT_DETERMINABLE = "not determinable";
 /** R-S190-5: a redemption with no same-transaction Transfer, stated as the fact. */
 /** S251 A1: a redemption's own executions are its batch's window, not the whole tx (src/delegation.ts redemptionWindow). */
 export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)";
-/** S251 A1: the delegator's Transfers in the batch went to another redemption of the batch, or are ambiguous. */
+/** S254 relay 5, item 5: Transfers stored against this redemption that set no movement flag (R12: paired with an
+ *  EIP-3009 authorization; R14: a self-transfer). They are its, but do not establish that it moved tokens. */
+export const TRANSFER_NOT_ESTABLISHED =
+  "the delegator's ERC-20 Transfers in this redemption's executions do not establish that this redemption moved tokens; see the delegation_payment facts in this tx";
+/** S251 A1: the delegator's Transfers in the batch went to another redemption of the batch, or are ambiguous, or are
+ *  of zero amount. Only for those rows (S254 relay 5, item 5). */
 export const TRANSFER_NOT_THIS_REDEMPTION =
   "the delegator's ERC-20 Transfers in this redemption's executions are not shown to have moved tokens for it: each is assigned to another redemption of the same batch, is ambiguous, or is of zero amount; see the delegation_payment facts in this tx";
 /** R11 (S253): the root failed the verified-account rule, so none of its Transfers in the window is paired. */
@@ -568,9 +573,11 @@ export function redemptionFacts(rows: Row[]): Fact[] {
         ? "see the delegation_payment facts in this tx"
         : r.possiblyMoved
           ? POSSIBLY_MOVED
-          : Number(r.windowTransfers ?? 0) > 0
-            ? TRANSFER_NOT_THIS_REDEMPTION
-            : NO_TRANSFER,
+          : Number(r.unflaggedTransfers ?? 0) > 0
+            ? TRANSFER_NOT_ESTABLISHED
+            : Number(r.windowTransfers ?? 0) > 0
+              ? TRANSFER_NOT_THIS_REDEMPTION
+              : NO_TRANSFER,
     },
     cite: cite(r),
     reproduce: r.reproduce,

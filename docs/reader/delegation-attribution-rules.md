@@ -35,7 +35,11 @@ Every assignment except `terms` is served as `(c) not determinable`.
   item 6). The two flags are a ladder (S254 relay 5, item 4): `hadTransfer` (moved under this redemption) above
   `possiblyMoved` (may have moved under it) above neither. A row never climbs it relative to the rules before
   R11-R15 (39de61f). An exact match R13 demotes steps down from `hadTransfer` to `possiblyMoved`: a real Transfer
-  happened in its window. A row that had neither never gains `possiblyMoved`.
+  happened in its window. A row that had neither never gains `possiblyMoved`. A redemption with R12 or R14 Transfers stored against
+  it reads "the delegator's ERC-20 Transfers in this redemption's executions do not establish that this redemption
+  moved tokens; see the delegation_payment facts in this tx" (`unflagged_transfers` counts them; S254 relay 5,
+  item 5). The sentence that the Transfers went to another redemption, are ambiguous or are of zero amount is kept
+  for the rows it describes.
 - **R6** (`src/standard-tokens.ts`). Only a token on the verified-standard list, running its listed
   implementation at the Transfer's block, can exclude a chain or be `terms`. Today that is native USDC on
   Arbitrum One and Base.

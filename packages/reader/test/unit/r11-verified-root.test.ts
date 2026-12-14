@@ -24,7 +24,8 @@ import {
   type R11Verdict,
   type RootReader,
 } from "../../src/verified-root";
-import { R11_REASON, paymentFacts, redemptionFacts, unverifiedRedemption, unverifiedRootPayment } from "../../src/api/read";
+import { R11_REASON, TRANSFER_NOT_ESTABLISHED, paymentFacts, redemptionFacts, unverifiedRedemption, unverifiedRootPayment } from "../../src/api/read";
+import { AUTHORIZATION_USED_TOPIC } from "../../src/derive";
 import { bannedHits } from "../../lib/wording";
 import { replayKey, replaying } from "../../scripts/r11-evidence";
 import { LABEL } from "../../src/labels";
@@ -704,8 +705,8 @@ describe("R11 the checks (recorded receipts and reads)", () => {
 
 // ── Through the handler ─────────────────────────────────────────────
 
-async function index(txHash: string, over: Parameters<typeof client>[1] = {}, store = memoryDb()) {
-  const r = receipts[txHash]!;
+async function index(txHash: string, over: Parameters<typeof client>[1] = {}, store = memoryDb(), logs?: ReceiptLogLike[]) {
+  const r = logs ? { ...receipts[txHash]!, logs } : receipts[txHash]!;
   const { db, rows } = store;
   resetR11();
   const ev = tokenEvidence as { txFrom: Record<string, string>; storage: Record<string, string>; code: Record<string, string> };
@@ -834,6 +835,29 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     });
     expect(store.rows(schema.r11Incomplete).length).toBe(1);
     expect(posts.length).toBe(1);
+  });
+
+  // S254 relay 5, item 5.
+  it("an R12 row through the handler: an EIP-3009 AuthorizationUsed by the root pairs Transfer 2, so redemption 5 sets no flag and reads 'do not establish', never 'assigned to another redemption'", async () => {
+    const USDC = "0xaf88d065e77c8cc2239327c5edb3a432268e5831" as Address;
+    const root = rootOf(TWO_IN_ONE);
+    // The recorded logs, with AuthorizationUsed(root, nonce) from USDC at index 2 and every later log moved up by one.
+    const logs = [
+      ...receipts[TWO_IN_ONE]!.logs.map((l) => (l.logIndex >= 2 ? { ...l, logIndex: l.logIndex + 1 } : l)),
+      { address: USDC, topics: [AUTHORIZATION_USED_TOPIC, pad(root), pad("0x01")] as Hex[], data: "0x" as Hex, logIndex: 2 },
+    ].sort((a, b) => a.logIndex - b.logIndex);
+    const { payments, redemptions } = await index(TWO_IN_ONE, {}, memoryDb(), logs);
+    expect(payments.map((p) => [p.logIndex, p.assignment, p.redemptionLogIndex, p.unprovenBasis, p.permissionId === null]).sort()).toEqual([
+      [3, "possible", 6, "eip3009", true],
+      [5, "terms", 7, null, false],
+    ]);
+    expect(redemptions.map((x) => [x.logIndex, x.hadTransfer, x.possiblyMoved, x.windowTransfers, x.unflaggedTransfers])).toEqual([
+      [6, false, false, 2, 1],
+      [7, true, false, 2, 0],
+    ]);
+    const lines = redemptionFacts(redemptions as never).map((f) => (f.terms as { payment: string }).payment);
+    expect(lines).toEqual([TRANSFER_NOT_ESTABLISHED, "see the delegation_payment facts in this tx"]);
+    expect(lines[0]).toBe("the delegator's ERC-20 Transfers in this redemption's executions do not establish that this redemption moved tokens; see the delegation_payment facts in this tx");
   });
 
   // S254 relay 5, item 3.

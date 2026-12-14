@@ -3,7 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ALLOWED_NAMES, bannedHits } from "../../lib/wording";
-import { DIRECT_TRANSFER, FEEDBACK_URI_NOT_READ, IDENTITY_DID_NOT_EXIST, NATIVE_NOT_READ, NO_TRANSFER, emptySourceNotes, groundingFact, groundingTransfers, rangeNote } from "../../src/api/read";
+import { DIRECT_TRANSFER, FEEDBACK_URI_NOT_READ, IDENTITY_DID_NOT_EXIST, NATIVE_NOT_READ, NO_TRANSFER, POSSIBLY_MOVED, R11_REASON, TRANSFER_NOT_ESTABLISHED, TRANSFER_NOT_THIS_REDEMPTION, UNPROVEN_BASIS, UNVERIFIED_ROOT_TRANSFERS, emptySourceNotes, groundingFact, groundingTransfers, rangeNote } from "../../src/api/read";
 
 describe("guard", () => {
   it("allows only the exact name Reputation Registry and the exact ruled sentence (R-S205-3)", () => {
@@ -44,6 +44,8 @@ describe("applied", () => {
       }
     }
     notes.push(DIRECT_TRANSFER, NATIVE_NOT_READ, IDENTITY_DID_NOT_EXIST);
+    // The redemption and payment lines (S254 relay 5, item 5: the R12 / R14 line included).
+    notes.push(TRANSFER_NOT_ESTABLISHED, TRANSFER_NOT_THIS_REDEMPTION, UNVERIFIED_ROOT_TRANSFERS, POSSIBLY_MOVED, ...Object.values(UNPROVEN_BASIS), ...Object.values(R11_REASON));
     for (const n of notes) expect(bannedHits(n), n).toEqual([]);
   });
   it("to the README and the reader's written findings", () => {

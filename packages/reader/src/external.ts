@@ -205,6 +205,9 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     // never sets possiblyMoved (src/delegation.ts redemptionFlags).
     ...redemptionFlags(mine),
     windowTransfers: bySender.length,
+    // S254 relay 5, item 5: Transfers stored against this redemption that set no flag by R12 or R14; the read says
+    // they do not establish that it moved tokens, not that they went to another redemption.
+    unflaggedTransfers: mine.filter((a) => a.noMovementFlag).length,
   });
 
   const pid = `${chainId}-dm-${hash}`;

@@ -549,6 +549,9 @@ export const externalRedemptions = onchainTable(
     possiblyMoved: t.boolean().notNull(),
     /** S251 A1: ERC-20 Transfers from this hop's delegator inside its batch's window, assigned to it or not. */
     windowTransfers: t.integer().notNull(),
+    /** S254 relay 5, item 5: of those, the ones stored against this redemption that set no movement flag: paired with
+     *  an EIP-3009 AuthorizationUsed (R12) or a self-transfer (R14). */
+    unflaggedTransfers: t.integer().notNull(),
     /** R11 (S253): why this redemption's root account failed the verified-account rule (as external_payments.root_check);
      *  null when it passed. When set, the delegation's terms are not read: enforcers is empty and the label is (c). */
     rootCheck: t.text(),
