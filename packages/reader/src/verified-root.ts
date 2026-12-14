@@ -38,8 +38,7 @@
 //    and a machine restart in Ponder 0.18.6). The verdict names the read and the kind; src/external.ts stores each in
 //    r11_incomplete and reports a transport row to Sentry (src/r11-report.ts). R6 and R13 still rethrow.
 
-import { decodeAbiParameters, getAddress, keccak256, parseAbiParameters, size, slice, stringToHex, toFunctionSelector, toHex, type Address, type Hex } from "viem";
-import { recoverAuthorizationAddress } from "viem/utils";
+import { concatHex, decodeAbiParameters, getAddress, keccak256, numberToHex, parseAbiParameters, recoverAddress, size, slice, stringToHex, toFunctionSelector, toHex, toRlp, type Address, type Hex } from "viem";
 import { REDEEMED_DELEGATION_TOPIC, decodeRedeemedDelegation, hopOf, type ReceiptLogLike } from "./delegation.ts";
 import { DELEGATION_MANAGER, ERC1967_IMPLEMENTATION_SLOT, PINNED_PROXY, VERIFIED_DELEGATORS, type VerifiedDelegator } from "./verified-delegators.ts";
 
@@ -320,10 +319,21 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
   });
 }
 
-type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: Hex; v?: Hex; r: Hex; s: Hex };
+export type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: Hex; v?: Hex; r: Hex; s: Hex };
 
 const SECP256K1_HALF_N = 0x7fffffffffffffffffffffffffffffff5d576e7357a4501ddfe92f46681b20a0n;
-const MAX_NONCE = 2n ** 64n - 1n;
+/** EIP-7702: an authorization whose nonce is 2^64 - 1 or more is invalid (the authority's nonce could not be bumped). */
+const NONCE_LIMIT = 2n ** 64n - 1n;
+
+/** The authority an EIP-7702 authorization recovers to: keccak256(0x05 || rlp([chain_id, address, nonce])), with chain
+ *  id and nonce kept as bigint end to end (S254 relay 4, item 8: a Number() would round a nonce above 2^53 and recover
+ *  another address). The encoding is viem's hashAuthorization, which takes them as numbers. */
+export function authorityOf(a: RawAuth): Promise<Address> {
+  const chainId = BigInt(a.chainId);
+  const nonce = BigInt(a.nonce);
+  const hash = keccak256(concatHex(["0x05", toRlp([chainId ? numberToHex(chainId) : "0x", getAddress(a.address), nonce ? numberToHex(nonce) : "0x"])]));
+  return recoverAddress({ hash, signature: { r: a.r, s: a.s, yParity: Number(BigInt(a.yParity ?? a.v ?? "0x0")) } });
+}
 
 /** Why the protocol skips an authorization (EIP-7702: it is invalid and changes no code), or null if it may apply.
  *  Only what can be read from the block: the authority's nonce at that point is not checked, so an authorization
@@ -332,7 +342,7 @@ export function authorizationSkip(a: RawAuth, chainId: number): string | null {
   try {
     const c = BigInt(a.chainId);
     if (c !== 0n && c !== BigInt(chainId)) return "chain-id";
-    if (BigInt(a.nonce) > MAX_NONCE) return "nonce";
+    if (BigInt(a.nonce) >= NONCE_LIMIT) return "nonce";
     const y = BigInt(a.yParity ?? a.v ?? "0x0");
     if (y !== 0n && y !== 1n) return "y-parity";
     if (BigInt(a.s) > SECP256K1_HALF_N || BigInt(a.s) === 0n || BigInt(a.r) === 0n) return "signature";
@@ -364,7 +374,7 @@ function blockAuthorities(client: RootReader, chainId: number, block: bigint): P
         }
         let who: Address;
         try {
-          who = await recoverAuthorizationAddress({ authorization: { chainId: Number(BigInt(a.chainId)), address: getAddress(a.address), nonce: Number(BigInt(a.nonce)), r: a.r, s: a.s, yParity: Number(BigInt(a.yParity ?? a.v ?? "0x0")) } });
+          who = await authorityOf(a);
         } catch {
           count(R11_STATS.skippedAuthorizations, "does-not-recover");
           continue;

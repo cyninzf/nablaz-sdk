@@ -6,11 +6,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, pad, parseAbi, parseAbiParameters, toHex, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { parseSignature } from "viem";
+import { hashAuthorization, recoverAuthorizationAddress } from "viem/utils";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, decodeRedeemedDelegation, type ReceiptLogLike } from "../../src/delegation";
 import { DELEGATION_MANAGER, PINNED_PROXY, VERIFIED_DELEGATORS } from "../../src/verified-delegators";
 import {
   R11_STATS,
   TRY_EXECUTE_UNSUCCESSFUL_TOPIC,
+  authorityOf,
   UPGRADED_TOPIC,
   codeShape,
   designatorTarget,
@@ -283,6 +286,40 @@ describe("R11 the checks (recorded receipts and reads)", () => {
         resetR11();
         expect(await synthetic(LISTED_IMPL, other), why).toEqual({ pass: true });
         expect(R11_STATS.skippedAuthorizations, why).toEqual({ [why]: 1 });
+      }
+    });
+
+    // S254 relay 4, item 8: nonces stay bigint; one at 2^64 - 1 or above is invalid (skipped and counted).
+    const signedAt = async (a: ReturnType<typeof privateKeyToAccount>, chainId: number, address: Address, nonce: bigint) => {
+      // viem's own encoding, given a bigint nonce (numberToHex takes one), signed as a raw hash.
+      const sig = parseSignature(await a.sign({ hash: hashAuthorization({ chainId, address, nonce: nonce as never }) }));
+      return { chainId: toHex(chainId), address, nonce: toHex(nonce), yParity: toHex(sig.yParity!), r: sig.r, s: sig.s };
+    };
+
+    it("a valid authorization in the other tx with a nonce above 2^53 (2^53 + 1, 2^64 - 2) recovers to the root and counts: changed in the block", async () => {
+      for (const nonce of [2n ** 53n + 1n, 2n ** 64n - 2n]) {
+        resetR11();
+        const v = await synthetic(LISTED_IMPL, async (a) => [await signedAt(a, 42161, UNLISTED_IMPL, nonce)]);
+        expect(reasonOf(v), String(nonce)).toBe("code-changed");
+        expect(R11_STATS.skippedAuthorizations).toEqual({});
+      }
+    });
+
+    it("an authorization whose nonce is 2^64 - 1 or more is invalid: skipped and counted, never incomplete", async () => {
+      for (const nonce of [2n ** 64n - 1n, 2n ** 64n, 2n ** 200n]) {
+        resetR11();
+        expect(await synthetic(LISTED_IMPL, async (a) => [await signedAt(a, 42161, UNLISTED_IMPL, nonce)]), String(nonce)).toEqual({ pass: true });
+        expect(R11_STATS.skippedAuthorizations).toEqual({ nonce: 1 });
+      }
+    });
+
+    it("authorityOf agrees with viem's recoverAuthorizationAddress where a nonce fits a number", async () => {
+      const account = privateKeyToAccount(generatePrivateKey());
+      for (const nonce of [0, 1, 2 ** 40]) {
+        const a = await account.signAuthorization({ chainId: 42161, address: LISTED_IMPL, nonce });
+        const raw = rawOf(a);
+        expect(await authorityOf(raw as never)).toBe(account.address);
+        expect(await recoverAuthorizationAddress({ authorization: a })).toBe(account.address);
       }
     });
 

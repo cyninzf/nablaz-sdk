@@ -113,7 +113,7 @@ cannot be DelegationManager roots, because each reverts when handed a call.
      skipped if:
      - it does not recover;
      - its chainId is neither 0 nor this chain;
-     - its nonce is 2^64 or more, its y-parity is not 0 or 1, or its s is above secp256k1n/2 or r or s is 0;
+     - its nonce is 2^64 - 1 or more (kept as an integer, never rounded), its y-parity is not 0 or 1, or its s is above secp256k1n/2 or r or s is 0;
      - a field does not decode.
 
      Each skip is counted by kind in the measurement stats (`skippedAuthorizations`). The authority's nonce at that
