@@ -1,0 +1,439 @@
+// R11 (S253, CTO): a DelegationManager redemption reads terms, and pairs a Transfer, only when its root account runs
+// verified code (src/verified-root.ts, src/verified-delegators.ts). Unit tests over recorded receipts
+// (test/fixtures/s253-r11-receipts.json, s251-*) and the reads scripts/r11-evidence.ts recorded for them
+// (test/fixtures/s253-root-evidence.json); a scenario changes one recorded read. No RPC.
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { decodeFunctionData, encodeFunctionData, getAddress, keccak256, pad, parseAbi, type Address, type Hex } from "viem";
+import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, decodeRedeemedDelegation, type ReceiptLogLike } from "../../src/delegation";
+import { DELEGATION_MANAGER, PINNED_PROXY, VERIFIED_DELEGATORS } from "../../src/verified-delegators";
+import {
+  R11_STATS,
+  TRY_EXECUTE_UNSUCCESSFUL_TOPIC,
+  UPGRADED_TOPIC,
+  codeShape,
+  designatorTarget,
+  redeemBatches,
+  resetR11,
+  verifyRoot,
+  type R11Verdict,
+  type RootReader,
+} from "../../src/verified-root";
+import { R11_REASON, paymentFacts, redemptionFacts, unverifiedRedemption, unverifiedRootPayment } from "../../src/api/read";
+import { bannedHits } from "../../lib/wording";
+import { replayKey, replaying } from "../../scripts/r11-evidence";
+import { LABEL } from "../../src/labels";
+import { handlers, memoryDb, ponder } from "./handler-harness";
+import * as schema from "../../ponder.schema";
+import rootEvidence from "../fixtures/s253-root-evidence.json" with { type: "json" };
+import r11Receipts from "../fixtures/s253-r11-receipts.json" with { type: "json" };
+import s251 from "../fixtures/s251-dm-redemption-receipts.json" with { type: "json" };
+import tokenEvidence from "../fixtures/s252-token-evidence.json" with { type: "json" };
+
+vi.mock("ponder:registry", () => ({ ponder }));
+vi.mock("ponder:schema", async () => await import("../../ponder.schema"));
+
+type Fx = { chainId: number; blockNumber: number | string; logs: ReceiptLogLike[] };
+const receipts: Record<string, Fx> = { ...(s251.receipts as unknown as Record<string, Fx>), ...(r11Receipts.receipts as unknown as Record<string, Fx>) };
+const reads = (rootEvidence as { reads: Record<string, unknown> }).reads;
+const txs = (rootEvidence as { txs: Record<string, { to: Address | null; input: Hex }> }).txs;
+
+const PROXY_TX = "0x7c473786eabf90123e1d4b4ea3c91bd35ba6ace9b0aca4dc966ba32ee3e6469b"; // Base, root 0xe6e70ab8
+const LISTED_TX = "0x0675b34800f771777eac8d36a005cedd4e2757acaf9c0da3026a64a1e7612166"; // Arbitrum, root 0x841c0a4e
+const REPOINTED_TX = "0x75b5969b26cdfa57c657547a93455261b77b64677ed7d11c2e0ff71f0199c590"; // Arbitrum, root 0x5c580000
+const CHANGED_TX = "0xc23bf8d08905411dcd5354975091feb7687d1e625be3bceed607a0a8966d4809"; // Base, root 0x454a1f17
+const TWO_IN_ONE = "0x75b167e4ce66a4016256f81e70d71c31c4842d18a554b236ffde98974b8de894"; // Arbitrum, root 0x5a0a3340
+
+const rootOf = (tx: string) => decodeRedeemedDelegation(receipts[tx]!.logs.find((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC)!).rootDelegator;
+
+/** The recorded reads, with some replaced: `code` and `slot` by (address, block); `fail` throws on the n-th read. */
+function client(chainId: number, o: { code?: Record<string, Hex>; slot?: Record<string, Hex>; request?: (a: { method: string; params: unknown[] }) => unknown; failAt?: number; failIf?: (what: string) => boolean; seen?: string[] } = {}): RootReader {
+  const base = replaying(chainId, reads);
+  let n = 0;
+  const step = (what: string) => {
+    o.seen?.push(what);
+    if (o.failIf?.(what)) throw new Error(`injected RPC failure (${what})`);
+    if (++n === o.failAt) throw new Error(`injected RPC failure at read ${n} (${what})`);
+  };
+  return {
+    getCode: async (a) => {
+      const k = `${a.address.toLowerCase()}:${a.blockNumber ?? "latest"}`;
+      step(`getCode ${k}`);
+      if (o.code && k in o.code) return o.code[k] === "0x" ? undefined : o.code[k];
+      return base.getCode(a);
+    },
+    getStorageAt: async (a) => {
+      const k = `${a.address.toLowerCase()}:${a.blockNumber}`;
+      step(`getStorageAt ${k}`);
+      if (o.slot && k in o.slot) return o.slot[k];
+      return base.getStorageAt(a);
+    },
+    request: async (a) => {
+      step(a.method);
+      const v = o.request?.(a);
+      return v !== undefined ? v : base.request(a);
+    },
+  };
+}
+
+function run(tx: string, c: RootReader, logs?: ReceiptLogLike[], txOver: { input?: Hex } = {}): Promise<R11Verdict> {
+  const r = receipts[tx]!;
+  return verifyRoot(c, { chainId: r.chainId, manager: DELEGATION_MANAGER, root: rootOf(tx), blockNumber: BigInt(r.blockNumber), tx: { hash: tx as Hex, ...txs[tx]!, ...txOver }, logs: logs ?? r.logs });
+}
+
+const reasonOf = (v: R11Verdict) => (v.pass ? "pass" : v.reason);
+const at = (tx: string, d = 0n) => `${rootOf(tx).toLowerCase()}:${BigInt(receipts[tx]!.blockNumber) - d}`;
+const designator = (impl: string) => `0xef0100${impl.slice(2).toLowerCase()}` as Hex;
+
+beforeEach(() => resetR11());
+
+describe("R11 the list", () => {
+  it("six rows, Arbitrum One and Base, each with a code hash and a pointer kind; the pinned proxy is 163 bytes", () => {
+    expect(VERIFIED_DELEGATORS.map((r) => [r.chainId, r.name, r.pointer])).toEqual([
+      [42161, "EIP7702StatelessDeleGator", "eip7702-designator"],
+      [42161, "HybridDeleGator", "erc1967-slot"],
+      [42161, "MultiSigDeleGator", "erc1967-slot"],
+      [8453, "EIP7702StatelessDeleGator", "eip7702-designator"],
+      [8453, "HybridDeleGator", "erc1967-slot"],
+      [8453, "MultiSigDeleGator", "erc1967-slot"],
+    ]);
+    expect(PINNED_PROXY.size).toBe(163);
+  });
+
+  it("each listed implementation's recorded code hashes to its row", () => {
+    for (const r of VERIFIED_DELEGATORS) {
+      const code = reads[replayKey("getCode", { chainId: r.chainId, address: r.implementation, blockNumber: "latest" })] as Hex;
+      expect(keccak256(code), `${r.chainId} ${r.name}`).toBe(r.codeHash);
+    }
+  });
+
+  it("a designator is exactly 0xef0100 || 20 bytes; anything longer or shorter is not one", () => {
+    const impl = "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B";
+    expect(designatorTarget(designator(impl))).toBe(getAddress(impl));
+    expect(designatorTarget(`${designator(impl)}00` as Hex)).toBeNull();
+    expect(designatorTarget(designator(impl).slice(0, -2) as Hex)).toBeNull();
+    const verified = new Set([impl.toLowerCase()]);
+    expect(codeShape(42161, designator(impl), verified)).toBe("eip7702");
+    // The HybridDeleGator is listed behind a proxy only: a designator to it is not listed.
+    expect(codeShape(42161, designator("0x48dBe696A4D990079e039489bA2053B36E8FFEC4"), new Set(["0x48dbe696a4d990079e039489ba2053b36e8ffec4"]))).toBe("unlisted");
+    expect(codeShape(137, designator(impl), verified)).toBe("unlisted");
+  });
+});
+
+describe("R11 the checks (recorded receipts and reads)", () => {
+  it("listed 7702 root, the same designator at N-1 and N: passes (Arbitrum 0x841c0a4e, 0x0675b348…)", async () => {
+    expect(await run(LISTED_TX, client(42161))).toEqual({ pass: true });
+  });
+
+  it("unlisted 7702 root: Arbitrum 0x5c580000 re-pointed to 0xb0ba02b8 at N-1 and N fails as not on the list", async () => {
+    const bad = designator("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
+    const v = await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX)]: bad, [at(REPOINTED_TX, 1n)]: bad } }));
+    expect(reasonOf(v)).toBe("unlisted-code");
+  });
+
+  it("the same root as recorded (no code at N-1, the listed designator at N): fails as changed in that block", async () => {
+    expect(reasonOf(await run(REPOINTED_TX, client(42161)))).toBe("code-changed");
+  });
+
+  it("code cleared after the redemption, listed at N-1 and N: passes; the rule never reads the root at the head (Arbitrum 0x841c0a4e)", async () => {
+    const seen: string[] = [];
+    const root = rootOf(LISTED_TX).toLowerCase();
+    expect(await run(LISTED_TX, client(42161, { code: { [`${root}:latest`]: "0x" }, seen }))).toEqual({ pass: true });
+    expect(seen.filter((s) => s.startsWith(`getCode ${root}`))).toEqual([`getCode ${at(LISTED_TX)}`, `getCode ${at(LISTED_TX, 1n)}`]);
+  });
+
+  it("code differs between N-1 and N: fails (Base 0x454a1f17: no code at 69,658,976, the designator at 69,658,977)", async () => {
+    const v = await run(CHANGED_TX, client(8453));
+    expect(reasonOf(v)).toBe("code-changed");
+    expect(receipts[CHANGED_TX]!.blockNumber).toBe(69_658_977);
+  });
+
+  it("listed at N-1 and N, but an EIP-7702 authorization in block N recovers to the root: fails as changed in that block", async () => {
+    // 0x75b5969b's own block (recorded) holds the authorization that set 0x5c580000's designator; present that
+    // redemption as listed at both N-1 and N, so only the authorization can fail it.
+    const listed = designator("0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B");
+    const block = (r11Receipts as unknown as { blocks: Record<string, unknown> }).blocks["42161:532609913"];
+    const v = await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX)]: listed, [at(REPOINTED_TX, 1n)]: listed }, request: (a) => (a.method === "eth_getBlockByNumber" ? block : undefined) }));
+    expect(reasonOf(v)).toBe("code-changed");
+    expect(v.pass ? "" : v.detail).toMatch(/authorization/);
+  });
+
+  it("proxy root with the pinned proxy hash and a listed slot: passes (Base 0xe6e70ab8, HybridDeleGator)", async () => {
+    expect(await run(PROXY_TX, client(8453))).toEqual({ pass: true });
+  });
+
+  it("proxy root with a listed slot but other proxy code: fails as not on the list", async () => {
+    const code = reads[replayKey("getCode", { chainId: 8453, address: rootOf(PROXY_TX), blockNumber: BigInt(receipts[PROXY_TX]!.blockNumber) })] as Hex;
+    const other = `${code.slice(0, -2)}${code.endsWith("00") ? "01" : "00"}` as Hex;
+    expect(keccak256(other)).not.toBe(PINNED_PROXY.codeHash);
+    const v = await run(PROXY_TX, client(8453, { code: { [at(PROXY_TX)]: other, [at(PROXY_TX, 1n)]: other } }));
+    expect(reasonOf(v)).toBe("unlisted-code");
+  });
+
+  it("proxy root whose slot names an unlisted implementation: fails as not on the list; a slot change at N-1: changed", async () => {
+    const unlisted = pad("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
+    expect(reasonOf(await run(PROXY_TX, client(8453, { slot: { [at(PROXY_TX)]: unlisted } })))).toBe("unlisted-code");
+    resetR11();
+    const multisig = pad("0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7".toLowerCase() as Hex);
+    expect(reasonOf(await run(PROXY_TX, client(8453, { slot: { [at(PROXY_TX, 1n)]: multisig } })))).toBe("code-changed");
+  });
+
+  it("proxy root with an Upgraded log of its own in the receipt: fails as upgraded in that transaction", async () => {
+    const root = rootOf(PROXY_TX);
+    const logs = [...receipts[PROXY_TX]!.logs, { address: root, topics: [UPGRADED_TOPIC, pad("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7")], data: "0x" as Hex, logIndex: 999 }];
+    expect(reasonOf(await run(PROXY_TX, client(8453), logs))).toBe("upgraded");
+  });
+
+  it("proxy root that emitted Upgraded in another tx of block N: fails as changed in that block", async () => {
+    const v = await run(PROXY_TX, client(8453, { request: (a) => (a.method === "eth_getLogs" ? [{ transactionHash: "0x01" }] : undefined) }));
+    expect(reasonOf(v)).toBe("code-changed");
+  });
+
+  it("try mode by calldata: the root's batch with exec type 0x01 fails", async () => {
+    const abi = parseAbi(["function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)"]);
+    // 0x7c473786 calls the manager directly with one batch: its own calldata gives the mode.
+    const { input } = txs[PROXY_TX]!;
+    expect(redeemBatches(input).map((b) => b.root.toLowerCase())).toEqual([rootOf(PROXY_TX).toLowerCase()]);
+    const { args } = decodeFunctionData({ abi, data: input });
+    const modes = (args[1] as Hex[]).map((m) => `${m.slice(0, 4)}01${m.slice(6)}` as Hex);
+    const tryInput = encodeFunctionData({ abi, functionName: "redeemDelegations", args: [args[0], modes, args[2]] });
+    expect(await run(PROXY_TX, client(8453))).toEqual({ pass: true });
+    resetR11();
+    expect(reasonOf(await run(PROXY_TX, client(8453), undefined, { input: tryInput }))).toBe("try-mode");
+  });
+
+  it("try mode by log: TryExecuteUnsuccessful from the root in the receipt fails", async () => {
+    const logs = [...receipts[LISTED_TX]!.logs, { address: rootOf(LISTED_TX), topics: [TRY_EXECUTE_UNSUCCESSFUL_TOPIC], data: "0x" as Hex, logIndex: 999 }];
+    expect(reasonOf(await run(LISTED_TX, client(42161), logs))).toBe("try-mode");
+  });
+
+  it("a trace with no redeemDelegations batch for the root: could not be completed", async () => {
+    // 0x75b167e4 is a router call: the modes come from the trace.
+    const v = await run(TWO_IN_ONE, client(42161, { request: (a) => (a.method === "debug_traceTransaction" ? { to: "0x0000000000000000000000000000000000000001", input: "0x", calls: [] } : undefined) }));
+    expect(reasonOf(v)).toBe("incomplete");
+  });
+
+  it("an RPC error on any read: could not be completed (every read of a passing redemption, one at a time)", async () => {
+    for (const tx of [LISTED_TX, PROXY_TX, TWO_IN_ONE]) {
+      const chainId = receipts[tx]!.chainId;
+      const seen: string[] = [];
+      resetR11();
+      expect(await run(tx, client(chainId, { seen }))).toEqual({ pass: true });
+      expect(seen.length).toBeGreaterThan(3);
+      for (let k = 1; k <= seen.length; k++) {
+        resetR11();
+        const v = await run(tx, client(chainId, { failAt: k }));
+        expect(v, `${tx.slice(0, 10)} read ${k}: ${seen[k - 1]}`).toMatchObject({ pass: false, reason: "incomplete" });
+      }
+    }
+  });
+
+  it("an empty answer where data is needed (no block, no trace): could not be completed", async () => {
+    expect(reasonOf(await run(LISTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? null : undefined) })))).toBe("incomplete");
+    resetR11();
+    expect(reasonOf(await run(TWO_IN_ONE, client(42161, { request: (a) => (a.method === "debug_traceTransaction" ? null : undefined) })))).toBe("incomplete");
+  });
+
+  it("an implementation hash mismatch at start-up closes the rule for that chain, and only that chain", async () => {
+    const hybrid = "0x48dbe696a4d990079e039489ba2053b36e8ffec4";
+    const arb = client(42161, { code: { [`${hybrid}:latest`]: "0x6080" } });
+    const v = await run(LISTED_TX, arb);
+    expect(reasonOf(v)).toBe("unlisted-code");
+    expect(v.pass ? "" : v.detail).toMatch(/closed on this chain/);
+    // Cached for the chain: a second root on Arbitrum fails too, with no further implementation read.
+    expect(reasonOf(await run(TWO_IN_ONE, arb))).toBe("unlisted-code");
+    expect(await run(PROXY_TX, client(8453))).toEqual({ pass: true });
+  });
+
+  it("a chain with no list rows, and any other manager, fail as not on the list", async () => {
+    const r = receipts[LISTED_TX]!;
+    const x = { root: rootOf(LISTED_TX), blockNumber: BigInt(r.blockNumber), tx: { hash: LISTED_TX as Hex, ...txs[LISTED_TX]! }, logs: r.logs };
+    expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 137, manager: DELEGATION_MANAGER }))).toBe("unlisted-code");
+    expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 42161, manager: "0x0000000000000000000000000000000000000001" }))).toBe("unlisted-code");
+  });
+
+  it("reads are cached by (chain, root, block): a second redemption of the same root and block reads no code again", async () => {
+    await run(PROXY_TX, client(8453));
+    const calls = { ...R11_STATS.calls };
+    await run(PROXY_TX, client(8453));
+    expect(R11_STATS.calls).toEqual(calls);
+    expect(R11_STATS.hits["root-code"]).toBe(1);
+  });
+});
+
+// ── Through the handler ─────────────────────────────────────────────
+
+async function index(txHash: string, over: Parameters<typeof client>[1] = {}) {
+  const r = receipts[txHash]!;
+  const { db, rows } = memoryDb();
+  resetR11();
+  const ev = tokenEvidence as { txFrom: Record<string, string>; storage: Record<string, string>; code: Record<string, string> };
+  const rc = client(r.chainId, over);
+  const or = <A,>(f: (a: A) => Promise<unknown>, g: (a: A) => unknown) => async (a: A) => {
+    try {
+      return await f(a);
+    } catch (e) {
+      if (!String((e as Error).message).startsWith("not recorded")) throw e;
+      return g(a);
+    }
+  };
+  const c = {
+    getTransactionReceipt: async () => ({ logs: r.logs }),
+    getStorageAt: or(rc.getStorageAt as any, (a: { address: string; slot: string; blockNumber: bigint }) => ev.storage[`${r.chainId}:${a.address.toLowerCase()}:${a.blockNumber}:${a.slot}`]),
+    getCode: or(rc.getCode as any, (a: { address: string }) => ev.code[`${r.chainId}:${a.address.toLowerCase()}`]),
+    request: or(rc.request as any, () => []),
+  };
+  const run = handlers.get("DelegationManager:RedeemedDelegation")!;
+  for (const l of r.logs.filter((x) => x.topics[0] === REDEEMED_DELEGATION_TOPIC)) {
+    await run({
+      event: { args: decodeRedeemedDelegation(l), log: l, block: { number: BigInt(r.blockNumber), timestamp: 1_700_000_000n }, transaction: { hash: txHash as Hex, ...txs[txHash], from: ev.txFrom[txHash] ?? "0x0000000000000000000000000000000000000001" } },
+      context: { chain: { id: r.chainId }, client: c, db },
+    });
+  }
+  return { payments: rows(schema.externalPayments), redemptions: rows(schema.externalRedemptions), permissions: rows(schema.externalPermissions) };
+}
+
+describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a3340, Transfers 2 and 4)", () => {
+  beforeEach(async () => {
+    await import("../../src/external");
+  });
+
+  it("the root passes: both Transfers stay terms, with their permissions; no root_check", async () => {
+    const { payments, redemptions } = await index(TWO_IN_ONE);
+    expect(payments.map((p) => [p.logIndex, p.assignment, p.rootCheck]).sort()).toEqual([
+      [2, "terms", null],
+      [4, "terms", null],
+    ]);
+    expect(redemptions.map((r) => [r.rootCheck, r.shape === "c"])).toEqual([
+      [null, false],
+      [null, false],
+    ]);
+  });
+
+  it("the root's code unlisted at N-1 and N: no terms, no pairing, (c), and the reason on every row", async () => {
+    const bad = designator("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
+    const { payments, redemptions, permissions } = await index(TWO_IN_ONE, { code: { [at(TWO_IN_ONE)]: bad, [at(TWO_IN_ONE, 1n)]: bad } });
+    expect(payments.map((p) => [p.logIndex, p.assignment, p.permissionId, p.redemptionLogIndex, p.candidateRedemptions, p.rootCheck]).sort()).toEqual([
+      [2, "unverified-root", null, null, [5, 6], "unlisted-code"],
+      [4, "unverified-root", null, null, [5, 6], "unlisted-code"],
+    ]);
+    for (const r of redemptions) expect([r.enforcers, r.shape, r.label, r.hadTransfer, r.possiblyMoved, r.rootCheck]).toEqual([[], "c", LABEL.c, false, false, "unlisted-code"]);
+    for (const p of permissions) {
+      expect([p.shape, p.label]).toEqual(["c", LABEL.c]);
+      expect(p.terms).not.toHaveProperty("enforcers");
+      expect(p.terms).toMatchObject({ rootCheck: "unlisted-code" });
+    }
+  });
+
+  it("the read says why, in the relay's words, and names no permission", async () => {
+    const bad = designator("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
+    const { payments, redemptions } = await index(TWO_IN_ONE, { code: { [at(TWO_IN_ONE)]: bad, [at(TWO_IN_ONE, 1n)]: bad } });
+    const [f] = paymentFacts([payments[0]!], new Map());
+    expect(f!.shape).toBe("c");
+    expect(f!.label).toBe(LABEL.c);
+    expect(f!.terms).toMatchObject({ assignment: "unverified-root", permissionId: null, permission: unverifiedRootPayment([5, 6], "unlisted-code") });
+    expect(unverifiedRootPayment([5, 6], "unlisted-code")).toBe(
+      "not determinable: the account that sent this Transfer ran the redemptions at RedeemedDelegation logs 5, 6 in this tx, and did not pass the verified-account check (R11): the account's code is not on the verified list; no redemption and no permission is assigned",
+    );
+    const [rf] = redemptionFacts([redemptions[0]!]);
+    expect(rf!.terms).toMatchObject({ rootCheck: "unlisted-code", reason: unverifiedRedemption("unlisted-code") });
+    expect(R11_REASON).toEqual({
+      "unlisted-code": "the account's code is not on the verified list",
+      "code-changed": "the account's code changed in that block",
+      upgraded: "the account was upgraded in that transaction",
+      "try-mode": "the call ran in try mode",
+      incomplete: "the check could not be completed",
+    });
+    for (const code of Object.keys(R11_REASON)) expect(bannedHits(unverifiedRedemption(code) + unverifiedRootPayment([1], code))).toEqual([]);
+  });
+
+  it("an RPC error on the root's code read: the reason is 'the check could not be completed'", async () => {
+    const root = rootOf(TWO_IN_ONE).toLowerCase();
+    const { payments } = await index(TWO_IN_ONE, { failIf: (w) => w.startsWith(`getCode ${root}`) });
+    expect(payments.map((p) => p.rootCheck)).toEqual(["incomplete", "incomplete"]);
+  });
+
+  it("a permission first seen through a failing redemption carries no terms; one seen through a passing one does", async () => {
+    const bad = designator("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
+    const failing = await index(TWO_IN_ONE, { code: { [at(TWO_IN_ONE)]: bad, [at(TWO_IN_ONE, 1n)]: bad } });
+    const passing = await index(TWO_IN_ONE);
+    expect(failing.permissions.every((p) => p.shape === "c")).toBe(true);
+    expect(passing.permissions.every((p) => p.shape !== "c" && "enforcers" in (p.terms as object))).toBe(true);
+  });
+});
+
+// ── R11 never raises ────────────────────────────────────────────────
+
+/** A seeded generator (mulberry32), so a failure reproduces. */
+function rng(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+describe("R11 property: for any input, R11 never gives a higher label than the reader gave before R11", () => {
+  const RANK: Record<string, number> = { terms: 2, possible: 1, ambiguous: 0, "unverified-root": 0 };
+  const REASONS = ["unlisted-code", "code-changed", "upgraded", "try-mode", "incomplete"] as const;
+
+  it("2,000 random batches from the recorded receipts: per Transfer, assignment and permission never rise", () => {
+    const rand = rng(253);
+    const pool = Object.entries(receipts).filter(([, r]) => r.logs.some((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC));
+    let lowered = 0;
+    let checked = 0;
+    for (let i = 0; i < 2000; i++) {
+      const [, r] = pool[Math.floor(rand() * pool.length)]!;
+      // Random log subsets and orders of the receipt's Transfers and redemptions, with random token listing and sender.
+      const logs = r.logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC || rand() < 0.8);
+      const rds = logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC);
+      const target = rds[Math.floor(rand() * rds.length)]!;
+      const listed = rand() < 0.7;
+      const evidence = { standard: () => listed, txFrom: rand() < 0.1 ? decodeRedeemedDelegation(target).rootDelegator : null };
+      const roots = new Map<string, R11Verdict>();
+      for (const l of rds) {
+        const root = decodeRedeemedDelegation(l).rootDelegator.toLowerCase();
+        if (!roots.has(root)) roots.set(root, rand() < 0.5 ? { pass: true } : { pass: false, reason: REASONS[Math.floor(rand() * REASONS.length)]!, detail: "" });
+      }
+      const before = assignBatchTransfers(logs, target.address, target.logIndex, undefined, undefined, evidence).assignments;
+      const after = assignBatchTransfers(logs, target.address, target.logIndex, undefined, undefined, { ...evidence, rootCheck: (a) => roots.get(a.toLowerCase())! }).assignments;
+      expect(after.map((a) => a.transfer.logIndex)).toEqual(before.map((a) => a.transfer.logIndex));
+      after.forEach((a, k) => {
+        const b = before[k]!;
+        checked++;
+        expect(RANK[a.assignment]!).toBeLessThanOrEqual(RANK[b.assignment]!);
+        // A permission (terms) after R11 only where there was one before, on the same redemption.
+        if (a.assignment === "terms") expect([b.assignment, b.redemptionLogIndex]).toEqual(["terms", a.redemptionLogIndex]);
+        if (RANK[a.assignment]! < RANK[b.assignment]!) lowered++;
+        if (a.assignment === "unverified-root") expect(roots.get(a.transfer.from.toLowerCase())!.pass).toBe(false);
+      });
+    }
+    expect(checked).toBeGreaterThan(1000);
+    expect(lowered).toBeGreaterThan(0);
+  });
+
+  it("through the handler: every row's label after R11 is its label before or (c), and no permission appears", async () => {
+    await import("../../src/external");
+    const bad = designator("0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7");
+    for (const tx of [TWO_IN_ONE, PROXY_TX, LISTED_TX]) {
+      const passing = await index(tx);
+      const r = receipts[tx]!;
+      const root = rootOf(tx).toLowerCase();
+      const fails = [(w: string) => w.startsWith(`getCode ${root}`), (w: string) => w.startsWith("getCode") && w.endsWith(":latest"), (w: string) => w === "eth_getBlockByNumber", (w: string) => w === "debug_traceTransaction"];
+      for (const over of [{ code: { [at(tx)]: bad, [at(tx, 1n)]: bad } }, ...fails.map((failIf) => ({ failIf }))]) {
+        const failing = await index(tx, over);
+        expect(failing.redemptions.length).toBe(passing.redemptions.length);
+        failing.redemptions.forEach((x, k) => expect([passing.redemptions[k]!.label, LABEL.c]).toContain(x.label));
+        failing.payments.forEach((p) => {
+          const b = passing.payments.find((q) => q.logIndex === p.logIndex)!;
+          expect(RANK[p.assignment]!).toBeLessThanOrEqual(RANK[b.assignment]!);
+          if (p.permissionId !== null) expect(p.permissionId).toBe(b.permissionId);
+        });
+      }
+      expect(r).toBeDefined();
+    }
+  });
+});
+
