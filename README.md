@@ -364,7 +364,8 @@ or `PORT` (default 3042). Requests are limited per client IP in process, `MCP_RA
 (default 60), and a request over the limit gets 429 with a plain-text body. The client IP is the socket peer,
 unless `MCP_CLIENT_IP_HEADER` names a header that a proxy in front overwrites with it (for example
 `X-Real-IP`). Name only a header the proxy always sets: a header the client can send is a header the client
-can spoof. `GET /read/:chainId/:address`, `GET /read/:chainId/tx/:txHash` (when `NABLAZ_TX=on`), `GET /feed` (when
+can spoof. `GET /read/:chainId/:address`, `GET /read/:chainId/tx/:txHash` (when `NABLAZ_TX=on`), `GET /search` (when
+`NABLAZ_SEARCH=on`; record search, `docs/reader/search.md`, also the MCP tool `search_record`), `GET /feed` (when
 `NABLAZ_FEED=on`; off, each answers 503 `{"ready":false}`) and `GET /ready` are relayed to the reader under the same
 limit, so one port serves both doors: below 500 unchanged; `/ready` at 503 as `{"ready":false}`; any other 5xx as
 `{"error":"internal error"}`, the reader's own body going only to the front's log. While the index is not current

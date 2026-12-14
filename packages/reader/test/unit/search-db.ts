@@ -8,12 +8,12 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
-import * as schema from "../../ponder.schema";
+import * as schema from "../../ponder.schema.ts";
 // @ts-expect-error: an internal path outside Ponder's exports; its declaration sits under dist/types, not beside it.
 import { getSql } from "../../node_modules/ponder/dist/esm/drizzle/kit/index.js";
-import { CHAINS } from "../../src/chains";
-import { permissionIdOf } from "../../src/api/feed";
-import type { SearchContext, SearchDeps, SearchTable } from "../../src/api/search";
+import { CHAINS } from "../../src/chains.ts";
+import { permissionIdOf } from "../../src/api/feed.ts";
+import type { SearchContext, SearchDeps, SearchTable } from "../../src/api/search.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // drizzle-orm as Ponder resolves it: the same instance its tables are built with.

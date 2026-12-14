@@ -9,7 +9,8 @@ The reader rebuilds, from public logs, the permission and payment facts about on
 `GET /read/:chainId/:address` returns them (`packages/reader/src/api/index.ts`). Every fact names its
 source, carries a permission label, and cites the block, transaction and log index of its evidence with a
 command that returns the same log from any RPC (`packages/reader/src/api/read.ts`, `Fact`). The reader holds no
-key and writes nothing. The MCP server has one tool, and it only reads (`packages/mcp/src/server.ts`).
+key and writes nothing. The MCP server has two tools, `read_subject` and `search_record`, and both only read
+(`packages/mcp/src/server.ts`).
 
 Use the facts as evidence and state them with their source and label. Do not turn them into a judgement
 of the address.
@@ -26,6 +27,16 @@ Base the reader indexes only the third-party sources; on OP Mainnet, only the Co
 the MetaMask DelegationManager; on Polygon and Linea, only the MetaMask DelegationManager. A read on those chains names
 every other source as not on that chain (`packages/reader/src/chains.ts`, R-S189-1, R-S221-8, S230). Any other chain
 id returns HTTP 404 with `{"error":"chain <id> is not read here"}`.
+
+## Finding an entry without a link: `search_record`
+
+When someone has no address or hash, only an amount, a date or part of an address ("about $12 last Tuesday", a
+screenshot), call `search_record` (`GET /search`, `docs/reader/search.md`). It matches amounts, dates, tokens and
+address prefixes, never names: the reader holds addresses, not company names. Give at least one of `from` and `to`
+(UTC, at most 31 days), `amountMin` and `amountMax` (dollars for USDC on Arbitrum One and Base; `amountMax` at most
+1.25 times `amountMin`), or `counterparty` (`0x` and at least 6 hex characters, matched on either party). Each fact it
+returns is the fact `read_subject` serves for the same entry, newest first, at most 20, with `"more": true` when there
+were others; an empty `facts` list with `asOfBlock` means nothing matched at those blocks. Do not guess a match.
 
 ## How to call it
 
