@@ -10,6 +10,11 @@ import { index, onchainTable, type PgColumnsBuilders } from "ponder";
 // tx (R-S226-4): (chain_id, tx_hash) on the six tables GET /read/:chainId/tx/:txHash searches (src/api/tx.ts,
 // TX_SEARCHED); its queries are equality on both. Explicit names, as feed. The door stays off (NABLAZ_TX) until a plain
 // EXPLAIN shows these used (scripts/explain.mjs).
+// search (S254, GET /search, src/api/search.ts): each arm of its statement is equality on chain_id plus a range on one
+// more column, and every such pair has an index leading with it: the block time (the *_feed indexes, or *_time where a
+// table has none), the amount (*_amount: chain_id, token, amount) and each party column a counterparty prefix is
+// matched on (the per-side indexes; a prefix is the half-open range [prefix, prefix + 1)). Explicit names, as feed.
+// The door stays off (NABLAZ_SEARCH) until a plain EXPLAIN on the served schema shows these used.
 
 const evidence = (t: PgColumnsBuilders) => ({
   chainId: t.integer().notNull(),
@@ -70,7 +75,13 @@ export const recordEntries = onchainTable(
      */
     authorityIgnored: t.boolean().notNull(),
   }),
-  (t) => ({ bySubject: index().on(t.chainId, t.subject, t.seq), feed: index("record_entries_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex), tx: index("record_entries_tx").on(t.chainId, t.txHash) }),
+  (t) => ({
+    bySubject: index().on(t.chainId, t.subject, t.seq),
+    feed: index("record_entries_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
+    tx: index("record_entries_tx").on(t.chainId, t.txHash),
+    amount: index("record_entries_amount").on(t.chainId, t.asset, t.amount),
+    byCounterparty: index("record_entries_counterparty").on(t.chainId, t.counterparty),
+  }),
 );
 
 /** OBLIGATION_OPENED / REPAY / OBLIGATION_CLOSED, one row per entry, grouped by obligationRef. */
@@ -349,7 +360,13 @@ export const vaultPayments = onchainTable(
     calls: t.bigint(),
     callsStatus: t.text().notNull(),
   }),
-  (t) => ({ byAccount: index().on(t.chainId, t.account), feed: index("vault_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex), tx: index("vault_payments_tx").on(t.chainId, t.txHash) }),
+  (t) => ({
+    byAccount: index().on(t.chainId, t.account),
+    feed: index("vault_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
+    tx: index("vault_payments_tx").on(t.chainId, t.txHash),
+    amount: index("vault_payments_amount").on(t.chainId, t.token, t.value),
+    byPayee: index("vault_payments_payee").on(t.chainId, t.payee),
+  }),
 );
 
 /** Implementation per account: ERC-1967 Upgraded on the proxy and the record's IMPLEMENTATION_CHANGED. */
@@ -487,6 +504,7 @@ export const externalPayments = onchainTable(
     byPayee: index().on(t.chainId, t.payee),
     feed: index("external_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("external_payments_tx").on(t.chainId, t.txHash),
+    amount: index("external_payments_amount").on(t.chainId, t.token, t.amount),
   }),
 );
 
@@ -523,6 +541,11 @@ export const railSettlements = onchainTable(
   }),
   (t) => ({
     byAuthorizer: index().on(t.chainId, t.authorizer),
+    // search (S254): the time window, the amount, and the two receiving sides of a counterparty prefix.
+    time: index("rail_settlements_time").on(t.chainId, t.blockTimestamp),
+    amount: index("rail_settlements_amount").on(t.chainId, t.token, t.amount),
+    byIntake: index("rail_settlements_intake").on(t.chainId, t.intake),
+    byFinalReceiver: index("rail_settlements_final_receiver").on(t.chainId, t.finalReceiver),
   }),
 );
 
@@ -561,6 +584,7 @@ export const externalRedemptions = onchainTable(
     byDelegator: index().on(t.chainId, t.delegator),
     byDelegate: index().on(t.chainId, t.delegate),
     tx: index("external_redemptions_tx").on(t.chainId, t.txHash),
+    time: index("external_redemptions_time").on(t.chainId, t.blockTimestamp),
   }),
 );
 
