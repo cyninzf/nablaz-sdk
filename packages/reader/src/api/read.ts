@@ -54,7 +54,7 @@ export const unprovenPayment = (redemption: number, basis: string) =>
  *  (src/verified-root.ts R11Reason). */
 export const R11_REASON: Record<string, string> = {
   "unlisted-code": "the account's code is not on the verified list",
-  "code-changed": "the account's code changed in that block",
+  "code-changed": "the reader could not establish which account code ran",
   upgraded: "the account was upgraded in that transaction",
   "try-mode": "the call ran in try mode",
   incomplete: "the check could not be completed",

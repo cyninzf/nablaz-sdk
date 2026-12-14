@@ -16,8 +16,8 @@
 //    Each listed implementation's own code hash is verified once per chain (verifiedImplementations); one mismatch
 //    closes the rule for that chain.
 // 2. As-of the redemption, not as-of now. They are end-of-block reads, so a change and a change back inside block N
-//    leaves N-1 and N equal; S253 closes that with the block's own evidence. Any failure here is "the account's code
-//    changed in that block".
+//    leaves N-1 and N equal; S253 closes that with the block's own evidence. Any failure here reads "the reader could not
+//    establish which account code ran" (S254 relay 4, item 9).
 //    - Proxy root: code and slot at N-1 equal N, and R emitted no Upgraded anywhere in block N.
 //    - EIP-7702 root (S254 ruling 1): no EIP-7702 authorization recovering to R is in any OTHER tx of block N, and
 //      either (a) R's code at N-1 equals its code at N, or (b) an authorization recovering to R is in the redemption's

@@ -177,7 +177,7 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 | Check | `root_check` | The read says |
 |---|---|---|
 | 1 | `unlisted-code` | the account's code is not on the verified list |
-| 2 | `code-changed` | the account's code changed in that block |
+| 2 | `code-changed` | the reader could not establish which account code ran |
 | 3 | `upgraded` | the account was upgraded in that transaction |
 | 4 | `try-mode` | the call ran in try mode |
 | 5 | `incomplete` | the check could not be completed |

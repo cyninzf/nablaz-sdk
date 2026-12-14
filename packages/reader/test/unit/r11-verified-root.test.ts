@@ -566,7 +566,7 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     expect(rf!.terms).toMatchObject({ rootCheck: "unlisted-code", reason: unverifiedRedemption("unlisted-code") });
     expect(R11_REASON).toEqual({
       "unlisted-code": "the account's code is not on the verified list",
-      "code-changed": "the account's code changed in that block",
+      "code-changed": "the reader could not establish which account code ran",
       upgraded: "the account was upgraded in that transaction",
       "try-mode": "the call ran in try mode",
       incomplete: "the check could not be completed",
