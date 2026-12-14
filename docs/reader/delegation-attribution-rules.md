@@ -127,13 +127,17 @@ cannot be DelegationManager roots, because each reverts when handed a call.
      is skipped if:
      - it does not recover;
      - its chainId is neither 0 nor this chain;
-     - its nonce is 2^64 - 1 or more (kept as an integer, never rounded);
-     - its y-parity is not 0 or 1;
+     - its nonce is exactly 2^64 - 1 (kept as an integer, never rounded);
+     - its y-parity is 2 to 255;
      - r or s is 0, r or s is not below secp256k1n, or s is above secp256k1n/2.
 
      **Incomplete authorizations** (S254 relay 5, item 1). An entry missing a field (chainId, address, nonce,
      yParity or v, r, s), or one whose fields do not parse, is not an invalid authorization: the reader cannot tell
      what it was. The redemption is "the check could not be completed" (definitive). It is never skipped.
+     S254 relay 6 adds the evidence that cannot come from a valid included type-4 transaction:
+     - a type-4 transaction with an empty authorization list (EIP-7702 makes it invalid);
+     - a nonce of 2^64 or more, outside its uint64 encoding;
+     - a y-parity of 256 or more, outside its uint8 encoding.
 
      Each skip is counted by kind in the measurement stats (`skippedAuthorizations`). The authority's nonce at that
      point in the block is not read. An authorization the protocol skipped for a stale nonce still counts here, which

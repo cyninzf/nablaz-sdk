@@ -397,11 +397,18 @@ describe("R11 the checks (recorded receipts and reads)", () => {
       }
     });
 
-    it("an authorization whose nonce is 2^64 - 1 or more is invalid: skipped and counted, never incomplete", async () => {
-      for (const nonce of [2n ** 64n - 1n, 2n ** 64n, 2n ** 200n]) {
+    it("an authorization whose nonce is exactly 2^64 - 1 is invalid: skipped and counted, never incomplete", async () => {
+      resetR11();
+      expect(await synthetic(LISTED_IMPL, async (a) => [await signedAt(a, 42161, UNLISTED_IMPL, 2n ** 64n - 1n)])).toEqual({ pass: true });
+      expect(R11_STATS.skippedAuthorizations).toEqual({ nonce: 1 });
+    });
+
+    // S254 relay 6: outside the encoding is incomplete, not skipped.
+    it("an authorization whose nonce is 2^64 or more is outside its encoding: incomplete (definitive), never skipped", async () => {
+      for (const nonce of [2n ** 64n, 2n ** 200n]) {
         resetR11();
-        expect(await synthetic(LISTED_IMPL, async (a) => [await signedAt(a, 42161, UNLISTED_IMPL, nonce)]), String(nonce)).toEqual({ pass: true });
-        expect(R11_STATS.skippedAuthorizations).toEqual({ nonce: 1 });
+        expect(await synthetic(LISTED_IMPL, async (a) => [await signedAt(a, 42161, UNLISTED_IMPL, nonce)]), String(nonce)).toMatchObject({ pass: false, reason: "incomplete", failure: "definitive", read: "eth_getBlockByNumber" });
+        expect(R11_STATS.skippedAuthorizations).toEqual({});
       }
     });
 
@@ -953,6 +960,70 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
       ["incomplete", [], false, false],
     ]);
     expect(incomplete.map((x) => [x.read, x.failure])).toEqual([["eth_getBlockByNumber", "definitive"]]);
+  });
+
+  // S254 relay 6: the table. Evidence that cannot come from a valid included type-4 tx is incomplete; a complete
+  // authorization the protocol skips is skipped and counted. One row each, on the recorded receipt, with one extra
+  // type-4 tx in its block.
+  describe("S254 relay 6, the authorization table, on the recorded 0x75b167e4… receipt with one extra type-4 tx in its block", () => {
+    const r = receipts[TWO_IN_ONE]!;
+    const recorded = (a: { method: string; params: unknown[] }) => reads[replayKey("request", { chainId: r.chainId, ...a })] as { transactions: unknown[] };
+    const signer = privateKeyToAccount(generatePrivateKey());
+    const signed = async (over: Record<string, string> = {}, chainId = 42161) => {
+      const a = await signer.signAuthorization({ chainId, address: "0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7", nonce: 2 });
+      return { chainId: toHex(a.chainId), address: a.address, nonce: toHex(a.nonce), yParity: toHex(a.yParity ?? 0), r: a.r, s: a.s, ...over } as Record<string, string>;
+    };
+    const withExtra = (list: unknown[]) => index(TWO_IN_ONE, {
+      request: (a) => (a.method === "eth_getBlockByNumber" ? { ...recorded(a), transactions: [...recorded(a).transactions, { hash: `0x${"98".repeat(32)}`, type: "0x4", authorizationList: list }] } : undefined),
+    });
+    const incompleteRows = async (list: unknown[]) => {
+      const { payments, redemptions, incomplete } = await withExtra(list);
+      expect(payments.map((p) => [p.assignment, p.permissionId, p.rootCheck])).toEqual([
+        ["unverified-root", null, "incomplete"],
+        ["unverified-root", null, "incomplete"],
+      ]);
+      expect(redemptions.map((x) => [x.rootCheck, x.enforcers, x.hadTransfer, x.possiblyMoved])).toEqual([
+        ["incomplete", [], false, false],
+        ["incomplete", [], false, false],
+      ]);
+      expect(incomplete.map((x) => [x.read, x.failure])).toEqual([["eth_getBlockByNumber", "definitive"]]);
+      expect(R11_STATS.skippedAuthorizations).toEqual({});
+    };
+    const skippedRows = async (list: unknown[], why: string) => {
+      const { payments, incomplete } = await withExtra(list);
+      expect(payments.map((p) => [p.logIndex, p.assignment, p.rootCheck]).sort()).toEqual([
+        [2, "terms", null],
+        [4, "terms", null],
+      ]);
+      expect(incomplete).toEqual([]);
+      expect(R11_STATS.skippedAuthorizations).toEqual({ [why]: 1 });
+    };
+
+    it("an empty authorization list: incomplete, no terms, one incomplete row", async () => {
+      await incompleteRows([]);
+    });
+    it("nonce 2^64: incomplete, no terms, one incomplete row", async () => {
+      await incompleteRows([await signed({ nonce: toHex(2n ** 64n) })]);
+    });
+    it("nonce exactly 2^64 - 1: skipped and counted, terms stay", async () => {
+      await skippedRows([await signed({ nonce: toHex(2n ** 64n - 1n) })], "nonce");
+    });
+    it("y-parity 256: incomplete, no terms, one incomplete row", async () => {
+      await incompleteRows([await signed({ yParity: "0x100" })]);
+    });
+    it("y-parity 2 (and 255): skipped and counted, terms stay", async () => {
+      await skippedRows([await signed({ yParity: "0x2" })], "y-parity");
+      await skippedRows([await signed({ yParity: "0xff" })], "y-parity");
+    });
+    it("a missing or unparseable field: incomplete, no terms, one incomplete row (as in 18e88f3)", async () => {
+      await incompleteRows([(({ r: _, ...rest }) => rest)(await signed())]); // no r
+      await incompleteRows([await signed({ nonce: "12" })]);
+    });
+    it("a complete authorization for another chain, or with an invalid signature: skipped and counted, terms stay", async () => {
+      await skippedRows([await signed({}, 1)], "chain-id");
+      await skippedRows([await signed({ s: `0x${"ff".repeat(32)}` })], "signature");
+      await skippedRows([await signed({ r: "0x5" })], "does-not-recover");
+    });
   });
 
   // S254 relay 5, item 2.

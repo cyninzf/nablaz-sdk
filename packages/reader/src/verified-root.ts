@@ -385,7 +385,8 @@ export type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: He
 
 const SECP256K1_N = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n;
 const SECP256K1_HALF_N = SECP256K1_N / 2n;
-/** EIP-7702: an authorization whose nonce is 2^64 - 1 or more is invalid (the authority's nonce could not be bumped). */
+/** EIP-7702: an authorization whose nonce is 2^64 - 1 is invalid (the authority's nonce could not be bumped); 2^64 or
+ *  more is outside the encoding and incomplete (parsedAuthorization, S254 relay 6). */
 const NONCE_LIMIT = 2n ** 64n - 1n;
 
 /** The authority an EIP-7702 authorization recovers to: keccak256(0x05 || rlp([chain_id, address, nonce])), with chain
@@ -415,6 +416,11 @@ export function parsedAuthorization(a: unknown): RawAuth {
     typeof x.address === "string" &&
     ADDRESS.test(x.address);
   if (!ok) throw new R11Incomplete("eth_getBlockByNumber: an EIP-7702 authorization is missing a field or does not parse", "eth_getBlockByNumber");
+  // S254 relay 6: a value outside the encoding (nonce: uint64; y-parity: uint8) cannot come from a valid included
+  // type-4 transaction, so the reader cannot tell what the block held: incomplete, never skipped. Inside the encoding,
+  // nonce 2^64 - 1 and y-parity 2-255 are invalid authorizations the protocol skips (authorizationSkip).
+  if (BigInt(x.nonce as string) >= 2n ** 64n) throw new R11Incomplete("eth_getBlockByNumber: an EIP-7702 authorization nonce is 2^64 or more, outside its encoding", "eth_getBlockByNumber");
+  if (BigInt(y as string) >= 256n) throw new R11Incomplete("eth_getBlockByNumber: an EIP-7702 authorization y-parity is 256 or more, outside its encoding", "eth_getBlockByNumber");
   return { chainId: x.chainId as Hex, address: x.address as Address, nonce: x.nonce as Hex, yParity: y as Hex, r: x.r as Hex, s: x.s as Hex };
 }
 
@@ -459,6 +465,9 @@ function blockAuthorities(client: RootReader, chainId: number, block: bigint, bl
       txs.add(lc(tx.hash));
       if (BigInt(tx.type) !== 4n) continue;
       if (!Array.isArray(tx.authorizationList)) throw new R11Incomplete("a type-4 transaction without an authorization list", "eth_getBlockByNumber");
+      // S254 relay 6: EIP-7702 makes a type-4 transaction with an empty authorization list invalid; one in the block
+      // is not evidence from a valid included transaction.
+      if (tx.authorizationList.length === 0) throw new R11Incomplete("eth_getBlockByNumber: a type-4 transaction with an empty authorization list", "eth_getBlockByNumber");
       for (const entry of tx.authorizationList) {
         const a = parsedAuthorization(entry);
         const skip = authorizationSkip(a, chainId);
