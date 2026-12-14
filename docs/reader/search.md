@@ -80,7 +80,9 @@ column. A prefix is the half-open range `[prefix, prefix + 1)`, so it can use a 
 checks that every arm has an index, and that PGlite plans no sequential scan.
 
 The door is off unless `NABLAZ_SEARCH=on`, on the reader and on the front (the `NABLAZ_TX` pattern). Turn it on only
-after the schema that carries these indexes is the served one, and a plain EXPLAIN there shows them used.
+after the schema that carries these indexes is the served one and `scripts/search-preflight.ts` passes there (runbook
+`record-v3-reindex.md`, K2 and step 7b): plain EXPLAIN of the measured searches with no sequential scan of a searched
+table, and the party columns' collation ordering lowercase hex byte by byte.
 
 ## Measuring
 

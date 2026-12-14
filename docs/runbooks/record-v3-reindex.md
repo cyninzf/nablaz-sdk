@@ -67,7 +67,7 @@ build predates #65), so `/read` on `read.nablaz.io` says nothing about V3 until 
 | # | Fact | Where it comes from | Gate |
 |---|---|---|---|
 | K1 | The commit to deploy | main after #64 and #65 merge (each on its own word), or #65's head on the word | its checks green |
-| K2 | Its build id | `node scripts/bid.mjs <commit>` in `packages/reader`, the ten RPC names set to any URL | equals that commit's `build-id.test.ts` pin (`5f5be4d5d6` with #73's record-search indexes; `b5c52f303f` at #65's head without them, S254 relay 6) |
+| K2 | Its build id | `node scripts/bid.mjs <commit>` in `packages/reader`, the ten RPC names set to any URL | equals that commit's `build-id.test.ts` pin (`5f5be4d5d6` with #73's record-search indexes; `b5c52f303f` at #65's head without them, S254 relay 6). With #73's indexes, `NABLAZ_SEARCH` stays unset at deploy; it is set to `on` only after step 7b's search preflight passes on the new cluster |
 | K3 | The V3 address and start block | `src/chains.ts` `RECORD_V3_ARBITRUM` at K1 | `0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8`, 531,718,896; else STOP |
 | K4 | The seed for the RPC cache | step 3, S-a or S-b | the source named and its time recorded; else STOP |
 | K7 | R11's Sentry report (`SENTRY_DSN` for the reader) | not provisioned, and not now (S254 relay 3); the sender is off without it | the CTO's word at the deploy: deploy with the sender off, or a key provisioned first (not by the SE); else STOP |
@@ -146,6 +146,22 @@ never a Codespace (S249 rule: a Codespace idle-stops after 45 min and kills poll
      id and so reindexes.
    - The Sentry report of a `transport` row is off: no `SENTRY_DSN` for the reader (S254 relay 3, a deploy-gate item
      for #65). This table is the record.
+7b. **Search preflight, the gate before `NABLAZ_SEARCH=on` (S254, #73; K2).** Only when the deployed commit carries
+   #73. After step 7, on the NEW cluster's `reader` views, read-only (one READ ONLY transaction, plain EXPLAIN, never
+   ANALYZE, no write), from a throwaway console with the new app's `DATABASE_URL`, never the serving one's:
+   ```
+   node --import ./scripts/ts-resolve.mjs --experimental-strip-types scripts/search-preflight.ts reader
+   ```
+   in `packages/reader`. It (a) plans each search `scripts/search-measure.ts` timed (`scripts/search-cases.ts`), as
+   `src/api/search.ts` writes it, and fails on any sequential scan of a searched table; (b) reads the party columns'
+   collation and checks that lowercase hex sorts byte by byte under it and that the prefix range equals starts-with.
+   - Exit 0, `search-preflight: PASS`: `NABLAZ_SEARCH=on` may be set on the new app (reader and front read the same
+     variable), on the CTO's word. Record the output, with every `WARN` line: an index scan bounded by chain_id alone.
+     That is a chain with no rows in the table, or a `*_feed` walk the planner chose for a common amount, or a chain-wide
+     read under an index's name. The Seq Scan rule cannot tell them apart. The CTO rules on each WARN before the flag.
+   - Exit 1, any FAIL: `NABLAZ_SEARCH` stays unset. STOP and report the output; the fix is an index or a collation,
+     then its own reindex.
+   - Exit 2: no database or no connection. Nothing was checked; `NABLAZ_SEARCH` stays unset.
 8. **The cutover gate (T3's two members, on the new app before any DNS act).**
    - G1: `node docs/measurements/s244-soak.mjs https://nablaz-reader-v3.fly.dev/ready <dir>` prints
      `PASS 60 min of 200s`.

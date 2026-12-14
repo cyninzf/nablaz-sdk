@@ -258,6 +258,10 @@ export function searchSql(schema: string, chainId: number, asOf: bigint, q: Sear
       if (side !== null) {
         w.push(`${ident(side)} >= ${hexLit(q.counterparty!.lo)}`);
         if (q.counterparty!.hi !== null) w.push(`${ident(side)} < ${hexLit(q.counterparty!.hi)}`);
+        // The range drives the index; it also admits a shorter value that is a prefix of prefix + 1 (a 20-byte address
+        // under a prefix longer than 40 hex characters, where a column also holds 32-byte ids). This keeps exactly the
+        // values that start with the prefix.
+        w.push(`left(${ident(side)}, ${q.counterparty!.prefix.length}) = ${hexLit(q.counterparty!.prefix)}`);
       }
       arms.push(
         `(select '${table}' as t, ${HIT_COLUMNS} from "${schema}".${table} where ${w.join(" and ")} order by block_timestamp desc, block_number desc, log_index desc limit ${SEARCH_LIMIT + 1})`,

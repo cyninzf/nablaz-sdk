@@ -12,6 +12,7 @@
 import { performance } from "node:perf_hooks";
 import { parseSearch, runSearch, searchSql } from "../src/api/search.ts";
 import { CHAINS } from "../src/chains.ts";
+import { searchCases } from "./search-cases.ts";
 import { SCHEMA, openTestDb, testDeps } from "../test/unit/search-db.ts";
 
 const dir = process.argv[2] && process.argv[2] !== "-" ? process.argv[2] : undefined;
@@ -94,14 +95,7 @@ const hot = (await pg.query<{ p: string }>(`select payer as p from external_paym
 const quiet = (await pg.query<{ p: string }>(`select payee as p from external_payments where id = 'ep-${Math.floor(N.ep / 2) + 7}'`)).rows[0]!.p.slice(0, 8);
 
 const asOf = new Map(SERVED.map((c) => [c, 10n ** 12n]));
-const SEARCHES: [string, Record<string, string>][] = [
-  ['"about $12 last Tuesday": one day, $11-$13, every chain', { from: "2026-12-08", to: "2026-12-08", amountMin: "11", amountMax: "13" }],
-  ["the homepage example: Oct 25 2026, exactly $0.01", { from: "2026-10-25", to: "2026-10-25", amountMin: "0.01", amountMax: "0.01" }],
-  [`a quiet address prefix alone (${quiet}), every chain, all time`, { counterparty: quiet }],
-  [`a busy payer's prefix (${hot}) within 31 days`, { counterparty: hot, from: "2026-11-01", to: "2026-12-01" }],
-  ["an amount alone, all time: $1.00-$1.25, every chain", { amountMin: "1", amountMax: "1.25" }],
-  ["a 31-day window alone on Base, no other filter", { chain: "8453", from: "2026-11-01", to: "2026-12-01" }],
-];
+const SEARCHES = searchCases(hot, quiet);
 
 const rows: string[] = [];
 for (const [label, params] of SEARCHES) {

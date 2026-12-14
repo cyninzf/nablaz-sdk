@@ -276,6 +276,17 @@ describe("search over the test database", () => {
     expect(raw.notes).toContain(UNITS_NOTE);
   });
 
+  it("a long prefix never matches a shorter value that only sorts inside its range", async () => {
+    // A 64-hex prefix p; the 20-byte address v is a proper prefix of p + 1, so p <= v < p + 1 without starting with p.
+    const p = `0x${"ab".repeat(20)}${"ff".repeat(12)}`;
+    const v = `0x${"ab".repeat(19)}ac`;
+    expect(prefixRange(p).hi!.startsWith(v)).toBe(true);
+    const row = recordRow({ chainId: 42161, block: 518_000_000n, ts: utc("2026-10-20T00:00:00Z"), tx: hash(0xf00d), log: 0 }, { subject: v, writer: v, counterparty: v });
+    await insert(t, "record_entries", [row]);
+    expect(ids(await search({ counterparty: p }))).toEqual([]);
+    expect(ids(await search({ counterparty: v.slice(0, 10) }))).toEqual([`42161-${hash(0xf00d)}-0`]);
+  });
+
   it("a row matching both sides is served once", async () => {
     const body = await search({ counterparty: "0xfeed01" });
     expect(ids(body)).toEqual([`8453-${hash(0xd001)}-1`]);
