@@ -22,7 +22,7 @@ import {
   doorOf,
   tagged,
 } from "../../src/caller.ts";
-import { FEED_PATH, MCP_PATH, TX_PATH, readHttpServer } from "../../src/http.ts";
+import { FEED_PATH, MCP_PATH, SEARCH_PATH, TX_PATH, readHttpServer } from "../../src/http.ts";
 import { READER_READY_PATH } from "../../src/server.ts";
 import * as reader from "../../../reader/src/api/callers.ts";
 
@@ -74,8 +74,11 @@ describe("classify", () => {
 
 describe("doorOf, callerLogLine, tagged", () => {
   it("only GET /read/*, GET /feed, the tx door and /mcp are doors (R-S221-5, R-S226-4); /ready, /live and the rest are not", () => {
-    const door = (m: string, p: string) => doorOf(m, p, READ_PATH, MCP_PATH, FEED_PATH, TX_PATH);
-    expect([...DOORS]).toEqual(["read", "mcp", "feed", "tx"]);
+    const door = (m: string, p: string) => doorOf(m, p, READ_PATH, MCP_PATH, FEED_PATH, TX_PATH, SEARCH_PATH);
+    expect([...DOORS]).toEqual(["read", "mcp", "feed", "tx", "search"]);
+    expect(door("GET", "/search?from=2026-10-25&to=2026-10-25")).toBe("search");
+    expect(door("POST", "/search")).toBeNull();
+    expect(door("GET", "/search/x")).toBeNull();
     expect(door("GET", `/read/42161/tx/${HASH}`)).toBe("tx");
     expect(door("GET", `/read/8453/tx/${HASH}?x=1`)).toBe("tx");
     expect(door("GET", "/read/1/tx/not-a-hash")).toBe("tx"); // the reader answers it; the front only routes

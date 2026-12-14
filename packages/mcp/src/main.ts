@@ -9,7 +9,7 @@
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { DEFAULT_READER_URL, readServer } from "./server.ts";
-import { DEFAULT_PORT, DEFAULT_RATE_LIMIT_PER_MIN, FEED_ENV, MCP_PATH, TX_ENV, readHttpServer } from "./http.ts";
+import { DEFAULT_PORT, DEFAULT_RATE_LIMIT_PER_MIN, FEED_ENV, MCP_PATH, SEARCH_ENV, TX_ENV, readHttpServer } from "./http.ts";
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -32,10 +32,11 @@ if (transport === "stdio") {
   if (readerPid !== undefined && (!Number.isInteger(readerPid) || readerPid < 1)) throw new Error(`invalid NABLAZ_READER_PID: ${process.env.NABLAZ_READER_PID}`);
   const feedEnabled = process.env[FEED_ENV] === "on";
   const txEnabled = process.env[TX_ENV] === "on";
-  const server = readHttpServer({ readerUrl, rateLimitPerMin, clientIpHeader, readerPid, feedEnabled, txEnabled });
+  const searchEnabled = process.env[SEARCH_ENV] === "on";
+  const server = readHttpServer({ readerUrl, rateLimitPerMin, clientIpHeader, readerPid, feedEnabled, txEnabled, searchEnabled });
   server.listen(port, () => {
     const { port: bound } = server.address() as { port: number };
-    console.error(`nablaz-read MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed and /count ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}`);
+    console.error(`nablaz-read MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed and /count ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}, GET /search ${searchEnabled ? "on" : "off"}`);
   });
 } else {
   throw new Error(`--transport must be stdio or http, not ${transport}`);

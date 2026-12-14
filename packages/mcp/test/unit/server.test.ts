@@ -12,7 +12,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { DEFAULT_READER_URL, READ_TOOL, READ_TOOL_DESCRIPTION, READER_READY_PATH, readServer } from "../../src/server.ts";
+import { DEFAULT_READER_URL, READ_TOOL, READ_TOOL_DESCRIPTION, READER_READY_PATH, SEARCH_TOOL, readServer } from "../../src/server.ts";
 
 /** The reader's readiness with the head gate (S213 B1): what the front asks before any read, and relays as /ready. */
 const READY = READER_READY_PATH;
@@ -264,10 +264,11 @@ describe("readiness gate (R-S202-4)", () => {
 });
 
 describe("reads only", () => {
-  it("exposes one tool, read-only; no write, signing or payment tool, no prompt, no resource", async () => {
+  it("exposes two tools, both read-only (read_subject; search_record, S254); no write, signing or payment tool, no prompt, no resource", async () => {
     const client = await connected();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual([READ_TOOL]);
+    expect(tools.map((t) => t.name)).toEqual([READ_TOOL, SEARCH_TOOL]);
+    for (const t of tools) expect(t.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tools[0]!.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tools[0]!.title).toBe("Read indexed facts about an address");
     expect(tools[0]!.annotations?.title).toBe(tools[0]!.title);
@@ -338,7 +339,7 @@ describe("entry points", () => {
     const stdio = await overStdio(base);
     const http = await overHttp(base);
     try {
-      for (const client of [stdio, http.client]) expect((await client.listTools()).tools.map((t) => t.name)).toEqual([READ_TOOL]);
+      for (const client of [stdio, http.client]) expect((await client.listTools()).tools.map((t) => t.name)).toEqual([READ_TOOL, SEARCH_TOOL]);
       const args = { name: READ_TOOL, arguments: { chainId: 42161, address: TEST } };
       const viaStdio = await stdio.callTool(args);
       const viaHttp = await http.client.callTool(args);

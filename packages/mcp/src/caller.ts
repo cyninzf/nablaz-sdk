@@ -22,10 +22,10 @@ export type CallerClass = (typeof CALLER_VALUES)[number] | "ingester" | "unclass
 /** Every class the front can assign; the reader counts only these (packages/reader/src/api/callers.ts). */
 export const CALLER_CLASSES: readonly CallerClass[] = [...CALLER_VALUES, "ingester", "unclassified"];
 
-/** The four public read doors (/feed since R-S221-5: public since the S221 flip, site traffic must be classifiable; tx,
- * the any-hash door, since R-S226-4, the same pattern). */
-export type Door = "read" | "mcp" | "feed" | "tx";
-export const DOORS: readonly Door[] = ["read", "mcp", "feed", "tx"];
+/** The public read doors (/feed since R-S221-5: public since the S221 flip, site traffic must be classifiable; tx,
+ * the any-hash door, since R-S226-4, the same pattern; search, GET /search, since S254). */
+export type Door = "read" | "mcp" | "feed" | "tx" | "search";
+export const DOORS: readonly Door[] = ["read", "mcp", "feed", "tx", "search"];
 
 /** Internal headers on the front's loopback fetches to the reader (its readiness check and the /read, /feed and tx relays). */
 export const DOOR_HEADER = "x-nablaz-door";
@@ -55,7 +55,7 @@ export function classify(headers: IncomingHttpHeaders, rules: readonly UaRule[] 
  * The door a request is at, or null (every other path, /ready and /live included, is not a read door). The path is
  * parsed exactly as the front's router parses it (new URL against a dummy base), so the two never disagree.
  */
-export function doorOf(method: string | undefined, rawUrl: string | undefined, readPath: RegExp, mcpPath: string, feedPath: string, txPath: RegExp): Door | null {
+export function doorOf(method: string | undefined, rawUrl: string | undefined, readPath: RegExp, mcpPath: string, feedPath: string, txPath: RegExp, searchPath = "/search"): Door | null {
   let path: string;
   try {
     path = new URL(rawUrl ?? "/", "http://x").pathname;
@@ -65,6 +65,7 @@ export function doorOf(method: string | undefined, rawUrl: string | undefined, r
   if (method === "GET" && readPath.test(path)) return "read";
   if (method === "GET" && txPath.test(path)) return "tx";
   if (method === "GET" && path === feedPath) return "feed";
+  if (method === "GET" && path === searchPath) return "search";
   if (path === mcpPath) return "mcp";
   return null;
 }
