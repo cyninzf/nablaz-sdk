@@ -272,7 +272,8 @@ class Memo<T> {
 
 const implMemo = new Memo<ReadonlySet<string> | { closed: string }>("implementations");
 const rootMemo = new Memo<RootState>("root-code");
-const blockAuthMemo = new Memo<ReadonlyMap<string, ReadonlySet<string>>>("block-authorizations");
+type BlockEvidence = { authorities: ReadonlyMap<string, ReadonlySet<string>>; txs: ReadonlySet<string> };
+const blockAuthMemo = new Memo<BlockEvidence>("block-authorizations");
 const modesMemo = new Memo<{ root: Address; mode: Hex }[]>("tx-modes");
 
 /** Tests: forget every cached read and every counter. */
@@ -382,18 +383,24 @@ export function authorizationSkip(a: RawAuth, chainId: number): string | null {
 }
 
 /** Every EIP-7702 authority in a block's type-4 transactions, with the hashes of the txs that carry an authorization
- *  for it (lowercased). An authorization the protocol skips (S254 relay 2, item 2: one that does not recover, or for
+ *  for it (lowercased), and the hashes of every tx in the block. S254 relay 4, item 1: the block must list full
+ *  transaction objects, each with a hash and a type; a hash in place of an object, or an entry without a hash or a
+ *  type, does not decode (definitive), never a pass. The caller checks the redemption's own tx is among them. An authorization the protocol skips (S254 relay 2, item 2: one that does not recover, or for
  *  another chain) is skipped here too and counted in R11_STATS.skippedAuthorizations; it is never "incomplete". */
-function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<BlockEvidence> {
   return blockAuthMemo.get(`${chainId}:${block}`, async () => {
     const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { transactions?: unknown[] } | null;
     if (!b) throw new R11Transport("eth_getBlockByNumber"); // a null block is the transport's
     if (!Array.isArray(b.transactions)) throw new R11Incomplete("eth_getBlockByNumber: the block's transactions do not decode", "eth_getBlockByNumber");
     const out = new Map<string, Set<string>>();
+    const txs = new Set<string>();
     for (const tx of b.transactions as { hash?: string; type?: string; authorizationList?: RawAuth[] }[]) {
-      if (typeof tx !== "object" || lc(String(tx.type)) !== "0x4") continue;
+      if (tx === null || typeof tx !== "object") throw new R11Incomplete("eth_getBlockByNumber: the block lists a transaction hash, not the transaction", "eth_getBlockByNumber");
+      if (typeof tx.hash !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(tx.hash)) throw new R11Incomplete("eth_getBlockByNumber: a transaction without a hash", "eth_getBlockByNumber");
+      if (typeof tx.type !== "string" || !/^0x[0-9a-fA-F]+$/.test(tx.type)) throw new R11Incomplete("eth_getBlockByNumber: a transaction without a type", "eth_getBlockByNumber");
+      txs.add(lc(tx.hash));
+      if (BigInt(tx.type) !== 4n) continue;
       if (!Array.isArray(tx.authorizationList)) throw new R11Incomplete("a type-4 transaction without an authorization list", "eth_getBlockByNumber");
-      if (typeof tx.hash !== "string") throw new R11Incomplete("a type-4 transaction without a hash", "eth_getBlockByNumber");
       for (const a of tx.authorizationList) {
         const skip = authorizationSkip(a, chainId);
         if (skip) {
@@ -410,7 +417,7 @@ function blockAuthorities(client: RootReader, chainId: number, block: bigint): P
         out.set(lc(who), new Set([...(out.get(lc(who)) ?? []), lc(tx.hash)]));
       }
     }
-    return out;
+    return { authorities: out, txs };
   });
 }
 
@@ -450,7 +457,10 @@ export async function verifyRoot(
     // Check 2 for an EIP-7702 root (S254 ruling 1): the block's authorizations for it.
     if (state.kind === "eip7702") {
       const own = lc(x.tx.hash);
-      const txs = (await blockAuthorities(client, x.chainId, x.blockNumber)).get(lc(x.root)) ?? new Set<string>();
+      const evidence = await blockAuthorities(client, x.chainId, x.blockNumber);
+      // Relay 4, item 1: the block must hold the redemption's own tx, or it is not the evidence for it.
+      if (!evidence.txs.has(own)) return incomplete("the redemption's own transaction is not in the block the RPC returned", "eth_getBlockByNumber", "definitive");
+      const txs = evidence.authorities.get(lc(x.root)) ?? new Set<string>();
       if ([...txs].some((h) => h !== own)) return fail("code-changed", "an EIP-7702 authorization for the root is in another transaction of the redemption block");
       if (!state.sameAsBefore && !txs.has(own)) return fail("code-changed", "the root's code at N-1 differs from N, and no authorization for it is in the redemption's own transaction");
     }

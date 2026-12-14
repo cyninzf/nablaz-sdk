@@ -197,7 +197,8 @@ describe("R11 the checks (recorded receipts and reads)", () => {
   it("listed at N-1 and N, and an authorization for the root only in another tx of block N: fails as changed in that block", async () => {
     const listed = designator("0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B");
     const block = authBlock();
-    const moved = { transactions: block.transactions.map((t) => (t.type === "0x4" ? { ...t, hash: `0x${"cd".repeat(32)}` } : t)) };
+    // The own tx stays in the block (relay 4, item 1), now with no authorization; its authorization moves to another tx.
+    const moved = { transactions: [...block.transactions.map((t) => (t.type === "0x4" ? { ...t, hash: `0x${"cd".repeat(32)}` } : t)), { hash: REPOINTED_TX, type: "0x2" }] };
     const v = await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX)]: listed, [at(REPOINTED_TX, 1n)]: listed }, request: (a) => (a.method === "eth_getBlockByNumber" ? moved : undefined) }));
     expect(reasonOf(v)).toBe("code-changed");
   });
@@ -234,8 +235,29 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(reasonOf(await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX, 1n)]: listed, [at(REPOINTED_TX)]: unlisted } })))).toBe("unlisted-code");
   });
 
+  // S254 relay 4, item 1: the block's evidence must be whole.
+  it("block evidence that is not whole is incomplete (definitive), never a pass: hashes in place of objects, an empty list, an entry without a hash or a type, the redemption's own tx missing", async () => {
+    const block = authBlock();
+    const cases: [string, unknown][] = [
+      ["hashes in place of objects", { transactions: block.transactions.map((t) => t.hash) }],
+      ["an empty list", { transactions: [] }],
+      ["an entry without a type", { transactions: [...block.transactions, { hash: `0x${"ee".repeat(32)}` }] }],
+      ["an entry without a hash", { transactions: [...block.transactions, { type: "0x2" }] }],
+      ["the own tx missing", { transactions: block.transactions.filter((t) => t.hash.toLowerCase() !== REPOINTED_TX) }],
+    ];
+    for (const [why, b] of cases) {
+      resetR11();
+      // Both shapes of 7702 root: one whose code changed in the block (the recorded one), one listed at N-1 and N.
+      for (const code of [{}, { [at(REPOINTED_TX, 1n)]: designator("0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B") }]) {
+        resetR11();
+        const v = await run(REPOINTED_TX, client(42161, { code, request: (a) => (a.method === "eth_getBlockByNumber" ? b : undefined) }));
+        expect(v, why).toMatchObject({ pass: false, reason: "incomplete", failure: "definitive", read: "eth_getBlockByNumber" });
+      }
+    }
+  });
+
   it("code differs between N-1 and N with no authorization for the root anywhere in block N: fails as changed in that block", async () => {
-    const v = await run(CHANGED_TX, client(8453, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [] } : undefined) }));
+    const v = await run(CHANGED_TX, client(8453, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [{ hash: CHANGED_TX, type: "0x2" }] } : undefined) }));
     expect(reasonOf(v)).toBe("code-changed");
     expect(v.pass ? "" : v.detail).toMatch(/no authorization for it is in the redemption's own transaction/);
   });
