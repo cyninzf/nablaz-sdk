@@ -111,6 +111,7 @@ const out = {
   redemptionsByCheck: count(perEvent, (e) => reasonOf(e.verdict)),
   rootsByCheck: count([...roots.values()], rootClass),
   failDetail: count(perEvent.filter((e) => !e.verdict.pass), (e) => (e.verdict as { detail: string }).detail),
+  incompleteByFailure: count(perEvent.filter((e) => !e.verdict.pass && e.verdict.reason === "incomplete"), (e) => `${(e.verdict as { failure?: string }).failure ?? "none"}:${(e.verdict as { read?: string }).read ?? "none"}`),
   redemptionLabelsLowered: perEvent.filter((e) => !e.verdict.pass && e.labelBefore !== LABEL.c).length,
   transfers,
   rpc: { r11Calls: R11_STATS.calls, r11CallsTotal: totalCalls, perRedemption: +(totalCalls / Math.max(perEvent.length, 1)).toFixed(3), perTx: +(totalCalls / Math.max(byTx.size, 1)).toFixed(3) },

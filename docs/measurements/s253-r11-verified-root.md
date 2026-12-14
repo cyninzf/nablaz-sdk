@@ -82,6 +82,31 @@ windows R11 now lowers nothing; it removes a pairing only where the attack's con
 now reads its block (and, where the tx is not a direct call, a trace) instead of stopping after two code reads. That
 is the +0.2 calls per redemption.
 
+## S254 relay 4 re-run (after items 1-10)
+
+Run on 2026-12-14 at `808ba12` (items 1-10 of the third outside check), with the same command and the same windows.
+Per-event output is in `s254-r4-r11-arb.json` and `s254-r4-r11-base.json`. No RPC errors occurred. "Before" is the
+same assignment without R11, under the rules at that commit (R12-R15 and R13's lower-of-two included).
+
+| | Arbitrum S254 | Arbitrum relay 4 | Base S254 | Base relay 4 |
+|---|---|---|---|---|
+| Redemptions read / roots | 2,272 / 1,254 | 2,272 / 1,254 | 211 / 129 | 211 / 129 |
+| Pass | 2,272 | **2,272** | 211 | **211** |
+| Fail, checks 1 / 2 / 3 / 4 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 | 0 / 0 / 0 / 0 |
+| Incomplete (definitive / transport / internal) | 0 | 0 / 0 / 0 | 0 | 0 / 0 / 0 |
+| Authorizations skipped as invalid | not counted | 0 | not counted | 0 |
+| `terms` before → after | 1,179 → 1,179 | 1,179 → 1,179 | 68 → 68 | 68 → 68 |
+| `possible` before → after | 507 → 507 | 507 → 507 | 25 → 25 | 25 → 25 |
+| Lowered / raised | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| R11 RPC calls (total / per redemption) | 7,192 / 3.17 | 7,192 / 3.17 | 671 / 3.18 | 671 / 3.18 |
+| Cache hit rate (all / excluding the once-per-chain check) | 25.2% / 0.32% | 20.1% / 0.18% | 26.7% / 1.88% | 20.5% / 0.49% |
+
+- Items 1 and 2 (whole blocks, traces covering every root link) failed no redemption here. Every block the rule read
+  held full transaction objects and the redemption's own tx. Every trace covered its receipt's root links.
+- The call count is unchanged. The hit rate is lower only because the script runs verifyRoots once per event, as
+  the indexer does: the repeat calls of a tx are now answered by the per-tx result (item 3, counted once as
+  `tx-verdicts`), not by the per-root cache below it.
+
 ## RPC cost
 
 The receipt and the tx are not counted: the handler already has both. R11's own calls:
