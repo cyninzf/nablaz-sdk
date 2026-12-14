@@ -132,6 +132,27 @@ Per-event output is in `s254-r5-r11-arb.json` and `s254-r5-r11-base.json`. No RP
   (item 3, `tx-token-evidence`), is counted: one miss per tx. Its reads (slot, code, Upgraded logs) are not R11
   calls and are not in the call count.
 
+## S254 relay 6 re-run (the authorization table)
+
+Run on 2026-12-14 at `3c67be9`, with the same command and the same windows. Per-event output is in
+`s254-r6-r11-arb.json` and `s254-r6-r11-base.json`. No RPC errors occurred.
+
+| | Arbitrum S254 | relay 4 | relay 5 | relay 6 | Base S254 | relay 4 | relay 5 | relay 6 |
+|---|---|---|---|---|---|---|---|---|
+| Redemptions read / roots | 2,272 / 1,254 | same | same | same | 211 / 129 | same | same | same |
+| Pass | 2,272 | 2,272 | 2,272 | **2,272** | 211 | 211 | 211 | **211** |
+| Fail, checks 1-4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Incomplete (any failure kind) | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Authorizations skipped as invalid | not counted | 0 | 0 | 0 | not counted | 0 | 0 | 0 |
+| `terms` before → after | 1,179 → 1,179 | same | same | same | 68 → 68 | same | same | same |
+| `possible` before → after | 507 → 507 | same | same | same | 25 → 25 | same | same | same |
+| Lowered / raised | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| R11 RPC calls (total / per redemption) | 7,192 / 3.17 | same | same | same | 671 / 3.18 | same | same | same |
+| Cache hit rate (all memos) | 25.2% | 20.1% | 16.8% | 16.8% | 26.7% | 20.5% | 17.3% | 17.3% |
+
+No block read in these windows held a type-4 tx with an empty authorization list, a nonce of 2^64 or more, or a
+y-parity of 256 or more. No authorization was skipped either.
+
 ## RPC cost
 
 The receipt and the tx are not counted: the handler already has both. R11's own calls:
