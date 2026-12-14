@@ -205,6 +205,8 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 - TryExecuteUnsuccessful from the root, or exec type `0x01`;
 - an exec type other than `0x00` or `0x01`;
 - no redeemDelegations batch found for the root;
+- a trace whose redeemDelegations batches do not cover the receipt's root links as a multiset, repeated roots counted
+  (S254 relay 4, item 2; the tx's own calldata is used only when it covers them the same way);
 - calldata, a trace, or a block's transactions that do not decode (an invalid authorization is skipped, not this);
 - an RPC that answers -32601 or -32004, or HTTP 404, 405 or 501 (method not supported);
 - a read that still fails after the transport's retries and the grounding fallback (counted in `r11_incomplete`);

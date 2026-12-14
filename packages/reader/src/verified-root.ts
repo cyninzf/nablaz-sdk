@@ -225,6 +225,19 @@ export function rootLinks(logs: readonly ReceiptLogLike[], manager: Address): Re
   return logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(manager) && hopOf(decodeRedeemedDelegation(l).delegation) === "root");
 }
 
+/** Whether `batches` cover the receipt's root links as a multiset: each root has at least as many batches as root links,
+ *  a repeated root counted each time (S254 relay 4, item 2). */
+export function coversRootLinks(batches: readonly { root: Address }[], logs: readonly ReceiptLogLike[], manager: Address): boolean {
+  const need = new Map<string, number>();
+  for (const l of rootLinks(logs, manager)) {
+    const r = lc(decodeRedeemedDelegation(l).rootDelegator);
+    need.set(r, (need.get(r) ?? 0) + 1);
+  }
+  const have = new Map<string, number>();
+  for (const b of batches) have.set(lc(b.root), (have.get(lc(b.root)) ?? 0) + 1);
+  return [...need].every(([r, n]) => (have.get(r) ?? 0) >= n);
+}
+
 /** Check 4 by mode: the exec types the tx ran this root's batches with. None found: the check cannot be completed. */
 export function tryModeVerdict(batches: readonly { root: Address; mode: Hex }[], root: Address): R11Verdict {
   const mine = batches.filter((b) => lc(b.root) === lc(root));
@@ -426,16 +439,19 @@ export type RedemptionTx = { hash: Hex; to?: Address | null; input?: Hex | null 
 /** Check 4's batches for a transaction: its own calldata when that is enough, else a callTracer trace. */
 function txBatches(client: RootReader, chainId: number, manager: Address, tx: RedemptionTx, logs: readonly ReceiptLogLike[]) {
   return modesMemo.get(`${chainId}:${lc(tx.hash)}`, async () => {
-    const links = rootLinks(logs, manager).length;
     if (tx.to && lc(tx.to) === lc(manager) && tx.input && lc(tx.input.slice(0, 10)) === REDEEM_DELEGATIONS_SELECTOR) {
       const direct = decoded("the transaction's redeemDelegations calldata", () => redeemBatches(tx.input!));
-      // One call that covers every root link in the receipt: no nested call to read.
-      if (direct.length === links) return direct;
+      // One call that covers every root link in the receipt (as a multiset of roots): no nested call to read.
+      if (coversRootLinks(direct, logs, manager)) return direct;
     }
     const trace = await call("debug_traceTransaction", () => client.request({ method: "debug_traceTransaction", params: [tx.hash, { tracer: "callTracer" }] }));
     if (trace === null || trace === undefined) throw new R11Transport("debug_traceTransaction"); // the transport's
     if (typeof trace !== "object") throw new R11Incomplete("debug_traceTransaction: the trace does not decode", "debug_traceTransaction");
-    return decoded("a traced redeemDelegations call", () => redeemInputsInTrace(trace as Frame, manager).flatMap(redeemBatches));
+    const traced = decoded("a traced redeemDelegations call", () => redeemInputsInTrace(trace as Frame, manager).flatMap(redeemBatches));
+    // Relay 4, item 2: the trace must account for every root link in the receipt, repeated roots counted; a trace that
+    // misses one is not the evidence for the modes of this tx.
+    if (!coversRootLinks(traced, logs, manager)) throw new R11Incomplete("the traced redeemDelegations calls do not cover every redemption in the receipt", "debug_traceTransaction");
+    return traced;
   });
 }
 

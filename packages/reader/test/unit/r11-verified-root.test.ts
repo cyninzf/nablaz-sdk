@@ -19,6 +19,7 @@ import {
   designatorTarget,
   redeemBatches,
   resetR11,
+  rootLinks,
   verifyRoot,
   type R11Verdict,
   type RootReader,
@@ -415,6 +416,39 @@ describe("R11 the checks (recorded receipts and reads)", () => {
   it("proxy root that emitted Upgraded in another tx of block N: fails as changed in that block", async () => {
     const v = await run(PROXY_TX, client(8453, { request: (a) => (a.method === "eth_getLogs" ? [{ transactionHash: "0x01" }] : undefined) }));
     expect(reasonOf(v)).toBe("code-changed");
+  });
+
+  // S254 relay 4, item 2.
+  it("a trace must cover the receipt's root links as a multiset, repeated roots counted: one batch for a root with two root links is incomplete; two pass", async () => {
+    const r = receipts[TWO_IN_ONE]!;
+    const root = rootOf(TWO_IN_ONE);
+    const links = rootLinks(r.logs, DELEGATION_MANAGER).filter((l) => decodeRedeemedDelegation(l).rootDelegator.toLowerCase() === root.toLowerCase()).length;
+    expect(links).toBe(2);
+    const ctx = encodeAbiParameters(DELEGATIONS_ABI, [[{ delegate: root, delegator: root, authority: `0x${"ff".repeat(32)}`, caveats: [], salt: 0n, signature: "0x" }]]);
+    const call = (n: number) => ({ to: DELEGATION_MANAGER, input: encodeFunctionData({ abi: REDEEM_ABI, functionName: "redeemDelegations", args: [Array(n).fill(ctx), Array(n).fill(`0x${"00".repeat(32)}`), Array(n).fill("0x")] }) });
+    const traced = (trace: unknown) => client(42161, { request: (a) => (a.method === "debug_traceTransaction" ? trace : undefined) });
+    expect(await run(TWO_IN_ONE, traced(call(1)))).toMatchObject({ pass: false, reason: "incomplete", failure: "definitive", read: "debug_traceTransaction" });
+    resetR11();
+    // Two frames of one batch each also cover it; so does one frame of two.
+    expect(await run(TWO_IN_ONE, traced({ to: "0x0000000000000000000000000000000000000001", input: "0x", calls: [call(1), call(1)] }))).toEqual({ pass: true });
+    resetR11();
+    expect(await run(TWO_IN_ONE, traced(call(2)))).toEqual({ pass: true });
+    resetR11();
+    // A batch for another root does not stand in for this one.
+    const other = encodeAbiParameters(DELEGATIONS_ABI, [[{ delegate: root, delegator: "0x00000000000000000000000000000000000000a1", authority: `0x${"ff".repeat(32)}`, caveats: [], salt: 0n, signature: "0x" }]]);
+    const mixed = { to: DELEGATION_MANAGER, input: encodeFunctionData({ abi: REDEEM_ABI, functionName: "redeemDelegations", args: [[ctx, other], [`0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`], ["0x", "0x"]] }) };
+    expect(await run(TWO_IN_ONE, traced(mixed))).toMatchObject({ reason: "incomplete", failure: "definitive" });
+  });
+
+  it("calldata covers the root links only as a multiset: a direct call with as many batches as links, but for another root, falls back to the trace", async () => {
+    const r = receipts[TWO_IN_ONE]!;
+    const root = rootOf(TWO_IN_ONE);
+    const other = encodeAbiParameters(DELEGATIONS_ABI, [[{ delegate: root, delegator: "0x00000000000000000000000000000000000000a1", authority: `0x${"ff".repeat(32)}`, caveats: [], salt: 0n, signature: "0x" }]]);
+    const input = encodeFunctionData({ abi: REDEEM_ABI, functionName: "redeemDelegations", args: [[other, other], [`0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`], ["0x", "0x"]] });
+    const seen: string[] = [];
+    const v = await verifyRoot(client(42161, { seen }), { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: BigInt(r.blockNumber), tx: { hash: TWO_IN_ONE as Hex, to: DELEGATION_MANAGER, input }, logs: r.logs });
+    expect(seen).toContain("debug_traceTransaction");
+    expect(v).toEqual({ pass: true }); // the recorded trace covers both
   });
 
   it("try mode by calldata: the root's batch with exec type 0x01 fails", async () => {
