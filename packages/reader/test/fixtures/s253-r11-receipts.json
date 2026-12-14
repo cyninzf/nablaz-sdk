@@ -271,36 +271,46 @@
  },
  "blocks": {
   "42161:532609913": {
-   "note": "eth_getBlockByNumber(532,609,913, true), each tx trimmed to type and authorizationList",
+   "note": "eth_getBlockByNumber(532,609,913, true), each tx trimmed to hash, type and authorizationList",
    "transactions": [
     {
+     "hash": "0x22e5997621f6bc3fcf0dbbf88e5f9a0919839b0195e3d62d253c2bb30e38ae6a",
      "type": "0x6a"
     },
     {
+     "hash": "0x07274c2524a0b10422adae7b7e5e410738324e84bd227fe5032bb58d3886f049",
      "type": "0x0"
     },
     {
+     "hash": "0x1da2301c3d3e7d7f8f93094704888efa751f3880a1065799b290b3a31390f4db",
      "type": "0x0"
     },
     {
+     "hash": "0x0fbed02b66ddfd6944ee81ead88534b9c0fab394c40ddb7ed608fdab028ca4a4",
      "type": "0x0"
     },
     {
+     "hash": "0xd9d36ff2c70f4d1b5eb066d05dd6b90833562c2b3f8fdc938f617838f2c14edd",
      "type": "0x0"
     },
     {
+     "hash": "0xedacd4ee6633e4e3bc29f014cd515e1bb7864ac08fe79732125cf90cd4b40672",
      "type": "0x2"
     },
     {
+     "hash": "0xc52238362cb499726691c721357b74df9e979b0338e0b79af6691362e0299c6f",
      "type": "0x2"
     },
     {
+     "hash": "0x97cc94454ad56c9e7c1b25e9550d794fa6c8e00f38c75b84cdafa13e355bd035",
      "type": "0x0"
     },
     {
+     "hash": "0xf4a255a8a6c8e6fca198ff73f5fd18f4b2e4f23af7d8f7a70719f61d2606720f",
      "type": "0x0"
     },
     {
+     "hash": "0x75b5969b26cdfa57c657547a93455261b77b64677ed7d11c2e0ff71f0199c590",
      "type": "0x4",
      "authorizationList": [
       {

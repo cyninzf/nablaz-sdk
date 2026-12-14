@@ -88,13 +88,21 @@ cannot be DelegationManager roots, because each reverts when handed a call.
    - A proxy root's own code hash must equal the pinned proxy hash, AND its ERC-1967 implementation slot must hold
      a listed implementation for the chain. The slot alone is not enough.
    - Each listed implementation's code hash is verified once per chain. One mismatch closes the rule for that chain.
-2. **As of the redemption, not as of now.** R's code at N-1 and at N must both be listed and equal, and for a proxy
-   so must its slot. If they differ, the code changed inside block N and the redemption fails. No proof from the
-   receipt's position is attempted. Both reads are end-of-block state, so they cannot see a change and a change
-   back inside block N. S253 therefore adds two more checks:
-   - no EIP-7702 authorization in block N's type-4 transactions recovers to R;
-   - a proxy R emitted no Upgraded in block N.
-   Either one is "the account's code changed in that block".
+2. **As of the redemption, not as of now.** The reads at N-1 and N are end-of-block state, so they cannot by
+   themselves see a change and a change back inside block N. Any failure here is "the account's code changed in
+   that block".
+   - **Proxy root:** R's code and ERC-1967 slot at N-1 must equal N, and R must have emitted no Upgraded anywhere in
+     block N.
+   - **EIP-7702 root** (S254 ruling 1): no EIP-7702 authorization recovering to R may be in any other transaction of
+     block N. In addition, one of these must hold:
+     - (a) R's code at N-1 equals its code at N; or
+     - (b) an authorization recovering to R is in the redemption's own transaction.
+
+     Under (b) the code is set before the transaction runs, because authorizations apply first, and nothing later in
+     the block changed it. So the code at N, which check 1 found listed, is the code the redemption ran under.
+     Several authorizations inside that one transaction are allowed: what counts is where they end, and check 1
+     reads that at N. (b) needs at least one such authorization. Code that differs with no authorization for R
+     anywhere in block N fails.
 3. **No upgrade in the transaction.** The receipt must hold no `Upgraded(address)` emitted by R. The relay states this for a proxy root; the code applies it to every root.
 4. **Not try mode.** Every redeemDelegations batch whose root is R must run with exec type `0x00`. The receipt must
    hold no `TryExecuteUnsuccessful(uint256,bytes)` from R. The modes come from the tx's own calldata when it is one
@@ -128,8 +136,9 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 - a listed implementation's code hash does not match;
 - the root's code at N is neither a listed designator nor the pinned proxy;
 - the pinned proxy's slot does not name a listed ERC-1967 implementation;
-- the code or slot at N-1 differs from N;
-- an authorization in block N recovers to the root;
+- a proxy root's code or slot at N-1 differs from N;
+- an EIP-7702 root has an authorization in another transaction of block N;
+- an EIP-7702 root's code at N-1 differs from N with no authorization for it in the redemption's own transaction;
 - a proxy root emitted Upgraded in block N, whether in this tx or another;
 - TryExecuteUnsuccessful from the root, or exec type `0x01`;
 - an exec type other than `0x00` or `0x01`;

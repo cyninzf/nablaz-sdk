@@ -15,11 +15,15 @@
 //      implementation for the chain. The slot alone is not enough.
 //    Each listed implementation's own code hash is verified once per chain (verifiedImplementations); one mismatch
 //    closes the rule for that chain.
-// 2. As-of the redemption, not as-of now: R's code (and, for a proxy, its slot) at N-1 and at N are equal. They are
-//    end-of-block reads, so a change and a change back inside block N leaves them equal; S253 closes that too: for an
-//    EIP-7702 root, no EIP-7702 authorization in block N recovers to R; for a proxy root, R emitted no Upgraded in
-//    block N in another tx. Any of these is "the account's code changed in that block". No proof from the receipt's
-//    position is attempted: a change in block N fails closed.
+// 2. As-of the redemption, not as-of now. They are end-of-block reads, so a change and a change back inside block N
+//    leaves N-1 and N equal; S253 closes that with the block's own evidence. Any failure here is "the account's code
+//    changed in that block".
+//    - Proxy root: code and slot at N-1 equal N, and R emitted no Upgraded anywhere in block N.
+//    - EIP-7702 root (S254 ruling 1): no EIP-7702 authorization recovering to R is in any OTHER tx of block N, and
+//      either (a) R's code at N-1 equals its code at N, or (b) an authorization recovering to R is in the redemption's
+//      own tx. Under (b) the code is set before the tx runs (authorizations apply first) and nothing later in the block
+//      changed it, so the code at N, which check 1 found listed, is the code the redemption ran under. (b) needs at
+//      least one such authorization in the tx: with none anywhere in the block, code that differs is not explained.
 // 3. No upgrade in the transaction: the receipt holds no Upgraded(address) from R.
 // 4. Not try mode: every redeemDelegations batch whose root is R ran with exec type 0x00 (default), and the receipt
 //    holds no TryExecuteUnsuccessful(uint256,bytes) from R. The modes come from the tx's own calldata when it is one
@@ -182,7 +186,7 @@ class Memo<T> {
 
 const implMemo = new Memo<ReadonlySet<string> | { closed: string }>("implementations");
 const rootMemo = new Memo<RootState>("root-code");
-const blockAuthMemo = new Memo<ReadonlySet<string>>("block-authorizations");
+const blockAuthMemo = new Memo<ReadonlyMap<string, ReadonlySet<string>>>("block-authorizations");
 const modesMemo = new Memo<{ root: Address; mode: Hex }[]>("tx-modes");
 
 /** Tests: forget every cached read and every counter. */
@@ -216,7 +220,7 @@ export function verifiedImplementations(client: RootReader, chainId: number, lis
 /** What the reads at N-1 and N say about a root, before any per-transaction check. */
 type RootState =
   | { verdict: R11Verdict }
-  | { kind: "eip7702"; verdict: null }
+  | { kind: "eip7702"; verdict: null; sameAsBefore: boolean }
   | { kind: "proxy"; verdict: null; upgradeTxs: string[] };
 
 function rootState(client: RootReader, chainId: number, root: Address, block: bigint, verified: ReadonlySet<string>): Promise<RootState> {
@@ -230,10 +234,11 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
       slotAt = await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block }));
       if (!slotListed(chainId, slotAt, verified)) return { verdict: fail("unlisted-code", "the pinned proxy's ERC-1967 slot does not hold a listed implementation") };
     }
-    // Check 2: the same code (and slot) at N-1.
+    // Check 2: the same code (and slot) at N-1; for an EIP-7702 root, a difference is judged per tx (verifyRoot).
     const codeBefore = await call("eth_getCode", () => client.getCode({ address: root, blockNumber: block - 1n }));
-    if (norm(codeBefore) !== norm(codeAt)) return { verdict: fail("code-changed", "the root's code at N-1 differs from its code at N") };
+    const sameAsBefore = norm(codeBefore) === norm(codeAt);
     if (shape === "proxy") {
+      if (!sameAsBefore) return { verdict: fail("code-changed", "the proxy root's code at N-1 differs from its code at N") };
       const slotBefore = await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block - 1n }));
       if (slotAddress(slotBefore) === null || lc(slotAddress(slotBefore)!) !== lc(slotAddress(slotAt)!)) return { verdict: fail("code-changed", "the proxy's implementation at N-1 differs from N") };
       // A change and a change back inside block N leaves N-1 and N equal; the first change emits Upgraded (listed code
@@ -243,28 +248,27 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
       if (!Array.isArray(logs)) throw new Error("eth_getLogs: not a list");
       return { kind: "proxy", verdict: null, upgradeTxs: logs.map((l: { transactionHash?: string }) => lc(String(l.transactionHash))) };
     }
-    // EIP-7702: a change and a change back inside block N shows only as authorizations in the block's type-4 txs.
-    const authorities = await blockAuthorities(client, chainId, block);
-    if (authorities.has(lc(root))) return { verdict: fail("code-changed", "an EIP-7702 authorization for the root is in the redemption block") };
-    return { kind: "eip7702", verdict: null };
+    return { kind: "eip7702", verdict: null, sameAsBefore };
   });
 }
 
 type RawAuth = { chainId: Hex; address: Address; nonce: Hex; yParity?: Hex; v?: Hex; r: Hex; s: Hex };
 
-/** The authorities of every EIP-7702 authorization in a block's type-4 transactions. One that does not recover throws. */
-function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<ReadonlySet<string>> {
+/** Every EIP-7702 authority in a block's type-4 transactions, with the hashes of the txs that carry an authorization
+ *  for it (lowercased). One that does not recover throws. */
+function blockAuthorities(client: RootReader, chainId: number, block: bigint): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
   return blockAuthMemo.get(`${chainId}:${block}`, async () => {
     const b = (await call("eth_getBlockByNumber", () => client.request({ method: "eth_getBlockByNumber", params: [toHex(block), true] }))) as { transactions?: unknown[] } | null;
     if (!b || !Array.isArray(b.transactions)) throw new Error("eth_getBlockByNumber: no block");
-    const out = new Set<string>();
-    for (const tx of b.transactions as { type?: string; authorizationList?: RawAuth[] }[]) {
+    const out = new Map<string, Set<string>>();
+    for (const tx of b.transactions as { hash?: string; type?: string; authorizationList?: RawAuth[] }[]) {
       if (typeof tx !== "object" || lc(String(tx.type)) !== "0x4") continue;
       if (!Array.isArray(tx.authorizationList)) throw new Error("type-4 transaction without an authorization list");
+      if (typeof tx.hash !== "string") throw new Error("type-4 transaction without a hash");
       for (const a of tx.authorizationList) {
         const yParity = Number(BigInt(a.yParity ?? a.v ?? "0x0"));
         const who = await recoverAuthorizationAddress({ authorization: { chainId: Number(BigInt(a.chainId)), address: getAddress(a.address), nonce: Number(BigInt(a.nonce)), r: a.r, s: a.s, yParity } });
-        out.add(lc(who));
+        out.set(lc(who), new Set([...(out.get(lc(who)) ?? []), lc(tx.hash)]));
       }
     }
     return out;
@@ -303,6 +307,13 @@ export async function verifyRoot(
     if ("closed" in verified) return fail("unlisted-code", `the rule is closed on this chain: ${verified.closed}`);
     const state = await rootState(client, x.chainId, x.root, x.blockNumber, verified as ReadonlySet<string>);
     if (state.verdict) return state.verdict;
+    // Check 2 for an EIP-7702 root (S254 ruling 1): the block's authorizations for it.
+    if (state.kind === "eip7702") {
+      const own = lc(x.tx.hash);
+      const txs = (await blockAuthorities(client, x.chainId, x.blockNumber)).get(lc(x.root)) ?? new Set<string>();
+      if ([...txs].some((h) => h !== own)) return fail("code-changed", "an EIP-7702 authorization for the root is in another transaction of the redemption block");
+      if (!state.sameAsBefore && !txs.has(own)) return fail("code-changed", "the root's code at N-1 differs from N, and no authorization for it is in the redemption's own transaction");
+    }
     // Check 3: no Upgraded from the root in this tx; for a proxy, one in another tx of block N is a change in the block.
     if (upgradedInReceipt(x.logs, x.root)) return fail("upgraded", "the receipt holds Upgraded from the root");
     if (state.kind === "proxy" && state.upgradeTxs.length > 0) return fail("code-changed", "the root emitted Upgraded in the redemption block");

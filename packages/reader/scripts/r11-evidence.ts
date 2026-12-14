@@ -1,6 +1,6 @@
 // R11 (S253): record the chain reads the verified-account rule makes for recorded receipts, so the unit tests replay
 // them with no RPC. For each tx: its `to` and `input`, and every read verifyRoots makes (eth_getCode, eth_getStorageAt,
-// eth_getLogs, eth_getBlockByNumber trimmed to each tx's type and authorization list, debug_traceTransaction), keyed by
+// eth_getLogs, eth_getBlockByNumber trimmed to each tx's hash, type and authorization list, debug_traceTransaction), keyed by
 // replayKey. Prints nothing but counts; never an RPC URL.
 //
 // Usage, from packages/reader, with READER_ARBITRUM_RPC_URL and READER_BASE_RPC_URL set:
@@ -37,7 +37,7 @@ export function recording(chainId: number, out: Record<string, unknown>): RootRe
     },
     request: async (a) => {
       let v = (await c.request(a as never)) as any;
-      if (a.method === "eth_getBlockByNumber" && v) v = { transactions: v.transactions.map((t: any) => ({ type: t.type, ...(t.authorizationList ? { authorizationList: t.authorizationList } : {}) })) };
+      if (a.method === "eth_getBlockByNumber" && v) v = { transactions: v.transactions.map((t: any) => ({ hash: t.hash, type: t.type, ...(t.authorizationList ? { authorizationList: t.authorizationList } : {}) })) };
       out[replayKey("request", { chainId, ...a })] = v;
       return v;
     },

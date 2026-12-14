@@ -4,7 +4,8 @@
 // (test/fixtures/s253-root-evidence.json); a scenario changes one recorded read. No RPC.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { decodeFunctionData, encodeFunctionData, getAddress, keccak256, pad, parseAbi, type Address, type Hex } from "viem";
+import { decodeFunctionData, encodeAbiParameters, encodeFunctionData, getAddress, keccak256, pad, parseAbi, parseAbiParameters, toHex, type Address, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, decodeRedeemedDelegation, type ReceiptLogLike } from "../../src/delegation";
 import { DELEGATION_MANAGER, PINNED_PROXY, VERIFIED_DELEGATORS } from "../../src/verified-delegators";
 import {
@@ -81,6 +82,10 @@ function run(tx: string, c: RootReader, logs?: ReceiptLogLike[], txOver: { input
   return verifyRoot(c, { chainId: r.chainId, manager: DELEGATION_MANAGER, root: rootOf(tx), blockNumber: BigInt(r.blockNumber), tx: { hash: tx as Hex, ...txs[tx]!, ...txOver }, logs: logs ?? r.logs });
 }
 
+const REDEEM_ABI = parseAbi(["function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)"]);
+const DELEGATIONS_ABI = parseAbiParameters("(address delegate, address delegator, bytes32 authority, (address enforcer, bytes terms, bytes args)[] caveats, uint256 salt, bytes signature)[]");
+/** The recorded block of 0x75b5969b (Arbitrum 532,609,913): its one type-4 tx is 0x75b5969b, authorizing 0x5c580000. */
+const authBlock = () => (r11Receipts as unknown as { blocks: Record<string, { transactions: { hash: string; type: string }[] }> }).blocks["42161:532609913"]!;
 const reasonOf = (v: R11Verdict) => (v.pass ? "pass" : v.reason);
 const at = (tx: string, d = 0n) => `${rootOf(tx).toLowerCase()}:${BigInt(receipts[tx]!.blockNumber) - d}`;
 const designator = (impl: string) => `0xef0100${impl.slice(2).toLowerCase()}` as Hex;
@@ -131,8 +136,8 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(reasonOf(v)).toBe("unlisted-code");
   });
 
-  it("the same root as recorded (no code at N-1, the listed designator at N): fails as changed in that block", async () => {
-    expect(reasonOf(await run(REPOINTED_TX, client(42161)))).toBe("code-changed");
+  it("the same root as recorded (no code at N-1, the designator at N, set by its own authorization in the redemption tx): passes (S254 ruling 1)", async () => {
+    expect(await run(REPOINTED_TX, client(42161))).toEqual({ pass: true });
   });
 
   it("code cleared after the redemption, listed at N-1 and N: passes; the rule never reads the root at the head (Arbitrum 0x841c0a4e)", async () => {
@@ -142,20 +147,63 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     expect(seen.filter((s) => s.startsWith(`getCode ${root}`))).toEqual([`getCode ${at(LISTED_TX)}`, `getCode ${at(LISTED_TX, 1n)}`]);
   });
 
-  it("code differs between N-1 and N: fails (Base 0x454a1f17: no code at 69,658,976, the designator at 69,658,977)", async () => {
-    const v = await run(CHANGED_TX, client(8453));
-    expect(reasonOf(v)).toBe("code-changed");
+  it("the real same-tx pattern passes: Base 0x454a1f17 (0xc23bf8d0…, one of the 427 S253 failures), no code at 69,658,976, the designator at 69,658,977, set by its authorization in that tx", async () => {
     expect(receipts[CHANGED_TX]!.blockNumber).toBe(69_658_977);
+    expect(await run(CHANGED_TX, client(8453))).toEqual({ pass: true });
   });
 
-  it("listed at N-1 and N, but an EIP-7702 authorization in block N recovers to the root: fails as changed in that block", async () => {
-    // 0x75b5969b's own block (recorded) holds the authorization that set 0x5c580000's designator; present that
-    // redemption as listed at both N-1 and N, so only the authorization can fail it.
-    const listed = designator("0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B");
-    const block = (r11Receipts as unknown as { blocks: Record<string, unknown> }).blocks["42161:532609913"];
-    const v = await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX)]: listed, [at(REPOINTED_TX, 1n)]: listed }, request: (a) => (a.method === "eth_getBlockByNumber" ? block : undefined) }));
+  it("the same pattern plus an authorization for the root in another tx of block N: fails as changed in that block", async () => {
+    const block = authBlock();
+    const own = block.transactions.find((t) => t.type === "0x4")!;
+    const other = { ...own, hash: `0x${"ab".repeat(32)}` };
+    const v = await run(REPOINTED_TX, client(42161, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [...block.transactions, other] } : undefined) }));
     expect(reasonOf(v)).toBe("code-changed");
-    expect(v.pass ? "" : v.detail).toMatch(/authorization/);
+    expect(v.pass ? "" : v.detail).toMatch(/another transaction/);
+  });
+
+  it("listed at N-1 and N, and an authorization for the root only in another tx of block N: fails as changed in that block", async () => {
+    const listed = designator("0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B");
+    const block = authBlock();
+    const moved = { transactions: block.transactions.map((t) => (t.type === "0x4" ? { ...t, hash: `0x${"cd".repeat(32)}` } : t)) };
+    const v = await run(REPOINTED_TX, client(42161, { code: { [at(REPOINTED_TX)]: listed, [at(REPOINTED_TX, 1n)]: listed }, request: (a) => (a.method === "eth_getBlockByNumber" ? moved : undefined) }));
+    expect(reasonOf(v)).toBe("code-changed");
+  });
+
+  it("code differs between N-1 and N with no authorization for the root anywhere in block N: fails as changed in that block", async () => {
+    const v = await run(CHANGED_TX, client(8453, { request: (a) => (a.method === "eth_getBlockByNumber" ? { transactions: [] } : undefined) }));
+    expect(reasonOf(v)).toBe("code-changed");
+    expect(v.pass ? "" : v.detail).toMatch(/no authorization for it is in the redemption's own transaction/);
+  });
+
+  describe("two authorizations for one root inside the redemption tx (a fresh key, signed here)", () => {
+    const LISTED_IMPL = "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B" as Address;
+    const UNLISTED_IMPL = "0xb0ba02b8ae6536f6bd5c8c8a976434de404b67b7" as Address;
+    const OWN = `0x${"11".repeat(32)}` as Hex;
+    const N = 532_609_913n;
+
+    async function synthetic(last: Address) {
+      const account = privateKeyToAccount(generatePrivateKey());
+      const root = account.address;
+      const auths = [await account.signAuthorization({ chainId: 42161, address: UNLISTED_IMPL, nonce: 0 }), await account.signAuthorization({ chainId: 42161, address: last, nonce: 1 })];
+      const raw = auths.map((a) => ({ chainId: toHex(a.chainId), address: a.address, nonce: toHex(a.nonce), yParity: toHex(a.yParity ?? 0), r: a.r, s: a.s }));
+      const block = { transactions: [{ hash: OWN, type: "0x4", authorizationList: raw }] };
+      // One redeemDelegations batch naming the root, default mode, seen in a trace (the tx is not a direct call).
+      const ctx = encodeAbiParameters(DELEGATIONS_ABI, [[{ delegate: root, delegator: root, authority: `0x${"ff".repeat(32)}`, caveats: [], salt: 0n, signature: "0x" }]]);
+      const input = encodeFunctionData({ abi: REDEEM_ABI, functionName: "redeemDelegations", args: [[ctx], [`0x${"00".repeat(32)}`], ["0x"]] });
+      const c = client(42161, {
+        code: { [`${root.toLowerCase()}:${N - 1n}`]: "0x", [`${root.toLowerCase()}:${N}`]: designator(last) },
+        request: (a) => (a.method === "eth_getBlockByNumber" ? block : a.method === "debug_traceTransaction" ? { to: DELEGATION_MANAGER, input } : undefined),
+      });
+      return verifyRoot(c, { chainId: 42161, manager: DELEGATION_MANAGER, root, blockNumber: N, tx: { hash: OWN, to: null, input: null }, logs: [] });
+    }
+
+    it("ending on a listed designator: passes", async () => {
+      expect(await synthetic(LISTED_IMPL)).toEqual({ pass: true });
+    });
+
+    it("ending on an unlisted designator: fails at check 1, not on the list", async () => {
+      expect(reasonOf(await synthetic(UNLISTED_IMPL))).toBe("unlisted-code");
+    });
   });
 
   it("proxy root with the pinned proxy hash and a listed slot: passes (Base 0xe6e70ab8, HybridDeleGator)", async () => {
