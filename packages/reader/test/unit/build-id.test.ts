@@ -42,14 +42,16 @@
 // src/external.ts and ponder.schema.ts (external_payments.unproven_basis). S253 R11 (the verified-account rule; same
 // vehicle, still its one reindex) a27d2cb092 to 77b7d48140: the new src/verified-delegators.ts (the list) and
 // src/verified-root.ts (the rule), src/delegation.ts ("unverified-root"), src/external.ts (no terms, no pairing, (c))
-// and ponder.schema.ts (external_payments.root_check, external_redemptions.root_check). The pin always equals
-// scripts/bid.mjs at the PR's head.
+// and ponder.schema.ts (external_payments.root_check, external_redemptions.root_check). S254 (R11 follow-up; same
+// vehicle, still its one reindex) 77b7d48140 to ac93b87e4f: src/verified-root.ts only (ruling 1, the same-transaction
+// proof for an EIP-7702 root; ruling 4, a transport failure rethrown, "incomplete" only for a definitive answer). The
+// pin always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "77b7d48140";
+const PINNED = "ac93b87e4f";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
