@@ -107,6 +107,31 @@ same assignment without R11, under the rules at that commit (R12-R15 and R13's l
   the indexer does: the repeat calls of a tx are now answered by the per-tx result (item 3, counted once as
   `tx-verdicts`), not by the per-root cache below it.
 
+## S254 relay 5 re-run (after items 1-7)
+
+Run on 2026-12-14 at `a6c9eaf` (items 1-7 of the fourth outside check), with the same command and the same windows.
+Per-event output is in `s254-r5-r11-arb.json` and `s254-r5-r11-base.json`. No RPC errors occurred.
+
+| | Arbitrum S254 | Arbitrum relay 4 | Arbitrum relay 5 | Base S254 | Base relay 4 | Base relay 5 |
+|---|---|---|---|---|---|---|
+| Redemptions read / roots | 2,272 / 1,254 | 2,272 / 1,254 | 2,272 / 1,254 | 211 / 129 | 211 / 129 | 211 / 129 |
+| Pass | 2,272 | 2,272 | **2,272** | 211 | 211 | **211** |
+| Fail, checks 1-4 | 0 | 0 | 0 | 0 | 0 | 0 |
+| Incomplete (any failure kind) | 0 | 0 | 0 | 0 | 0 | 0 |
+| Authorizations skipped as invalid | not counted | 0 | 0 | not counted | 0 | 0 |
+| `terms` before → after | 1,179 → 1,179 | 1,179 → 1,179 | 1,179 → 1,179 | 68 → 68 | 68 → 68 | 68 → 68 |
+| `possible` before → after | 507 → 507 | 507 → 507 | 507 → 507 | 25 → 25 | 25 → 25 | 25 → 25 |
+| Lowered / raised | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| R11 RPC calls (total / per redemption) | 7,192 / 3.17 | 7,192 / 3.17 | 7,192 / 3.17 | 671 / 3.18 | 671 / 3.18 | 671 / 3.18 |
+| Cache hit rate (all memos) | 25.2% | 20.1% | 16.8% | 26.7% | 20.5% | 17.3% |
+
+- Every authorization in the blocks read was complete (item 1). Every block returned carried the indexed number and
+  hash (item 2). Every proxy slot read was a full word (item 6). None of the three made a redemption incomplete
+  here.
+- The call count is unchanged. The hit rate is lower only because a new memo, R6/R13's per-tx token evidence
+  (item 3, `tx-token-evidence`), is counted: one miss per tx. Its reads (slot, code, Upgraded logs) are not R11
+  calls and are not in the call count.
+
 ## RPC cost
 
 The receipt and the tx are not counted: the handler already has both. R11's own calls:

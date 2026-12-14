@@ -9,7 +9,7 @@
 import { writeFileSync } from "node:fs";
 import { createPublicClient, http, toHex, type Address, type Hex } from "viem";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, decodeRedeemedDelegation, type ReceiptLogLike, type TransferAssignment } from "../src/delegation.ts";
-import { assignmentEvidence } from "../src/standard-tokens.ts";
+import { assignmentEvidenceForTx } from "../src/standard-tokens.ts";
 import { shapeOfDelegation, LABEL } from "../src/labels.ts";
 import { DELEGATION_MANAGER } from "../src/verified-delegators.ts";
 import { R11_STATS, resetR11, verifyRoots, type R11Verdict } from "../src/verified-root.ts";
@@ -55,7 +55,9 @@ async function oneTx(hash: string, events: any[]) {
   // As the indexer does: every RedeemedDelegation handler of the tx runs verifyRoots (the cache answers the repeats).
   let verdicts: ReadonlyMap<string, R11Verdict> = new Map();
   for (const _ of events) verdicts = await verifyRoots(client as never, { chainId, manager: DELEGATION_MANAGER, blockNumber: block, blockHash: receipt.blockHash, tx: { hash: hash as Hex, to: tx.to, input: tx.input }, logs: rlogs });
-  const evidence = await assignmentEvidence(client as never, chainId, block, tx.from, rlogs);
+  // As the indexer does (S254 relay 5, item 3): every handler reads the token evidence through the per-tx memo.
+  let evidence!: Awaited<ReturnType<typeof assignmentEvidenceForTx>>;
+  for (const _ of events) evidence = await assignmentEvidenceForTx(client as never, chainId, { number: block, hash: receipt.blockHash }, { hash: hash as Hex, from: tx.from }, rlogs);
   const verdictOf = (r: Address): R11Verdict => verdicts.get(r.toLowerCase()) ?? { pass: false, reason: "incomplete", detail: "no verdict" };
   const seen = new Map<number, [TransferAssignment, TransferAssignment]>();
   for (const e of events) {
