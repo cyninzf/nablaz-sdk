@@ -214,7 +214,9 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 
 **Reads and cache.** Results are cached by (chain, block, block hash, root), block authorizations by (chain,
 block, block hash), and modes by (chain, block, block hash, tx). The block hash keeps a reorged block from reusing a
-read made for the other branch (S254 relay 4, item 4). A failed read is not cached. See `docs/measurements/s253-r11-verified-root.md` for the cost and the
+read made for the other branch (S254 relay 4, item 4). The verdicts of a transaction are computed once per (chain, block, block
+hash, tx) and shared by every handler of that transaction, "incomplete" included, so their assignments always agree
+(item 3). A failed read is not cached. See `docs/measurements/s253-r11-verified-root.md` for the cost and the
 counts over Arbitrum 532,500,001 to 532,800,000 and Base 69,650,001 to 69,700,000.
 
 **Simulated fixtures** (S254 ruling 3). The S253 relay's descriptions of two fixture roots did not match the chain.

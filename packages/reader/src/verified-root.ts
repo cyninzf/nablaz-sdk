@@ -288,10 +288,13 @@ const rootMemo = new Memo<RootState>("root-code");
 type BlockEvidence = { authorities: ReadonlyMap<string, ReadonlySet<string>>; txs: ReadonlySet<string> };
 const blockAuthMemo = new Memo<BlockEvidence>("block-authorizations");
 const modesMemo = new Memo<{ root: Address; mode: Hex }[]>("tx-modes");
+/** S254 relay 4, item 3: one verdict map per (chain, block, block hash, tx), shared by every handler of the tx,
+ *  "incomplete" included, so their assignments always agree. */
+const txVerdictMemo = new Memo<ReadonlyMap<string, R11Verdict>>("tx-verdicts");
 
 /** Tests: forget every cached read and every counter. */
 export function resetR11() {
-  for (const m of [implMemo, rootMemo, blockAuthMemo, modesMemo]) m.clear();
+  for (const m of [implMemo, rootMemo, blockAuthMemo, modesMemo, txVerdictMemo]) m.clear();
   for (const k of ["calls", "hits", "misses", "skippedAuthorizations"] as const) R11_STATS[k] = {};
 }
 
@@ -500,10 +503,15 @@ export async function verifyRoot(
   }
 }
 
-/** R11 for every root of a receipt's redemptions from `manager`: lowercased root -> verdict. */
-export async function verifyRoots(client: RootReader, x: { chainId: number; manager: Address; blockNumber: bigint; blockHash: Hex; tx: RedemptionTx; logs: readonly ReceiptLogLike[] }) {
-  const roots = [...new Set(x.logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(x.manager) && l.topics[1]).map((l) => lc(slice(l.topics[1]!, 12))))];
-  const out = new Map<string, R11Verdict>();
-  for (const r of roots) out.set(r, await verifyRoot(client, { ...x, root: getAddress(r) }));
-  return out;
+/** R11 for every root of a receipt's redemptions from `manager`: lowercased root -> verdict. Computed once per
+ *  (chain, block, block hash, tx, manager) and shared by every handler of the tx (S254 relay 4, item 3): a transient
+ *  failure on the first handler's read gives every handler of the tx the same "incomplete", and a later handler never
+ *  reads again and disagrees. verifyRoot never rejects, so the shared map holds every verdict. */
+export function verifyRoots(client: RootReader, x: { chainId: number; manager: Address; blockNumber: bigint; blockHash: Hex; tx: RedemptionTx; logs: readonly ReceiptLogLike[] }): Promise<ReadonlyMap<string, R11Verdict>> {
+  return txVerdictMemo.get(`${blockKey(x.chainId, x.blockNumber, x.blockHash)}:${lc(x.tx.hash)}:${lc(x.manager)}`, async () => {
+    const roots = [...new Set(x.logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(x.manager) && l.topics[1]).map((l) => lc(slice(l.topics[1]!, 12))))];
+    const out = new Map<string, R11Verdict>();
+    for (const r of roots) out.set(r, await verifyRoot(client, { ...x, root: getAddress(r) }));
+    return out;
+  });
 }

@@ -782,6 +782,23 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     expect(posts.length).toBe(1);
   });
 
+  // S254 relay 4, item 3.
+  it("one verdict per tx: the first handler's root read fails, a second read would succeed; both handlers get the same 'incomplete', nothing throws", async () => {
+    const root = rootOf(TWO_IN_ONE).toLowerCase();
+    let failed = 0;
+    const failIf = (w: string) => w.startsWith(`getCode ${root}`) && failed++ === 0; // the first read only
+    const { out } = await withSentry(() => index(TWO_IN_ONE, { failIf }));
+    expect(failed).toBeGreaterThan(0);
+    expect(out.redemptions.map((r) => r.rootCheck)).toEqual(["incomplete", "incomplete"]);
+    expect(out.payments.map((p) => [p.assignment, p.rootCheck])).toEqual([
+      ["unverified-root", "incomplete"],
+      ["unverified-root", "incomplete"],
+    ]);
+    expect(out.incomplete.length).toBe(1);
+    // The second handler made no R11 read of its own: the root was read once (the failed read), not again.
+    expect(failed).toBe(1);
+  });
+
   it("-32004 (method not supported) on the root's code read: the rows say 'incomplete', the counter row is definitive, no Sentry event", async () => {
     const root = rootOf(TWO_IN_ONE).toLowerCase();
     const { out, posts } = await withSentry(() => index(TWO_IN_ONE, { failIf: (w) => w.startsWith(`getCode ${root}`), failCode: -32004 }));
