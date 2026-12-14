@@ -9,7 +9,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { parseSignature } from "viem";
 import { hashAuthorization, recoverAuthorizationAddress } from "viem/utils";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, decodeRedeemedDelegation, type ReceiptLogLike } from "../../src/delegation";
-import { DELEGATION_MANAGER, PINNED_PROXY, VERIFIED_DELEGATORS } from "../../src/verified-delegators";
+import { DELEGATION_MANAGER, ERC1967_IMPLEMENTATION_SLOT, PINNED_PROXY, VERIFIED_DELEGATORS } from "../../src/verified-delegators";
 import {
   R11_STATS,
   TRY_EXECUTE_UNSUCCESSFUL_TOPIC,
@@ -639,6 +639,24 @@ describe("R11 the checks (recorded receipts and reads)", () => {
     resetR11();
     // An empty slot word ("0x") is an empty slot: not on the list, not incomplete.
     expect(reasonOf(await run(PROXY_TX, client(8453, { slot: { [at(PROXY_TX)]: "0x" } })))).toBe("unlisted-code");
+  });
+
+  // S254 relay 5, item 6.
+  it("ERC-1967 slot evidence that is not empty must be a full 32-byte word: a 20-byte address, one byte, 31 bytes, at N or at N-1, is incomplete (definitive)", async () => {
+    const r = receipts[PROXY_TX]!;
+    const recordedSlot = (n: bigint) => reads[replayKey("getStorageAt", { chainId: 8453, address: rootOf(PROXY_TX), slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: n })] as Hex;
+    const word = recordedSlot(BigInt(r.blockNumber));
+    expect(word).toMatch(/^0x[0-9a-f]{64}$/); // the recorded slot is a full word naming the listed implementation
+    const impl = `0x${word.slice(-40)}` as Hex;
+    const before = `${rootOf(PROXY_TX).toLowerCase()}:${BigInt(r.blockNumber) - 1n}`;
+    for (const [why, bad] of [["the implementation as 20 bytes", impl], ["one byte", "0x01"], ["31 bytes", `0x${word.slice(4)}`]] as const) {
+      for (const key of [at(PROXY_TX), before]) {
+        resetR11();
+        expect(await run(PROXY_TX, client(8453, { slot: { [key]: bad as Hex } })), `${why} at ${key}`).toMatchObject({ pass: false, reason: "incomplete", failure: "definitive", read: "eth_getStorageAt" });
+      }
+    }
+    resetR11();
+    expect(await run(PROXY_TX, client(8453))).toEqual({ pass: true }); // the full words, as recorded
   });
 
   it("a failed read is not cached: the same root at the same block passes once the RPC answers", async () => {

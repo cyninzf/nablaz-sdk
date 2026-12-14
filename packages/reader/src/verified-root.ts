@@ -109,12 +109,21 @@ export function isLocalFault(e: unknown): boolean {
   return e instanceof TypeError || e instanceof RangeError || e instanceof ReferenceError || e instanceof SyntaxError;
 }
 
-/** A hex answer a read returned: undefined or null stay undefined (no code, an empty slot); anything else must be hex
- *  of at most `maxBytes`, or the data does not decode (definitive, S254 relay 4, item 7). */
-function hexAnswer(read: string, v: unknown, maxBytes?: number): Hex | undefined {
+/** A hex answer a read returned: undefined or null stay undefined (no code, an empty slot); anything else must be
+ *  whole bytes of hex, or the data does not decode (definitive, S254 relay 4, item 7). */
+function hexAnswer(read: string, v: unknown): Hex | undefined {
   if (v === undefined || v === null) return undefined;
-  if (typeof v !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(v) || (maxBytes !== undefined && (v.length - 2) / 2 > maxBytes)) throw new R11Incomplete(`${read}: the answer does not decode`, read);
+  if (typeof v !== "string" || !/^0x([0-9a-fA-F]{2})*$/.test(v)) throw new R11Incomplete(`${read}: the answer does not decode`, read);
   return v as Hex;
+}
+
+/** An ERC-1967 slot a read returned (S254 relay 5, item 6): empty (undefined, null, "0x") or a full 32-byte word. A
+ *  shorter or longer answer is not a storage word, so the slot evidence is incomplete (definitive). */
+function slotWord(v: unknown): Hex | undefined {
+  const w = hexAnswer("eth_getStorageAt", v);
+  if (w === undefined || w === "0x") return undefined;
+  if (w.length !== 66) throw new R11Incomplete("eth_getStorageAt: the slot is not a 32-byte word", "eth_getStorageAt");
+  return w;
 }
 
 /** Runs a decode; a throw is the data not decoding (definitive). */
@@ -346,7 +355,7 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
     if (shape === "unlisted") return { verdict: fail("unlisted-code", "the root's code at the redemption block is not on the list") };
     let slotAt: Hex | undefined;
     if (shape === "proxy") {
-      slotAt = hexAnswer("eth_getStorageAt", await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block })), 32);
+      slotAt = slotWord(await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block })));
       if (!slotListed(chainId, slotAt, verified)) return { verdict: fail("unlisted-code", "the pinned proxy's ERC-1967 slot does not hold a listed implementation") };
     }
     // Check 2: the same code (and slot) at N-1; for an EIP-7702 root, a difference is judged per tx (verifyRoot).
@@ -354,7 +363,7 @@ function rootState(client: RootReader, chainId: number, root: Address, block: bi
     const sameAsBefore = norm(codeBefore) === norm(codeAt);
     if (shape === "proxy") {
       if (!sameAsBefore) return { verdict: fail("code-changed", "the proxy root's code at N-1 differs from its code at N") };
-      const slotBefore = hexAnswer("eth_getStorageAt", await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block - 1n })), 32);
+      const slotBefore = slotWord(await call("eth_getStorageAt", () => client.getStorageAt({ address: root, slot: ERC1967_IMPLEMENTATION_SLOT, blockNumber: block - 1n })));
       if (slotAddress(slotBefore) === null || lc(slotAddress(slotBefore)!) !== lc(slotAddress(slotAt)!)) return { verdict: fail("code-changed", "the proxy's implementation at N-1 differs from N") };
       // A change and a change back inside block N leaves N-1 and N equal; the first change emits Upgraded (listed code
       // upgrades through ERC1967Utils). Kept per tx: check 3 names an Upgraded in the redemption's own tx.

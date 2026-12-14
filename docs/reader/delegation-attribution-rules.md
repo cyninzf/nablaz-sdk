@@ -205,6 +205,7 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 - a listed implementation's code hash does not match;
 - the root's code at N is neither a listed designator nor the pinned proxy;
 - the pinned proxy's slot does not name a listed ERC-1967 implementation;
+- the proxy's slot, at N or N-1, is not empty and is not a full 32-byte word (S254 relay 5, item 6; definitive);
 - a proxy root's code or slot at N-1 differs from N;
 - an EIP-7702 root's block N, as the RPC returns it, is not whole: a hash in place of a transaction object, an entry
   without a hash or a type, or the redemption's own transaction missing, an empty list included (S254 relay 4, item 1;
