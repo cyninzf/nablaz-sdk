@@ -70,6 +70,7 @@ build predates #65), so `/read` on `read.nablaz.io` says nothing about V3 until 
 | K2 | Its build id | `node scripts/bid.mjs <commit>` in `packages/reader`, the ten RPC names set to any URL | equals that commit's `build-id.test.ts` pin (`3700c9eacd` at #65's head, S254 relay 2) |
 | K3 | The V3 address and start block | `src/chains.ts` `RECORD_V3_ARBITRUM` at K1 | `0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8`, 531,718,896; else STOP |
 | K4 | The seed for the RPC cache | step 3, S-a or S-b | the source named and its time recorded; else STOP |
+| K7 | R11's Sentry report (`SENTRY_DSN` for the reader) | not provisioned, and not now (S254 relay 3); the sender is off without it | the CTO's word at the deploy: deploy with the sender off, or a key provisioned first (not by the SE); else STOP |
 
 After tonight's deploy, before the cutover (step 8), add:
 
@@ -122,6 +123,29 @@ never a Codespace (S249 rule: a Codespace idle-stops after 45 min and kills poll
 7. **Ponder ready.** `Created database views` (schema `reader`) then `Started returning 200 responses
    endpoint=/ready`. Then T1's views check and T2's EXPLAIN gate (`hosted-read.md`, Cutover tail), run against the
    NEW cluster's `reader` views: the new app's `DATABASE_URL`, never the serving one.
+7a. **R11 rows that could not be checked (S254 relay 3).** After step 7 and again after the cut, read the table
+   `r11_incomplete`. It has one row per chain, tx and root whose R11 check could not be completed
+   (`docs/reader/delegation-attribution-rules.md`, check 5). Read it on the NEW cluster's `reader` views, by its
+   ID, read-only:
+   ```
+   fly mpg connect nvwq9oz34g4r3kl1 --json -c 'select chain_id, failure, read, count(*) from reader.r11_incomplete group by 1, 2, 3 order by 1, 2, 3'
+   ```
+   The rows themselves, and the redemptions each lowered, which carry `root_check = 'incomplete'`:
+   ```
+   fly mpg connect nvwq9oz34g4r3kl1 --json -c 'select i.chain_id, i.block_number, i.tx_hash, i.root, i.read, i.failure, r.id from reader.r11_incomplete i join reader.external_redemptions r on r.chain_id = i.chain_id and r.tx_hash = i.tx_hash and r.root_delegator = i.root order by 1, 2'
+   ```
+   - Expected: no rows. The S254 measurement had none over both windows.
+   - `transport`: a read still failed after Ponder's retries and the grounding fallback. The rows are served closed
+     (no terms, (c), the lower assignment) and stay so until the next reindex, which re-runs each check. **When to
+     reindex:** not for these rows alone. They are fixed by the next reindex that a build id change brings anyway.
+     If the count is not zero, the SE reports it to the CTO with the chains and reads, and the CTO rules whether it
+     warrants a reindex of its own.
+   - `definitive`: the RPC does not support a method, or data did not decode. A reindex on the same RPCs gives the
+     same answer. Report it; the remedy is an RPC or code change, then its own reindex.
+   - `internal`: a fault in the rule's own code. Report it at once. The fix is a code change, which moves the build
+     id and so reindexes.
+   - The Sentry report of a `transport` row is off: no `SENTRY_DSN` for the reader (S254 relay 3, a deploy-gate item
+     for #65). This table is the record.
 8. **The cutover gate (T3's two members, on the new app before any DNS act).**
    - G1: `node docs/measurements/s244-soak.mjs https://nablaz-reader-v3.fly.dev/ready <dir>` prints
      `PASS 60 min of 200s`.
