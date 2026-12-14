@@ -1,4 +1,4 @@
-# S253 R11 measurement: the verified-account rule over Arbitrum and Base windows
+# S253 R11 measurement: the verified-account rule over Arbitrum and Base windows (re-run S254)
 
 Run on 2026-12-14, around 00:50Z, from the S253 Codespace at the R11 test commit. It used the Arbitrum and Base RPC
 names that are set here (`READER_ARBITRUM_RPC_URL`, `READER_BASE_RPC_URL`). Command, from `packages/reader`:
@@ -52,6 +52,35 @@ such proof is implemented, so all 427 fail closed. The relay's own fixture for t
 to give no terms. Whether to add the proof is the CTO's decision. The argument for one: an EOA's code changes only by
 an EIP-7702 authorization, and authorizations are applied before the tx executes. So if every authorization in block
 N that recovers to the root is inside the redemption tx, the redemption ran under the root's end-of-block code at N.
+
+## S254 re-run, after ruling 1 (the same-transaction proof for EIP-7702 roots)
+
+Run on 2026-12-14 at the ruling 1 commit `2dc74ec`, with the same command and the same windows. Per-event output is
+in `s254-r11-arb.json` and `s254-r11-base.json`. No RPC errors occurred.
+
+| | Arbitrum S253 | Arbitrum S254 | Base S253 | Base S254 |
+|---|---|---|---|---|
+| Redemptions read / roots | 2,272 / 1,254 | 2,272 / 1,254 | 211 / 129 | 211 / 129 |
+| Pass | 1,880 | **2,272** | 176 | **211** |
+| Fail, check 1 (not on the list) | 0 | 0 | 0 | 0 |
+| Fail, check 2 (code changed in that block) | 392 | **0** | 35 | **0** |
+| Fail, checks 3 / 4 / 5 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 |
+| Roots: pass always / fail always / both | 865 / 286 / 103 | 1,254 / 0 / 0 | 94 / 30 / 5 | 129 / 0 / 0 |
+| `terms` before → after | 1,179 → 1,053 | 1,179 → 1,179 | 68 → 52 | 68 → 68 |
+| `possible` before → after | 507 → 409 | 507 → 507 | 25 → 20 | 25 → 25 |
+| Lowered | 224 | **0** | 21 | **0** |
+| Raised | 0 | 0 | 0 | 0 |
+| Redemption labels dropped to (c) | 392 | 0 | 35 | 0 |
+| R11 RPC calls (total / per redemption) | 6,740 / 2.97 | 7,192 / 3.17 | 633 / 3.00 | 671 / 3.18 |
+| … eth_getBlockByNumber | 1,873 | 2,258 | 160 | 195 |
+| … debug_traceTransaction | 320 | 387 | 20 | 23 |
+| Cache hit rate (all / excluding the once-per-chain check) | 27.5% / 0.23% | 25.2% / 0.32% | 28.8% / 1.46% | 26.7% / 1.88% |
+
+All 427 S253 failures pass under (b), including the two counted then as "an authorization in block N". Each had its
+authorization in the redemption's own transaction, and none had one in another transaction of its block. Over these
+windows R11 now lowers nothing; it removes a pairing only where the attack's conditions are met. Each former failure
+now reads its block (and, where the tx is not a direct call, a trace) instead of stopping after two code reads. That
+is the +0.2 calls per redemption.
 
 ## RPC cost
 
