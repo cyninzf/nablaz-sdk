@@ -21,6 +21,7 @@ import {
   resetR11,
   rootLinks,
   verifyRoot,
+  verifyRoots,
   type R11Verdict,
   type RootReader,
 } from "../../src/verified-root";
@@ -835,6 +836,54 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     });
     expect(store.rows(schema.r11Incomplete).length).toBe(1);
     expect(posts.length).toBe(1);
+  });
+
+  // S254 relay 5, item 7.
+  it("mixed roots in one tx: root A listed, root B unlisted; both handlers get the same verdict map, and each root is judged on its own", async () => {
+    const r = receipts[TWO_IN_ONE]!;
+    const A = rootOf(TWO_IN_ONE);
+    const B = "0x00000000000000000000000000000000000000b2" as Address;
+    // Redemption 6's root delegator becomes B; its delegation, and the receipt's other logs, are as recorded.
+    const logs = r.logs.map((l) => (l.logIndex === 6 ? { ...l, topics: [l.topics[0]!, pad(B), l.topics[2]!] as Hex[] } : l));
+    const ctx = (root: Address) => encodeAbiParameters(DELEGATIONS_ABI, [[{ delegate: root, delegator: root, authority: `0x${"ff".repeat(32)}`, caveats: [], salt: 0n, signature: "0x" }]]);
+    const trace = { to: DELEGATION_MANAGER, input: encodeFunctionData({ abi: REDEEM_ABI, functionName: "redeemDelegations", args: [[ctx(A), ctx(B)], [`0x${"00".repeat(32)}`, `0x${"00".repeat(32)}`], ["0x", "0x"]] }) };
+    const N = BigInt(r.blockNumber);
+    const over = {
+      code: { [`${B}:${N}`]: "0x6001600155" as Hex, [`${B}:${N - 1n}`]: "0x6001600155" as Hex }, // B runs code not on the list
+      request: (a: { method: string }) => (a.method === "debug_traceTransaction" ? trace : undefined),
+    };
+
+    // The rule: one map, A passes, B fails on its own code.
+    const args = { chainId: 42161, manager: DELEGATION_MANAGER, blockNumber: N, blockHash: hashOf(N, 42161), tx: { hash: TWO_IN_ONE as Hex, ...txs[TWO_IN_ONE]! }, logs };
+    resetR11();
+    const c = client(42161, over);
+    const first = await verifyRoots(c, args);
+    const second = await verifyRoots(c, args);
+    expect(second).toBe(first); // the same map, not an equal one
+    expect(first.get(A.toLowerCase())).toEqual({ pass: true });
+    expect(first.get(B.toLowerCase())).toMatchObject({ pass: false, reason: "unlisted-code" });
+
+    // Through both handlers: the map is computed once and shared; each redemption carries its own root's result.
+    const { payments, redemptions, incomplete } = await index(TWO_IN_ONE, over, memoryDb(), logs);
+    expect(R11_STATS.misses["tx-verdicts"]).toBe(1);
+    expect(R11_STATS.hits["tx-verdicts"]).toBe(1);
+    expect(redemptions.map((x) => [x.logIndex, x.rootDelegator.toLowerCase(), x.rootCheck])).toEqual([
+      [5, A.toLowerCase(), null],
+      [6, B, "unlisted-code"],
+    ]);
+    expect(redemptions[0]!.enforcers).not.toEqual([]); // A's terms are read
+    expect(redemptions[1]!.enforcers).toEqual([]); // B's are not
+    // A's chain still names Transfer 2 (terms, permission). Transfer 4 (from A) has only A's chain as a candidate,
+    // whose terms name Transfer 2, not it: ambiguous, no permission. B's redemption sets no flag.
+    expect(payments.map((p) => [p.logIndex, p.assignment, p.redemptionLogIndex, p.candidateRedemptions, p.permissionId === null]).sort()).toEqual([
+      [2, "terms", 5, [5], false],
+      [4, "ambiguous", null, [5], true],
+    ]);
+    expect(redemptions.map((x) => [x.logIndex, x.hadTransfer, x.possiblyMoved])).toEqual([
+      [5, true, false],
+      [6, false, false],
+    ]);
+    expect(incomplete).toEqual([]);
   });
 
   // S254 relay 5, item 5.
