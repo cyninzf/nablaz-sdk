@@ -138,7 +138,9 @@ describe("search_record: the same budget as GET /search", () => {
   });
   it("its description states the window rule, the time limit and the per-caller limit", () => {
     expect(SEARCH_TOOL_DESCRIPTION).toContain("An amount or a prefix without a window is refused");
-    expect(SEARCH_TOOL_DESCRIPTION).toContain("more than 3 s is stopped and answered as an error asking for narrower dates, never as an empty result");
+    expect(SEARCH_TOOL_DESCRIPTION).toContain("Each database statement of a search is stopped after three seconds, and the whole search after ten; either is answered as an error asking for narrower dates, never as an empty result");
+    expect(SEARCH_TOOL_DESCRIPTION).not.toContain("more than 3 s");
+    expect(readerSearch.SEARCH_DEADLINE_MS).toBe(10_000);
     expect(SEARCH_TOOL_DESCRIPTION).toContain("limited per caller (10 a minute)");
     expect(readerSearch.SEARCH_TIMEOUT_MS).toBe(3_000);
   });

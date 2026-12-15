@@ -9,7 +9,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { SEARCH_REFUSALS, searchLimitText, searchRefusalOf } from "./search-limits.ts";
+import { SEARCH_READY_TIMEOUT_MS, SEARCH_REFUSALS, searchFlagMismatch, searchLimitText, searchRefusalOf, searchUnavailableOf } from "./search-limits.ts";
 
 /** The reader `pnpm start` serves locally (ponder's default port). */
 export const DEFAULT_READER_URL = "http://localhost:42069";
@@ -32,7 +32,7 @@ export const SEARCH_TOOL_TITLE = "Search indexed facts by amount, date, token or
 export const SEARCH_TOOL_DESCRIPTION =
   "Finds indexed facts when there is no link or transaction hash, as GET /search JSON: it matches only amounts, dates, tokens and address prefixes, never names (the reader holds addresses, not company names, and does no fuzzy match). " +
   "Always give a UTC time window (from and to, at most 31 days); within it, optionally an amount range (amountMin and amountMax; in US dollars for the verified-standard stablecoin USDC on Arbitrum One and Base, otherwise in the token's smallest unit with token set as an address; amountMax at most 1.25 times amountMin) and a counterparty address prefix of at least 6 hex characters after 0x, matched on either side. An amount or a prefix without a window is refused. " +
-  "A search that takes more than 3 s is stopped and answered as an error asking for narrower dates, never as an empty result; searches are limited per caller (10 a minute). " +
+  "Each database statement of a search is stopped after three seconds, and the whole search after ten; either is answered as an error asking for narrower dates, never as an empty result; searches are limited per caller (10 a minute). " +
   "Each fact is exactly the fact read_subject returns for the same entry (source, label, citation, explanations), newest first, at most 20, with more:true when there were others; nothing found is an empty list with the block each chain was checked at.";
 
 /** The parameters GET /search accepts, in its own names; nothing else is passed (no name parameter exists). */
@@ -98,10 +98,11 @@ export const READER_READY_PATH = "/ready/head";
  * partial, and an index behind the head is not the record yet, so a read from either is absence, not a record
  * (R-S189-6). Any answer but 200 is not ready; a 5xx other than 503 is logged, its body never relayed.
  */
-export async function readerReadiness(base: string, get: typeof fetch): Promise<Readiness> {
+export async function readerReadiness(base: string, get: typeof fetch, timeoutMs?: number): Promise<Readiness> {
   let r: Response;
   try {
-    r = await get(new URL(READER_READY_PATH, base));
+    // S255 round 2: a search's check has its own short limit (SEARCH_READY_TIMEOUT_MS); the other doors wait as before.
+    r = timeoutMs === undefined ? await get(new URL(READER_READY_PATH, base)) : await get(new URL(READER_READY_PATH, base), { signal: AbortSignal.timeout(timeoutMs) });
   } catch (e) {
     console.error(`reader unreachable on GET ${READER_READY_PATH}: ${String(e)}`);
     return "unreachable";
@@ -192,10 +193,11 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       if (wait) return { isError: true, content: [{ type: "text", text: `GET /search: HTTP 429 (retry after ${wait} s)` }, { type: "text", text: searchLimitText(wait, opts.searchRateLimitPerMin) }] };
       const path = searchPath(args);
       const url = new URL(path, base);
-      const readiness = await readerReadiness(base, get);
+      const readiness = await readerReadiness(base, get, SEARCH_READY_TIMEOUT_MS);
       if (readiness === "unreachable") return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
       // As the tx door: a reader behind the head gate is not ready here (no dated search).
-      if (readiness !== "ready") return { isError: true, content: [{ type: "text" as const, text: `GET /search: HTTP 503 ${NOT_READY_BODY}` }, { type: "text" as const, text: NOT_READY_BODY }] };
+      const searchNotReady = { isError: true, content: [{ type: "text" as const, text: `GET /search: HTTP 503 ${NOT_READY_BODY}` }, { type: "text" as const, text: NOT_READY_BODY }] };
+      if (readiness !== "ready") return searchNotReady;
       let res: Response;
       try {
         res = await get(url);
@@ -209,6 +211,10 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       // which, in the reader's words (never an empty result, never "reader error").
       const refusal = searchRefusalOf(res.status, res.headers);
       if (refusal) return { isError: true, content: [{ type: "text", text: `GET /search: HTTP 503 (${refusal})` }, { type: "text", text: SEARCH_REFUSALS[refusal] }] };
+      // S255 round 2: the reader's marked not-ready (no checkpoint) or off (a flag mismatch): not ready, never "reader error".
+      const unavailable = searchUnavailableOf(res.status, res.headers);
+      if (unavailable === "off") console.error(searchFlagMismatch("search_record"));
+      if (unavailable) return searchNotReady;
       if (res.status >= 500) logReaderError(res.status, "/search", body);
       if (!res.ok) {
         const text = res.status >= 500 ? `reader error (status ${res.status})` : body;

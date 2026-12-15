@@ -38,7 +38,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { callerLogLine, classify, doorOf, tagged } from "./caller.ts";
-import { SEARCH_RATE_LIMIT_PER_MIN, SEARCH_REFUSALS, searchLimitText, searchRefusalOf, windowLimiter } from "./search-limits.ts";
+import { SEARCH_RATE_LIMIT_PER_MIN, SEARCH_READY_TIMEOUT_MS, SEARCH_REFUSALS, searchFlagMismatch, searchLimitText, searchRefusalOf, searchUnavailableOf, windowLimiter } from "./search-limits.ts";
 import {
   AS_OF_HEADER,
   CURRENT_HEADER,
@@ -151,8 +151,8 @@ const notReady = (res: ServerResponse) => res.writeHead(503, { "content-type": "
  * relayed only when the index is ready; otherwise 503 {"ready":false} and nothing read. `path` may carry a query.
  * R-S245-1: `datedOk` doors, on a "dated" check, are relayed asking for a dated answer; any other door reads it as not ready.
  */
-async function gatedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, datedOk: boolean) {
-  const readiness = await readerReadiness(readerUrl, get);
+async function gatedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, datedOk: boolean, readyTimeoutMs?: number) {
+  const readiness = await readerReadiness(readerUrl, get, readyTimeoutMs);
   if (readiness === "unreachable") return plain(res, 502, "reader unreachable\n");
   if (readiness === "not ready" || (readiness === "dated" && !datedOk)) return notReady(res);
   return relay(res, readerUrl, path, get, readiness === "dated");
@@ -187,6 +187,11 @@ async function relay(res: ServerResponse, readerUrl: string, path: string, get: 
   // the reader's body; not an internal error, and never an empty answer.
   const refusal = new URL(path, "http://x").pathname === SEARCH_PATH ? searchRefusalOf(r.status, r.headers) : null;
   if (refusal) return json(res, 503, { error: SEARCH_REFUSALS[refusal], reason: refusal }, refusal === "busy" ? { "retry-after": "2" } : {});
+  // S255 round 2: the reader's marked not-ready (no checkpoint) or off (a flag mismatch, logged): the front's own
+  // {"ready":false}, never an internal error.
+  const unavailable = new URL(path, "http://x").pathname === SEARCH_PATH ? searchUnavailableOf(r.status, r.headers) : null;
+  if (unavailable === "off") console.error(searchFlagMismatch("GET /search"));
+  if (unavailable) return notReady(res);
   // R-S245-1: asked dated, the reader's {"ready":false} (nothing to date) is the front's own not-ready answer.
   if (dated && r.status === 503 && body.toString("utf8") === NOT_READY_BODY) return notReady(res);
   logReaderError(r.status, path, body.toString("utf8"));
@@ -227,7 +232,7 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     if (req.method === "GET" && path === SEARCH_PATH) {
       const searchWait = searchAllow(ip);
       if (searchWait) return json(res, 429, { error: searchLimitText(searchWait, opts.searchRateLimitPerMin) }, { "retry-after": String(searchWait) });
-      return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "search", cls ?? "unclassified"), false);
+      return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "search", cls ?? "unclassified"), false, SEARCH_READY_TIMEOUT_MS);
     }
     if (req.method === "GET" && path === COUNT_PATH && !opts.feedEnabled) return notReady(res);
     // R-S245-1: /count behind the readiness check too (untagged: it is not a counted door), dated when datable.
