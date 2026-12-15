@@ -160,11 +160,13 @@ never a Codespace (S249 rule: a Codespace idle-stops after 45 min and kills poll
    that has rows on that chain (S255: was a WARN; on a chain with no rows in the table it is a `NOTE`), printing the
    rows each case's scans read, as estimated; (b) reads the party columns' collation and checks that lowercase hex
    sorts byte by byte under it and that the prefix range equals starts-with.
-   - **`--timed` (S255), (c):** the worst cases from the data, through `EXPLAIN (ANALYZE)` under the 3 s statement
-     limit, with each statement's time and the rows it examined; FAIL at 3 s for a statement or 10 s for a case. It
-     executes the searches, so it runs **only on `nablaz-reader-v3-db` after `/ready`, never on the database serving
-     read.nablaz.io, and only on the CTO's word at that time** (CTO ruling on #74). Without that word, run the plain
-     form only.
+   - **`--timed` (S255), (c) and (d):** (c) the worst cases from the data, through `EXPLAIN (ANALYZE)` under the 3 s
+     statement limit, with each statement's time and the rows each arm examined; FAIL at 3 s for a statement or 10 s for
+     a case. (d) (S255 round 2) the route itself, `GET /search`'s handler and adapters, read only, on one labelled
+     account, one vault payment, one V3 self-statement, one withheld subject and one empty window; FAIL on any 5xx. (d)
+     needs the ten RPC variables of `src/chains.ts` set (the values are never printed). It executes the searches, so it
+     runs **only on `nablaz-reader-v3-db` after `/ready`, never on the database serving read.nablaz.io, and only on the
+     CTO's word at that time** (CTO ruling on #74). Without that word, run the plain form only.
    - Exit 0, `search-preflight: PASS`: `NABLAZ_SEARCH=on` may be set on the new app (reader and front read the same
      variable; the front's `search_record` tool is offered only then), on the CTO's word. Record the output, with every
      `NOTE` line and, if run, the `--timed` times and rows.
