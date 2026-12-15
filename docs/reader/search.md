@@ -157,5 +157,8 @@ cases ("a quiet address prefix alone, all time", "an amount alone, all time") ar
 
 No plan has a sequential scan. Where several indexes could serve an arm, the planner chose among them. One example:
 a busy one-day window reads the `*_feed` index backward and stops at 21 rows. On the same database the preflight's
-`--timed` cases took 0.3-231 ms; the slowest, the busiest address's prefix, read that address's whole history on its
-index (40,000 rows on Base), not only the window.
+`--timed` cases took 0.3-72 ms. The slowest, the busiest address's 6-hex prefix (0xe4ed12, a rail intake with
+10,334 rows in 31 days), reads only the window: 10,000 rows examined, 71.5 ms, with `rail_settlements_intake` and
+`rail_settlements_final_receiver` on (chain_id, party, block_timestamp) (S255; before that change it read the
+address's whole history, 40,000 rows, 231 ms). These are figures from the 4M-row synthetic database, not the served
+database.
