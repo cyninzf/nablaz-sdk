@@ -20,7 +20,7 @@ const readerUrl = arg("--reader-url") ?? process.env.NABLAZ_READER_URL ?? DEFAUL
 const transport = arg("--transport") ?? "stdio";
 
 if (transport === "stdio") {
-  await readServer({ readerUrl }).connect(new StdioServerTransport());
+  await readServer({ readerUrl, searchEnabled: process.env[SEARCH_ENV] === "on" }).connect(new StdioServerTransport());
   console.error(`nablaz-read MCP server on stdio, reader ${readerUrl}`);
 } else if (transport === "http") {
   const port = Number(arg("--port") ?? process.env.PORT ?? DEFAULT_PORT);
