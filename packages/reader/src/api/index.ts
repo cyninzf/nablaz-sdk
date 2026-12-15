@@ -28,14 +28,13 @@ import {
   vaults,
 } from "ponder:schema";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
-import { erc20Abi, getAddress, keccak256, type Address, type Hex, type PublicClient } from "viem";
+import { erc20Abi, getAddress, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
 import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
 import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
 import { recordV3Deployment, type RecordV3Deployment } from "./record-v3-deployment";
-import { canonicalLineage, isCanonicalMandate, mandateAt, nablaLabel, nablaLabelAt, type LabelHistory, type LogPosition, type NablaLabel } from "./nabla-label";
-import { DEPENDENCY_FIELD_MANDATE } from "../derive";
+import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "./nabla-label";
 import { withUtc } from "./utc";
 import { CLASS_HEADER, DOOR_HEADER, countDoor, doorMetricsText } from "./callers";
 import { PROBE_MS, dbWatchdog, heartbeatSql } from "./db-watchdog";
@@ -86,7 +85,9 @@ import {
   type ReadTable,
   type Totals,
 } from "./read-page";
-import { SEARCH_PROVIDER_CALLS, SEARCH_TIMEOUT_HEADER, SearchDeadlineError, SearchTimeoutError, enrichSearch, parseSearch, runSearch, searchEnabled, searchGate, withDeadline, SEARCH_DEADLINE_MS, SEARCH_REFUSALS, type SearchRefusal, type SearchTable } from "./search";
+import { searchEnabled, searchGate } from "./search";
+import { checkedCiteEmitters, searchHandler } from "./search-route";
+import { accountHistory, canonicalMandateHashes, codeHash, codeHashNeed, labelsFrom } from "./label-history";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt, withPaymentTimes } from "./grounding-rpc";
@@ -180,9 +181,9 @@ async function indexedAt(origin: string, chain: EnabledChain): Promise<IndexedBl
   return s[chain.name]?.block ?? null;
 }
 
-/** Ponder's /status: each chain's indexed block (number and timestamp), by chain name. */
-async function indexedStatus(origin: string): Promise<Record<string, IndexedBlock> | null> {
-  const r = await fetch(new URL("/status", origin));
+/** Ponder's /status: each chain's indexed block (number and timestamp), by chain name. `signal` stops it (GET /search). */
+async function indexedStatus(origin: string, signal?: AbortSignal): Promise<Record<string, IndexedBlock> | null> {
+  const r = await fetch(new URL("/status", origin), { signal });
   if (!r.ok) return null;
   const s = (await r.json()) as Record<string, { block: IndexedBlock }>;
   return Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v.block]));
@@ -252,17 +253,6 @@ const dependenciesUnread = (where: string) => (e: unknown) => {
   return null;
 };
 
-async function codeHash(client: PublicClient, address: Address, blockNumber: bigint): Promise<Hex | null> {
-  const code = await client.getCode({ address, blockNumber });
-  return code && code !== "0x" ? keccak256(code) : null;
-}
-
-/** Code hashes of the canonical CAMs with code at the block: V4, and V5 from its deployment on. */
-async function canonicalMandateHashes(client: PublicClient, chain: { nabla: { ConsumerAIMandateV4: Address; ConsumerAIMandateV5: Address } }, blockNumber: bigint): Promise<Hex[]> {
-  const hs = await Promise.all([chain.nabla.ConsumerAIMandateV4, chain.nabla.ConsumerAIMandateV5].map((a) => codeHash(client, a, blockNumber)));
-  return hs.filter((h): h is Hex => h !== null);
-}
-
 async function controllerInput(chainId: number, account: Hex, canonicalImpl: boolean): Promise<ControllerInput> {
   const rotations = await db
     .select()
@@ -290,34 +280,15 @@ async function labelHistoryOf(
     .from(implementationHistory)
     .where(and(eq(implementationHistory.chainId, chain.chainId), eq(implementationHistory.account, account), eq(implementationHistory.source, "Upgraded")))
     .orderBy(asc(implementationHistory.blockNumber), asc(implementationHistory.logIndex));
-  const mandates = records
-    .filter((r) => r.kindName === "DEPENDENCY_SET" && lc(String(r.writerAuth)) === lc(DEPENDENCY_FIELD_MANDATE) && !r.authorityIgnored)
-    .map((r) => ({ block: BigInt(r.blockNumber as bigint), logIndex: Number(r.logIndex), mandate: getAddress(String(r.counterparty)) }))
-    .sort((x, y) => (x.block === y.block ? x.logIndex - y.logIndex : x.block < y.block ? -1 : 1));
-  const initial = { accountV3_2: chain.nabla.NablaAccountV3_2, camV4: chain.nabla.ConsumerAIMandateV4, camV5: chain.nabla.ConsumerAIMandateV5 };
-  const upgrades = ups.map((u) => ({ block: BigInt(u.blockNumber), logIndex: Number(u.logIndex), implementation: getAddress(u.implementation as Address) }));
-  const pos = (r: Record<string, unknown>): LogPosition => ({ block: BigInt(r.blockNumber as bigint), logIndex: Number(r.logIndex) });
-  const key = (m: Address, block: bigint) => `${getAddress(m)}-${block}`;
+  // S255 round 2: the steps GET /search shares (src/api/label-history.ts), so both give one label for one row.
+  const history = accountHistory(chain, ups, records);
   const wanted = new Map<string, { mandate: Address; block: bigint }>();
   for (const r of rows) {
-    const at = pos(r);
-    const mandate = getAddress(mandateAt({ upgrades, mandates, initial }, at));
-    wanted.set(key(mandate, at.block), { mandate, block: at.block });
+    const need = codeHashNeed(history, r);
+    wanted.set(need.key, need);
   }
   const hashes = new Map(await Promise.all([...wanted].map(async ([k, w]) => [k, await codeHash(client, w.mandate, w.block)] as const)));
-  const history: LabelHistory = {
-    upgrades,
-    mandates,
-    initial,
-    codeHashOf: (m, at) => {
-      const k = key(m, at.block);
-      // Every labelled row was read above; a row that was not is a caller's error, never a silent null.
-      if (!hashes.has(k)) throw new Error(`label asked for a row not read: ${k}`);
-      return hashes.get(k)!;
-    },
-    canonicalMandateCodeHashes,
-  };
-  return (r) => nablaLabelAt(history, pos(r));
+  return labelsFrom(history, hashes, canonicalMandateCodeHashes);
 }
 
 /**
@@ -654,127 +625,30 @@ app.use("/search", async (c, next) => {
   if (c.res.status === 200) countDoor("served", c.req.header(DOOR_HEADER), c.req.header(CLASS_HEADER));
 });
 
-/** The searched tables by their SQL name (src/api/search.ts SEARCH_TABLES). */
-const SEARCH_DRIZZLE = {
-  record_entries: recordEntries,
-  vault_payments: vaultPayments,
-  external_payments: externalPayments,
-  rail_settlements: railSettlements,
-  external_redemptions: externalRedemptions,
-} as const satisfies Record<SearchTable, unknown>;
-
-// GET /search (the AI design §4, tool search_record; src/api/search.ts): facts found by time window, amount, token and
-// address prefix, each the fact GET /read builds for the same row. Off (503 {"ready":false}, no statement) unless
-// NABLAZ_SEARCH=on. One statement per chain finds the newest rows (every arm on an index, ponder.schema.ts); the rows
-// are then read by id as GET /read reads them, and labelled, cite-resolved and paired exactly as there.
-/** S255: this reader's search slots (src/api/search.ts SEARCH_MAX_CONCURRENT). */
-const searchSlots = searchGate();
-
-app.get("/search", async (c) => {
-  if (!searchEnabled()) return c.json({ ready: false }, 503);
-  const chains = enabledChains();
-  const q = parseSearch(c.req.queries() ?? {}, chains.map((ch) => ch.chainId));
-  if ("error" in q) return c.json({ error: q.error }, q.status ?? 400);
-  const schema = (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD?.schema;
-  const status = await indexedStatus(c.req.url);
-  const searched = chains.filter((ch) => q.chains.includes(ch.chainId));
-  if (schema === undefined || !status || searched.some((ch) => status[ch.name] === undefined)) return c.json({ ready: false }, 503);
-  const asOf = new Map(searched.map((ch) => [ch.chainId, BigInt(status[ch.name]!.number)]));
-
-  // S255: at most SEARCH_MAX_CONCURRENT searches at once (one more is refused, never queued), and one deadline for the
-  // statements and the enrichment together.
-  const refuse = (why: SearchRefusal) =>
-    c.json({ error: SEARCH_REFUSALS[why], reason: why }, 503, { [SEARCH_TIMEOUT_HEADER]: why, ...(why === "busy" ? { "retry-after": "2" } : {}) });
-  const leave = searchSlots.tryEnter();
-  if (!leave) return refuse("busy");
-  const deadline = Date.now() + SEARCH_DEADLINE_MS;
-  let body: Awaited<ReturnType<typeof runSearch>>;
-  try {
-    const work = runSearch(
-      q,
-      {
-        schema,
-        asOf,
-        // S255: one transaction on one connection of Ponder's read-only pool; runSearch opens it with SET LOCAL
-        // statement_timeout, so its statements and the reads of their rows are bounded, and the bound ends with it.
-        transaction: (fn) =>
-          // Ponder types its read-only handle without transaction(); at run time it is drizzle's own (Ponder's
-          // queryBuilder.ts, qb.raw = db), on the read-only pool (every session READ ONLY, Ponder's utils/pg.ts).
-          (db as unknown as { transaction: <T>(f: (tx: typeof db) => Promise<T>) => Promise<T> }).transaction((tx) =>
-            fn({
-              query: async (s) => (await tx.execute(sql.raw(s))).rows as Record<string, unknown>[],
-              // The rows, read by id as GET /read reads them (the same driver mapping, so the same builders give the same facts).
-              rowsById: (t, ids) => tx.select().from(SEARCH_DRIZZLE[t] as typeof recordEntries).where(inArray((SEARCH_DRIZZLE[t] as typeof recordEntries).id, ids)),
-            }),
-          ),
-        // As GET /read (labels at each row's own log, S251 B2; V3 cites; a payment with its permission), read by group
-        // (src/api/search.ts enrichSearch) within SEARCH_PROVIDER_CALLS provider calls, counted and cached here.
-        context: (rows, ordered, dl) => {
-          const clients = new Map<number, PublicClient>();
-          let calls = 0;
-          const counted = (ch: EnabledChain): PublicClient => {
-            if (!clients.has(ch.chainId)) {
-              const real = (publicClients as Record<string, PublicClient>)[ch.name]!;
-              const cache = new Map<string, Promise<Hex | undefined>>();
-              clients.set(ch.chainId, {
-                getCode: (a: { address: Address; blockNumber?: bigint }) => {
-                  const k = `${lc(a.address)}-${a.blockNumber}`;
-                  if (!cache.has(k)) {
-                    // The plan keeps a search within the budget; this is the guard, never a silent extra call.
-                    if (++calls > SEARCH_PROVIDER_CALLS) throw new Error(`search label reads past ${SEARCH_PROVIDER_CALLS} provider calls`);
-                    cache.set(k, real.getCode(a));
-                  }
-                  return cache.get(k)!;
-                },
-              } as unknown as PublicClient);
-            }
-            return clients.get(ch.chainId)!;
-          };
-          const chainOf = (id: number) => searched.find((x) => x.chainId === id)!;
-          return enrichSearch(
-            ordered,
-            rows,
-            {
-              hasNabla: (id) => hasNabla(chainOf(id)),
-              nablaAccounts: async (id, as) => {
-                const found = await db.select({ id: accounts.id }).from(accounts).where(inArray(accounts.id, as.map((a) => `${id}-${a}`)));
-                return new Set(found.map((f) => String(f.id).slice(String(id).length + 1)));
-              },
-              canonical: (id) => canonicalMandateHashes(counted(chainOf(id)), chainOf(id).nabla as never, asOf.get(id)!),
-              labelHistory: async (id, account, rs, canonical) => {
-                const deps = await db
-                  .select()
-                  .from(recordEntries)
-                  .where(and(eq(recordEntries.chainId, id), eq(recordEntries.subject, account), eq(recordEntries.kindName, "DEPENDENCY_SET")));
-                return labelHistoryOf(counted(chainOf(id)), chainOf(id) as never, account, deps, canonical, rs);
-              },
-              signerRows: (id, subjects) => db.select().from(subjectSigners).where(and(eq(subjectSigners.chainId, id), inArray(subjectSigners.subject, subjects))),
-              cites: (id, rs) => resolveCitesBatched(id, rs as never, checkedCiteEmitters(chainOf(id))),
-              permissions: (ids) => db.select().from(externalPermissions).where(inArray(externalPermissions.id, ids)),
-            },
-            dl,
-          );
-        },
-      },
-      undefined,
-      deadline,
-    ).finally(leave);
-    body = await withDeadline(work, deadline);
-  } catch (e) {
-    // S255: a statement past its limit, or the search past its deadline: an error that says so, never an empty list.
-    if (e instanceof SearchTimeoutError) return refuse("timeout");
-    if (e instanceof SearchDeadlineError) return refuse("deadline");
-    throw e;
-  }
-  return c.body(json(body), 200, { "content-type": "application/json" });
-});
+// GET /search (the AI design §4, tool search_record; src/api/search.ts, src/api/search-route.ts): facts found by time
+// window, amount, token and address prefix, each the fact GET /read builds for the same row. Off (503 {"ready":false},
+// marked "off", no statement) unless NABLAZ_SEARCH=on. One statement per chain finds the newest rows (every arm on an
+// index, ponder.schema.ts); the rows are then read by id as GET /read reads them, and labelled, cite-resolved and paired
+// exactly as there. S255 round 2: the handler and its adapters are src/api/search-route.ts's, so the tests and
+// scripts/search-preflight.ts run this same route; here, only Ponder's handles are given to it.
+app.get(
+  "/search",
+  searchHandler({
+    enabled: () => searchEnabled(),
+    chains: () => enabledChains(),
+    schema: () => (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD?.schema,
+    status: (origin, signal) => indexedStatus(origin, signal),
+    // One transaction on one connection of Ponder's read-only pool (every session READ ONLY, Ponder's utils/pg.ts).
+    // Ponder types its read-only handle without transaction() (ReadonlyDrizzle omits it); at run time it is drizzle's own
+    // (Ponder's queryBuilder.ts, qb.raw = db). This is the one assertion the route needs, and it only names that method.
+    transaction: (fn) => (db as typeof db & { transaction: <T>(f: (tx: typeof db) => Promise<T>) => Promise<T> }).transaction(fn),
+    tables: { accounts, implementationHistory, recordEntries, subjectSigners, externalPermissions, vaultPayments, externalPayments, railSettlements, externalRedemptions },
+    client: (ch) => (publicClients as Record<string, PublicClient>)[ch.name]!,
+    gate: searchGate(),
+  }),
+);
 
 // ── Record V3 on /read (record-v3.md §7 R5–R7) ─────────────────────
-
-/** The emitters whose cites the record existence-checked at write (R7): NablaRecordV2 and NablaRecordV3. */
-function checkedCiteEmitters(chain: EnabledChain): Set<string> {
-  return new Set([chain.nabla.NablaRecordV2, chain.nabla.NablaRecordV3].filter((x): x is Address => !!x).map(lc));
-}
 
 /** R7: each V3 row's cite, resolved to the cited row by (emitter, subject, seq) when the reader indexed it. */
 async function resolveCites(chainId: number, rows: { id: string; citesRecord: string | null; citesSubject: string | null; citesSeq: bigint | null }[], checked: Set<string>) {
@@ -790,35 +664,6 @@ async function resolveCites(chainId: number, rows: { id: string; citesRecord: st
           .limit(1)
       : [];
     out.set(r.id, { checkedAtWrite: ok, entry: entry ?? null });
-  }
-  return out;
-}
-
-/**
- * R7 for a search (S255): resolveCites's answer for `rows`, in one query per chain instead of one per row. Each cited
- * (emitter, subject, seq) of a checked emitter is read together; any other cite is unchecked, as there.
- */
-async function resolveCitesBatched(chainId: number, rows: { id: string; citesRecord: string | null; citesSubject: string | null; citesSeq: bigint | null }[], checked: Set<string>) {
-  const out = new Map<string, CiteResolution>();
-  const wanted = rows.filter((r) => r.citesRecord && r.citesSubject !== null && r.citesSeq !== null);
-  const okRows = wanted.filter((r) => checked.has(lc(r.citesRecord!)));
-  const key = (emitter: string, subject: string, seq: unknown) => `${lc(emitter)}-${lc(subject)}-${String(seq)}`;
-  const found = okRows.length
-    ? await db
-        .select()
-        .from(recordEntries)
-        .where(
-          and(
-            eq(recordEntries.chainId, chainId),
-            or(...okRows.map((r) => and(eq(recordEntries.subject, lc(r.citesSubject!)), eq(recordEntries.seq, r.citesSeq!), eq(recordEntries.emitter, lc(r.citesRecord!))))),
-          ),
-        )
-    : [];
-  const byKey = new Map<string, (typeof found)[number]>();
-  for (const e of found) if (!byKey.has(key(e.emitter, e.subject, e.seq))) byKey.set(key(e.emitter, e.subject, e.seq), e);
-  for (const r of wanted) {
-    const ok = checked.has(lc(r.citesRecord!));
-    out.set(r.id, { checkedAtWrite: ok, entry: ok ? (byKey.get(key(r.citesRecord!, r.citesSubject!, r.citesSeq)) ?? null) : null });
   }
   return out;
 }
