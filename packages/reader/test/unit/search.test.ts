@@ -26,6 +26,7 @@ import {
   type SearchQuery,
 } from "../../src/api/search";
 import { withUtc } from "../../src/api/utc";
+import type { NablaLabel } from "../../src/api/nabla-label";
 import { addr, externalPaymentRow, hash, insert, openTestDb, railRow, readBack, recordRow, redemptionRow, testDeps, vaultPaymentRow, type TestDb } from "./search-db";
 
 const SERVED = [42161, 8453, 137, 10, 59144];
@@ -61,7 +62,7 @@ const HOME_ACCOUNT = "0x8e65fa412e14c1859a9a278fdefde89a3c15b11c";
 const HOME_VAULT = "0x46414cfb3f27735f2a9824abfb63699bf80ed001";
 const HOME_PAYEE = "0x1633647e98534880807a4ea19862b9bb47a00645";
 const homeRow = vaultPaymentRow(HOME, { token: ARB_USDC, vault: HOME_VAULT, account: HOME_ACCOUNT, payee: HOME_PAYEE, value: 10_000n, transferLogIndex: 1 });
-const HOME_LABEL = { label: "(a) within mandate by construction", shape: "a", canonicalImpl: true };
+const HOME_LABEL: NablaLabel = { label: "(a) within mandate by construction", shape: "a", canonicalImpl: true };
 
 // ── An R11-lowered redemption and the Transfer beside it (Base, "last Tuesday", $12) ──
 const TUE = { chainId: 8453, block: 39_100_000n, ts: utc("2026-12-08T15:00:00Z"), tx: hash(0xbeef) };
@@ -110,7 +111,7 @@ beforeAll(async () => {
 });
 afterAll(() => t?.close());
 
-const search = (o: Record<string, string>, labels: Map<string, unknown> = new Map()) => runSearch(ok(o), testDeps(t, ASOF, labels));
+const search = (o: Record<string, string>, labels: Map<string, NablaLabel> = new Map()) => runSearch(ok(o), testDeps(t, ASOF, labels));
 const ids = (body: { facts: { cite: { chainId: number; tx: string; logIndex: number } }[] }) => body.facts.map((f) => `${f.cite.chainId}-${f.cite.tx}-${f.cite.logIndex}`);
 const strip = <T extends Record<string, unknown>>(f: T) => {
   const { subject: _s, subjectField: _f, subjectReason: _r, subjectForm: _sf, ...rest } = f as Record<string, unknown>;
@@ -223,7 +224,7 @@ describe("search over the test database", () => {
     expect(f.terms).toMatchObject({ value: "10000", token: ARB_USDC, payee: HOME_PAYEE, vault: HOME_VAULT });
     expect([f.subject, f.subjectField]).toEqual([HOME_ACCOUNT, "account"]);
     const [row] = await readBack(t, "vault_payments", [homeRow.id]);
-    expect(strip(f)).toEqual(withUtc(vaultPaymentFacts([row], HOME_LABEL as never))[0]);
+    expect(strip(f)).toEqual(withUtc(vaultPaymentFacts([row], HOME_LABEL))[0]);
     expect(body.more).toBe(false);
     expect(body.notes).toEqual([SEARCH_SCOPE_NOTE, usdNote([42161, 8453]), REDEMPTIONS_NOT_BY_AMOUNT, ...[137, 10, 59144].map((c) => expect.stringContaining(`chain ${c} not searched`))]);
   });
@@ -322,19 +323,20 @@ describe("indexes: every arm of the statement has one", () => {
   const COLUMNS = Symbol.for("drizzle:Columns");
   const EXTRA_BUILDER = Symbol.for("drizzle:ExtraConfigBuilder");
   const EXTRA_COLUMNS = Symbol.for("drizzle:ExtraConfigColumns");
-  type Table = Record<string | symbol, unknown>;
+  // drizzle keeps a table's index builder under symbols its types do not declare: read them with Reflect.get (any).
+  type Table = object;
   const indexesOf = (table: Table): string[][] => {
-    const build = table[EXTRA_BUILDER] as (c: unknown) => Record<string, { config: { columns: { name: string }[] } }>;
-    return Object.values(build(table[EXTRA_COLUMNS])).map((i) => i.config.columns.map((c) => c.name));
+    const build: (c: unknown) => Record<string, { config: { columns: { name: string }[] } }> = Reflect.get(table, EXTRA_BUILDER);
+    return Object.values(build(Reflect.get(table, EXTRA_COLUMNS))).map((i) => i.config.columns.map((c) => c.name));
   };
   /** An index whose first columns are exactly `lead` (as a set): equality on chain_id and a range on one more. */
   const led = (table: Table, lead: string[]) => indexesOf(table).some((ix) => ix.length >= lead.length && ix.slice(0, lead.length).every((n) => lead.includes(n)));
   const DRIZZLE: Record<string, Table> = {
-    record_entries: s.recordEntries as never,
-    vault_payments: s.vaultPayments as never,
-    external_payments: s.externalPayments as never,
-    rail_settlements: s.railSettlements as never,
-    external_redemptions: s.externalRedemptions as never,
+    record_entries: s.recordEntries,
+    vault_payments: s.vaultPayments,
+    external_payments: s.externalPayments,
+    rail_settlements: s.railSettlements,
+    external_redemptions: s.externalRedemptions,
   };
 
   for (const [name, t] of Object.entries(SEARCH_TABLES)) {

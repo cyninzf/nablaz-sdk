@@ -11,8 +11,12 @@ import { PGlite } from "@electric-sql/pglite";
 import * as schema from "../../ponder.schema.ts";
 // @ts-expect-error: an internal path outside Ponder's exports; its declaration sits under dist/types, not beside it.
 import { getSql } from "../../node_modules/ponder/dist/esm/drizzle/kit/index.js";
+import { getAddress, type Hex } from "viem";
 import { CHAINS } from "../../src/chains.ts";
+import { CURRENT_ACCOUNT_IMPL_LINEAGE } from "../../src/labels.ts";
 import { permissionIdOf } from "../../src/api/feed.ts";
+import type { AccountHistory } from "../../src/api/label-history.ts";
+import type { NablaLabel } from "../../src/api/nabla-label.ts";
 import { enrichSearch, type EnrichPrims, type SearchContext, type SearchDeps, type SearchTable } from "../../src/api/search.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -39,8 +43,10 @@ export type TestDb = { pg: PGlite; db: any; close: () => Promise<void> };
 export async function openTestDb(dir?: string): Promise<TestDb> {
   const pg = new PGlite(dir);
   // The reorg tables Ponder builds beside each table draw their ids from this sequence (its getReorgSequenceName).
-  await pg.exec(`create sequence if not exists public.operation_id; create schema if not exists "${SCHEMA}"; set search_path to "${SCHEMA}"`);
-  const ddl = getSql(schema as never);
+  // In SCHEMA too: with PONDER_NAMESPACE_BUILD set (a test that loads src/api/index.ts), Ponder names it there.
+  await pg.exec(`create sequence if not exists public.operation_id; create schema if not exists "${SCHEMA}"; create sequence if not exists "${SCHEMA}".operation_id; set search_path to "${SCHEMA}"`);
+  // getSql is untyped here (the @ts-expect-error import above), so the schema module goes in as it is.
+  const ddl = getSql(schema);
   for (const st of ddl.tables.sql) await pg.exec(st);
   for (const st of ddl.indexes.sql) await pg.exec(st);
   const db = drizzle(pg, { casing: "snake_case" });
@@ -52,13 +58,13 @@ export async function insert(t: TestDb, table: keyof typeof TABLES, rows: Record
   for (let i = 0; i < rows.length; i += 500) await t.db.insert(TABLES[table]).values(rows.slice(i, i + 500));
 }
 
-/** The deps GET /search gets in src/api/index.ts, over this database. Labels: given per row id (the RPC is not here). */
+/** The deps GET /search gets in src/api/search-route.ts, over this database. Labels: given per row id (the RPC is not here). */
 export type TestDepsOptions = {
   /**
-   * S255: when set, the context is src/api/search.ts enrichSearch, as in src/api/index.ts, over these primitives; the
-   * ones not given are: every chain carries NablaZ, every account is a NablaZ account, no canonical hashes, the label
-   * given per row id (or null), the subject_signers and external_permissions of this database, no cite. `calls`
-   * counts each primitive's calls.
+   * S255: when set, the context is src/api/search.ts enrichSearch, as in src/api/search-route.ts, over these
+   * primitives; the ones not given are: every chain carries NablaZ, every account is a NablaZ account with aHistory(),
+   * A_HASH canonical and every code hash A_HASH (so every label is (a)), the external_permissions of this database, no
+   * cite. `calls` counts each primitive's calls, and signerRows (read in the search transaction).
    */
   enrich?: Partial<EnrichPrims>;
   /** Run before each statement of the transaction (a test's stand-in for the server's behaviour on it). */
@@ -70,7 +76,7 @@ export type TestDepsOptions = {
 export function testDeps(
   t: TestDb,
   asOf: Map<number, bigint>,
-  labels: Map<string, unknown> = new Map(),
+  labels: Map<string, NablaLabel> = new Map(),
   o: TestDepsOptions = {},
 ): SearchDeps & { statements: string[]; transactions: number; calls: Record<string, number> } {
   const statements: string[] = [];
@@ -78,10 +84,10 @@ export function testDeps(
   const count = <A extends unknown[], R>(name: string, f: (...a: A) => R) => (...a: A): R => ((calls[name] = (calls[name] ?? 0) + 1), f(...a));
   const prims: EnrichPrims = {
     hasNabla: o.enrich?.hasNabla ?? (() => true),
-    nablaAccounts: count("nablaAccounts", o.enrich?.nablaAccounts ?? (async (_c, as) => new Set(as.map(String)))),
-    canonical: count("canonical", o.enrich?.canonical ?? (async () => [])),
-    labelHistory: count("labelHistory", o.enrich?.labelHistory ?? (async () => (r: Record<string, any>) => (labels.get(String(r.id)) ?? null) as never)),
-    signerRows: count("signerRows", o.enrich?.signerRows ?? ((c, subjects) => t.db.select().from(TABLES.subject_signers).where(inArray(TABLES.subject_signers.subject, subjects)).then((rs: any[]) => rs.filter((r) => r.chainId === c)))),
+    nablaAccounts: count("nablaAccounts", o.enrich?.nablaAccounts ?? (async (_c, as) => new Set<string>(as))),
+    histories: count("histories", o.enrich?.histories ?? (async (_c, as) => new Map(as.map((a) => [a, aHistory()])))),
+    canonical: count("canonical", o.enrich?.canonical ?? (async () => [A_HASH])),
+    codeHash: count("codeHash", o.enrich?.codeHash ?? (async () => A_HASH)),
     cites: count("cites", o.enrich?.cites ?? (async () => new Map())),
     permissions: count("permissions", o.enrich?.permissions ?? ((ids) => t.db.select().from(TABLES.external_permissions).where(inArray(TABLES.external_permissions.id, ids)))),
   };
@@ -102,13 +108,17 @@ export function testDeps(
             return (await tx.execute(dsql.raw(s))).rows as Record<string, unknown>[];
           },
           rowsById: (table: SearchTable, ids: string[]) => (calls.rowsById = (calls.rowsById ?? 0) + 1, tx.select().from(TABLES[table]).where(inArray(TABLES[table].id, ids))),
+          signerRows: (c: number, subjects: string[]) => (
+            (calls.signerRows = (calls.signerRows ?? 0) + 1),
+            tx.select().from(TABLES.subject_signers).where(inArray(TABLES.subject_signers.subject, subjects)).then((rs: any[]) => rs.filter((r) => r.chainId === c))
+          ),
         });
       }) as Promise<T>,
-    context: async (rows: Map<SearchTable, Map<string, Record<string, any>>>, ordered: { table: SearchTable; row: Record<string, any> }[], deadline: number) => {
-      if (o.enrich) return enrichSearch(ordered, rows, prims, deadline, o.budget);
+    context: async (served: { table: SearchTable; row: Record<string, any> }[], deadline: number) => {
+      if (o.enrich) return enrichSearch(served, prims, deadline, o.budget);
       const ctx: SearchContext = { labels: new Map(), cites: new Map(), paymentPermissions: new Map() };
-      for (const m of rows.values()) for (const r of m.values()) if (labels.has(String(r.id))) ctx.labels.set(r, labels.get(String(r.id)) as never);
-      const ids = [...new Set([...rows.get("external_payments")!.values()].map(permissionIdOf).filter((x): x is string => !!x))];
+      for (const { row: r } of served) if (labels.has(String(r.id))) ctx.labels.set(r, labels.get(String(r.id))!);
+      const ids = [...new Set(served.filter((x) => x.table === "external_payments").map((x) => permissionIdOf(x.row)).filter((x): x is string => !!x))];
       const perms = ids.length ? await t.db.select().from(TABLES.external_permissions).where(inArray(TABLES.external_permissions.id, ids)) : [];
       ctx.paymentPermissions = new Map(perms.map((p: { id: string }) => [p.id, p]));
       return ctx;
@@ -254,4 +264,15 @@ export const genesisRow = (o: Ev & { subject: string; emitter: string }, x: Reco
   setHash: hash(0x5e7),
   idMatches: true,
   ...x,
+});
+
+/**
+ * A history whose label is (a) at any row: one Upgraded to the newest currentAccountImpl, no DEPENDENCY_SET; with every
+ * code hash A_HASH and A_HASH canonical, nablaLabelAt gives (a) (src/api/nabla-label.ts). The enrich defaults below.
+ */
+export const A_HASH = hash(0xa11a) as Hex;
+export const aHistory = (): AccountHistory => ({
+  upgrades: [{ block: 0n, logIndex: 0, implementation: getAddress(CURRENT_ACCOUNT_IMPL_LINEAGE[CURRENT_ACCOUNT_IMPL_LINEAGE.length - 1]!) }],
+  mandates: [],
+  initial: { accountV3_2: getAddress(addr(0x32)), camV4: getAddress(addr(0x44)), camV5: getAddress(addr(0x55)) },
 });
