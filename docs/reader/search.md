@@ -71,7 +71,8 @@ credit-line events and ERC-8004 feedback are not searched. They are read on a su
 - `vault_payments_amount` (chain_id, token, value), `vault_payments_payee` (chain_id, payee)
 - `external_payments_amount` (chain_id, token, amount)
 - `rail_settlements_time` (chain_id, block_timestamp), `rail_settlements_amount` (chain_id, token, amount),
-  `rail_settlements_intake` (chain_id, intake), `rail_settlements_final_receiver` (chain_id, final_receiver)
+  `rail_settlements_intake` (chain_id, intake, block_timestamp), `rail_settlements_final_receiver` (chain_id,
+  final_receiver, block_timestamp): S255, so a busy receiver's prefix search reads only its window's rows
 - `external_redemptions_time` (chain_id, block_timestamp)
 
 Every other arm already has an index: the `*_feed` indexes for time, and the `/read` indexes for the other party

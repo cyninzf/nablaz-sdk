@@ -541,11 +541,13 @@ export const railSettlements = onchainTable(
   }),
   (t) => ({
     byAuthorizer: index().on(t.chainId, t.authorizer),
-    // search (S254): the time window, the amount, and the two receiving sides of a counterparty prefix.
+    // search (S254): the time window, the amount, and the two receiving sides of a counterparty prefix. S255: the
+    // receiving sides carry block_timestamp after the party, so a busy intake's prefix search checks the window in the
+    // index and reads only the window's rows (4M-row synthetic database: 40,000 rows read, 194 ms -> 10,002, 35 ms).
     time: index("rail_settlements_time").on(t.chainId, t.blockTimestamp),
     amount: index("rail_settlements_amount").on(t.chainId, t.token, t.amount),
-    byIntake: index("rail_settlements_intake").on(t.chainId, t.intake),
-    byFinalReceiver: index("rail_settlements_final_receiver").on(t.chainId, t.finalReceiver),
+    byIntake: index("rail_settlements_intake").on(t.chainId, t.intake, t.blockTimestamp),
+    byFinalReceiver: index("rail_settlements_final_receiver").on(t.chainId, t.finalReceiver, t.blockTimestamp),
   }),
 );
 

@@ -57,14 +57,16 @@
 // src/external.ts (items 3, 5) and ponder.schema.ts (external_redemptions.unflagged_transfers, item 5). S254 relay
 // 6: 7c515e9a9a to b5c52f303f, src/verified-root.ts (the authorization table); the schema is unchanged. S254 record
 // search (#73, stacked on #65; same vehicle, still its one reindex): b5c52f303f to 5f5be4d5d6, ponder.schema.ts only
-// (the ten indexes GET /search reads, docs/reader/search.md); the indexing hash is unchanged. The pin always equals
-// scripts/bid.mjs at the PR's head.
+// (the ten indexes GET /search reads, docs/reader/search.md); the indexing hash is unchanged. S255 (#73): 5f5be4d5d6
+// to a4cc8900d3, ponder.schema.ts only (rail_settlements_intake and rail_settlements_final_receiver gain
+// block_timestamp after the party column); the indexing hash is unchanged. The pin always equals scripts/bid.mjs at
+// the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "5f5be4d5d6";
+const PINNED = "a4cc8900d3";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
