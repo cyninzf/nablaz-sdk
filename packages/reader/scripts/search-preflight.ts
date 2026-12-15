@@ -23,10 +23,20 @@
 //     chain; the 6-character prefix of the busiest party address; the 31-day window alone on every chain; $0.01 USDC on
 //     Base; and the most common exact USDC amount of Base's earliest 31 days, searched in its latest 31 (a common amount
 //     that sits early). FAIL if a statement reaches SEARCH_TIMEOUT_MS or a case's statements together reach
-//     SEARCH_DEADLINE_MS.
+//     SEARCH_DEADLINE_MS. S255 round 2: the prefix case is the busiest 6-hex prefix over every party column of every
+//     searched table and chain together (not the busiest single address's); added: the most common non-USDC token
+//     alone, USDC with the dates, and an amount with that prefix. Each statement prints the rows examined per arm (each
+//     scan node), and the output says what the timing leaves out.
+// (d) The route (S255 round 2; only with --timed: it executes searches). GET /search's own handler and adapters
+//     (src/api/search-route.ts, what src/api/index.ts mounts), on a separate connection whose every transaction is READ
+//     ONLY (default_transaction_read_only), with each chain's provider from its RPC variable (src/chains.ts rpcEnv; the
+//     URL is never printed): one indexed account's own entry, one vault payment, one V3 self-statement, one withheld key
+//     or set subject, and one empty window, each picked from the data. FAIL on any 5xx (and on a case with no RPC
+//     variable for its chain); a case the data has no example of is a NOTE.
 //
 // Usage, from packages/reader:
 //   node --import ./scripts/ts-resolve.mjs --experimental-strip-types scripts/search-preflight.ts [schema] [--timed]
+// --timed (c, d) needs the ten RPC variables of src/chains.ts for (d)'s labels (bid.mjs's note shows how to set them).
 // The database is DATABASE_URL from the environment: a Postgres URL (the `pg` driver), or `pglite:<dir>` for an
 // on-disk PGlite test database (PGlite does not enforce statement_timeout: there a case's time is measured, not
 // bounded). The URL is never printed. schema: where the searched tables or views are; default `reader` (the served
@@ -36,7 +46,14 @@ import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { SEARCH_DEADLINE_MS, SEARCH_TABLES, SEARCH_TABLE_NAMES, SEARCH_TIMEOUT_MS, WINDOW_REQUIRED, parseSearch, searchSql, type SearchQuery } from "../src/api/search.ts";
+import { Hono } from "hono";
+import { createPublicClient } from "viem";
+import * as S from "../ponder.schema.ts";
+import { enabledChains } from "../src/chains.ts";
+import { boundedHttp, redacting } from "../src/rpc.ts";
+import { STANDARD_TOKENS } from "../src/standard-tokens.ts";
+import { NOTHING_FOUND, SEARCH_DEADLINE_MS, SEARCH_TABLES, SEARCH_TABLE_NAMES, SEARCH_TIMEOUT_HEADER, SEARCH_TIMEOUT_MS, WINDOW_REQUIRED, parseSearch, searchGate, searchSql, type SearchQuery } from "../src/api/search.ts";
+import { searchHandler } from "../src/api/search-route.ts";
 import { SERVED_CHAINS, refusedCases, searchCases } from "./search-cases.ts";
 
 const SERVED = [...SERVED_CHAINS];
@@ -96,12 +113,30 @@ export function rowsExamined(plan: string, searched: Set<string>): number {
   }
   return n;
 }
+/**
+ * S255 round 2: rowsExamined per scan node of a searched table (each arm of the UNION ALL has its own), as
+ * "<node> on <index or table>: <rows>", in plan order.
+ */
+export function rowsByScan(plan: string, searched: Set<string>): string[] {
+  const lines = plan.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const scan = /(Seq Scan|Index Scan(?: Backward)?|Index Only Scan(?: Backward)?|Bitmap Heap Scan) (?:using ([A-Za-z0-9_]+) )?on "?([A-Za-z0-9_]+)"?/.exec(lines[i]!);
+    if (!scan || !searched.has(scan[3]!)) continue;
+    let j = i + 1;
+    while (j < lines.length && !lines[j]!.includes("->")) j++;
+    out.push(`${scan[1]} ${scan[2] ?? scan[3]}: ${rowsExamined(lines.slice(i, j).join("\n"), searched)}`);
+  }
+  return out;
+}
+
 /** Above every chain's head, so every row qualifies, as at the head (scripts/explain.mjs does the same). */
 const AS_OF = 10n ** 12n;
 
 type Q = (sql: string, params?: unknown[]) => Promise<Record<string, unknown>[]>;
 
-async function connect(): Promise<{ q: Q; close: () => Promise<void>; kind: string }> {
+type RouteDb = Awaited<ReturnType<typeof routeDb>>;
+async function connect(): Promise<{ q: Q; close: () => Promise<void>; kind: string; route: () => Promise<RouteDb> }> {
   const url = process.env.DATABASE_URL;
   if (!url) {
     console.error("search-preflight: DATABASE_URL is not set");
@@ -110,7 +145,9 @@ async function connect(): Promise<{ q: Q; close: () => Promise<void>; kind: stri
   if (url.startsWith("pglite:")) {
     const { PGlite } = await import("@electric-sql/pglite");
     const db = new PGlite(url.slice("pglite:".length));
-    return { q: async (sql, params) => (await db.query<Record<string, unknown>>(sql, params as never[])).rows, close: () => db.close(), kind: "PGlite" };
+    // PGlite's query() types its parameters as any[]: the unknown[] here goes in as given.
+    const params = (p?: unknown[]): any[] | undefined => p;
+    return { q: async (sql, p) => (await db.query<Record<string, unknown>>(sql, params(p))).rows, close: () => db.close(), kind: "PGlite", route: () => routeDb({ pglite: db }) };
   }
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const req = createRequire(realpathSync(path.join(root, "node_modules", "ponder", "package.json")));
@@ -123,7 +160,28 @@ async function connect(): Promise<{ q: Q; close: () => Promise<void>; kind: stri
     console.error(`search-preflight: connection failed (${(e as Error)?.name ?? "error"})`);
     process.exit(2);
   }
-  return { q: async (sql, params) => (await client.query(sql, params)).rows, close: () => client.end(), kind: "Postgres" };
+  return { q: async (sql, params) => (await client.query(sql, params)).rows, close: () => client.end(), kind: "Postgres", route: () => routeDb({ url }) };
+}
+
+/**
+ * (d)'s database: drizzle as the reader's (Ponder's drizzle-orm, snake_case), every transaction READ ONLY and the
+ * searched schema first on the search path (the route's tables are unqualified, as Ponder's are under its views).
+ */
+async function routeDb(o: { url: string } | { pglite: unknown }): Promise<{ transaction: <T>(fn: (tx: any) => Promise<T>) => Promise<T>; close: () => Promise<void> }> {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const req = createRequire(realpathSync(path.join(root, "node_modules", "ponder", "package.json")));
+  if ("pglite" in o) {
+    const pg = o.pglite as { exec(s: string): Promise<unknown> };
+    await pg.exec(`set default_transaction_read_only = on; set search_path to "${schema}"`);
+    const { drizzle } = (await import(req.resolve("drizzle-orm/pglite"))) as { drizzle: (c: unknown, x: object) => any };
+    const db = drizzle(pg, { casing: "snake_case" });
+    return { transaction: (fn) => db.transaction(fn), close: async () => {} };
+  }
+  const pg = req("pg") as { Pool: new (x: object) => { end(): Promise<void> } };
+  const pool = new pg.Pool({ connectionString: o.url, max: 2, options: `-c default_transaction_read_only=on -c search_path=${schema}` });
+  const { drizzle } = (await import(req.resolve("drizzle-orm/node-postgres"))) as { drizzle: (c: unknown, x: object) => any };
+  const db = drizzle(pool, { casing: "snake_case" });
+  return { transaction: (fn) => db.transaction(fn), close: () => pool.end() };
 }
 
 const args = process.argv.slice(2);
@@ -134,7 +192,10 @@ if (!/^[A-Za-z0-9_-]+$/.test(schema) || args.some((a) => a.startsWith("--") && a
   process.exit(2);
 }
 
-const { q, close, kind } = await connect();
+const { q, close, kind, route } = await connect();
+/** (d)'s cases, picked from the data inside the read-only transaction and run through the route after it. */
+const routeCases: [string, Record<string, string>, (body: { facts?: { label?: unknown; labelNote?: unknown }[]; notes?: string[] }) => string][] = [];
+const routeStatus = new Map<number, bigint>();
 let fail = false;
 const out = (s: string) => console.log(s);
 const P = (o: Record<string, string>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, [v]]));
@@ -253,6 +314,9 @@ try {
   // (c) timed worst cases
   if (timed) {
     out(`\n(c) timed worst cases (each statement under ${SEARCH_TIMEOUT_MS} ms; each case's statements together under ${SEARCH_DEADLINE_MS} ms)`);
+    out(
+      "      the times are each search statement's execution on the server (EXPLAIN ANALYZE's Execution Time) only: they leave out planning, the network round trip, the SET LOCAL before each statement, the reads of the found rows by id, the signer check of key or set subjects, the enrichment reads (accounts, histories, cites, permissions), the provider calls for labels and the answer's assembly; (d) times the whole route",
+    );
     const DAY = 86_400;
     const day = (s: number) => new Date(s * 1000).toISOString().slice(0, 10);
     const edge = async (fn: "max" | "min", chains: readonly number[]) => {
@@ -277,16 +341,32 @@ try {
         [`the 31-day window alone (${from}..${to}), every chain`, { ...W }],
         [`$0.01 USDC on Base over the latest 31 days`, { ...W, chain: "8453", token: "USDC", amountMin: "0.01", amountMax: "0.01" }],
       ];
-      // The busiest party address of the latest 31 days (every searched table, side and chain), as a 6-hex prefix.
-      let busiest: { v: string; n: number } | null = null;
+      // S255 round 2: the busiest 6-hex prefix of the latest 31 days, counted over every party column of every searched
+      // table on every chain together (a prefix many addresses share is busier than any one of them).
       const lo = String(latest - 30 * DAY - DAY);
+      const prefixes = new Map<string, number>();
       for (const c of SERVED)
         for (const [table, d] of Object.entries(SEARCH_TABLES)) {
-          const u = d.sides.map((side) => `select ${side} as v from ${t(table)} where chain_id = $1 and block_timestamp >= $2 and ${side} is not null`).join(" union all ");
-          const [r] = await q(`select v, count(*)::int as n from (${u}) x group by v order by n desc limit 1`, [c, lo]);
-          if (r && (!busiest || Number(r.n) > busiest.n)) busiest = { v: String(r.v), n: Number(r.n) };
+          const u = d.sides.map((side) => `select left(${side}, 8) as v from ${t(table)} where chain_id = $1 and block_timestamp >= $2 and ${side} is not null`).join(" union all ");
+          for (const r of await q(`select v, count(*)::int as n from (${u}) x group by v`, [c, lo])) prefixes.set(String(r.v), (prefixes.get(String(r.v)) ?? 0) + Number(r.n));
         }
-      if (busiest) cases.push([`the busiest party address's 6-hex prefix (${busiest.v.slice(0, 8)}, ${busiest.n} rows in 31 days), every chain`, { ...W, counterparty: busiest.v.slice(0, 8) }]);
+      const busiest = [...prefixes].sort((a, b) => b[1] - a[1])[0];
+      if (busiest) {
+        cases.push([`the busiest 6-hex prefix over every party column (${busiest[0]}, ${busiest[1]} rows in 31 days), every chain`, { ...W, counterparty: busiest[0] }]);
+        cases.push([`an amount with that prefix: $1.00-$1.25 and ${busiest[0]} over the latest 31 days, every chain`, { ...W, amountMin: "1", amountMax: "1.25", counterparty: busiest[0] }]);
+      }
+      // The most common token of the latest 31 days that is not on the verified-standard list, alone with the dates.
+      const listed = new Set(STANDARD_TOKENS.map((e) => e.token.toLowerCase()));
+      let other: { c: number; token: string; n: number } | null = null;
+      for (const c of SERVED)
+        for (const [table, d] of Object.entries(SEARCH_TABLES)) {
+          if (!d.token) continue;
+          for (const r of await q(`select ${d.token} as v, count(*)::int as n from ${t(table)} where chain_id = $1 and block_timestamp >= $2 group by 1 order by 2 desc limit 3`, [c, lo]))
+            if (!listed.has(String(r.v).toLowerCase()) && (!other || Number(r.n) > other.n)) other = { c, token: String(r.v).toLowerCase(), n: Number(r.n) };
+        }
+      if (other) cases.push([`the most common non-USDC token (${other.token} on chain ${other.c}, ${other.n} rows in 31 days) with the dates`, { ...W, chain: String(other.c), token: other.token }]);
+      else out("NOTE  no token off the verified-standard list in the latest 31 days: the non-USDC token case is skipped");
+      cases.push([`USDC with the dates (${from}..${to}), every chain it is listed on`, { ...W, token: "USDC" }]);
       // A common amount that sits early: Base USDC's most common exact amount in its earliest 31 days, in its latest 31.
       const usdc = parseSearch(P({ ...W, chain: "8453", token: "USDC" }), SERVED) as SearchQuery;
       const baseUsdc = usdc.tokens?.get(8453)?.[0];
@@ -332,8 +412,7 @@ try {
             total += exec;
             rows += r;
             slowest = Math.max(slowest, exec);
-            const scans = plan.filter((l) => /Scan/.test(l)).map((l) => l.trim().replace(/^->\s*/, "")).join(" | ");
-            lines.push(`      chain ${chainId}: ${exec.toFixed(1)} ms, ${r} rows examined; ${scans}`);
+            lines.push(`      chain ${chainId}: ${exec.toFixed(1)} ms, ${r} rows examined; per arm: ${rowsByScan(plan.join("\n"), searched).join(" | ") || "(no scan)"}`);
             await q("release savepoint timed");
           } catch (e) {
             await q("rollback to savepoint timed");
@@ -348,9 +427,107 @@ try {
         for (const l of lines) out(l);
       }
     }
+
+    // (d)'s cases, from the data (read here, in the READ ONLY transaction; run through the route after it).
+    const dayOf = (ts: unknown) => new Date(Number(ts) * 1000).toISOString().slice(0, 10);
+    const facts = (b: { facts?: unknown[] }) => `${b.facts?.length ?? 0} facts`;
+    const labels = (b: { facts?: { label?: unknown; labelNote?: unknown }[] }) =>
+      `${facts(b)}, labels ${[...new Set((b.facts ?? []).map((f) => (f.label === null ? "none (budget)" : String(f.label).slice(0, 3))))].join(" ") || "-"}`;
+    // An indexed account's own entry: of the 500 newest accounts, the newest entry one wrote about itself (not V3, not
+    // authority-ignored), found by the (chain_id, subject, seq) index.
+    const [own] = await q(
+      `select a.chain_id::int as c, a.account as a, x.block_timestamp::text as ts from (select chain_id, account from ${t("accounts")} order by block_timestamp desc limit 500) a
+         cross join lateral (select block_timestamp from ${t("record_entries")} r where r.chain_id = a.chain_id and r.subject = a.account and r.writer = a.account
+           and r.evidence_digest is null and not r.authority_ignored order by r.seq desc limit 1) x order by x.block_timestamp desc limit 1`,
+    );
+    if (own) routeCases.push([`an indexed account's own entry (chain ${own.c}, ${String(own.a).slice(0, 10)}..., ${dayOf(own.ts)})`, { chain: String(own.c), from: dayOf(own.ts), to: dayOf(own.ts), counterparty: String(own.a) }, labels]);
+    else out("NOTE  (d) no indexed account with an entry about itself among the 500 newest accounts: that case is skipped");
+    let vp: Record<string, unknown> | undefined;
+    for (const c of SERVED) if (!vp) [vp] = await q(`select chain_id::int as c, account as a, block_timestamp::text as ts from ${t("vault_payments")} where chain_id = $1 order by block_timestamp desc limit 1`, [c]);
+    if (vp) routeCases.push([`a vault payment (chain ${vp.c}, ${String(vp.a).slice(0, 10)}..., ${dayOf(vp.ts)})`, { chain: String(vp.c), from: dayOf(vp.ts), to: dayOf(vp.ts), counterparty: String(vp.a) }, labels]);
+    else out("NOTE  (d) no vault payment: that case is skipped");
+    const recent = String((latest ?? 0) - 31 * DAY);
+    let v3: Record<string, unknown> | undefined;
+    for (const c of SERVED)
+      if (!v3) [v3] = await q(`select chain_id::int as c, subject as s, block_timestamp::text as ts from ${t("record_entries")} where chain_id = $1 and block_timestamp >= $2 and evidence_digest is not null and writer = subject order by block_timestamp desc limit 1`, [c, recent]);
+    if (v3) routeCases.push([`a V3 self-statement (chain ${v3.c}, ${String(v3.s).slice(0, 10)}..., ${dayOf(v3.ts)})`, { chain: String(v3.c), from: dayOf(v3.ts), to: dayOf(v3.ts), counterparty: String(v3.s) }, labels]);
+    else out("NOTE  (d) no V3 self-statement in the latest 31 days: that case is skipped");
+    const [bad] = await q(`select chain_id::int as c, subject as s from ${t("subject_signers")} where event = 'GENESIS' and id_matches is distinct from true limit 1`);
+    const [badRow] = bad ? await q(`select block_timestamp::text as ts from ${t("record_entries")} where chain_id = $1 and subject = $2 order by seq desc limit 1`, [bad.c, bad.s]) : [];
+    if (bad && badRow)
+      routeCases.push([
+        `a withheld key or set subject (chain ${bad.c}, ${String(bad.s).slice(0, 10)}..., ${dayOf(badRow.ts)})`,
+        { chain: String(bad.c), from: dayOf(badRow.ts), to: dayOf(badRow.ts), counterparty: String(bad.s) },
+        (b) => ((b.notes ?? []).some((n) => n.startsWith(`withheld: a fact about key or set subject ${bad.c}-${bad.s}`)) ? `${facts(b)}, withheld as GET /read refuses it` : "FAIL: its facts were not withheld"),
+      ]);
+    else out("NOTE  (d) no key or set subject whose genesis does not match its id: the withheld case is skipped");
+    routeCases.push(["an empty window (2020-01-01), every chain", { from: "2020-01-01", to: "2020-01-01" }, (b) => ((b.facts?.length ?? 0) === 0 && (b.notes ?? []).includes(NOTHING_FOUND) ? "nothing found, as expected" : "FAIL: not an empty answer")]);
+    // Each chain's indexed block, as the route's checkpoint: Ponder's own _ponder_checkpoint when the schema has it,
+    // else the newest searched row's block.
+    await q("savepoint cp");
+    try {
+      for (const r of await q(`select chain_id::int as c, latest_checkpoint as cp from "${schema}"._ponder_checkpoint`)) routeStatus.set(Number(r.c), BigInt(String(r.cp).slice(26, 42)));
+      await q("release savepoint cp");
+    } catch {
+      await q("rollback to savepoint cp");
+    }
+    for (const c of SERVED)
+      if (!routeStatus.has(c))
+        for (const table of SEARCH_TABLE_NAMES) {
+          const [r] = await q(`select block_number::text as b from ${t(table)} where chain_id = $1 order by block_timestamp desc limit 1`, [c]);
+          if (r && BigInt(String(r.b)) > (routeStatus.get(c) ?? -1n)) routeStatus.set(c, BigInt(String(r.b)));
+        }
   }
 } finally {
   await q("rollback").catch(() => {});
+}
+
+// (d) the route
+try {
+  if (timed) {
+    out("\n(d) the route: GET /search's own handler and adapters (src/api/search-route.ts), every transaction READ ONLY, providers from the RPC variables; FAIL on any 5xx");
+    const chains = enabledChains();
+    const noRpc = chains.filter((c) => !process.env[c.rpcEnv]).map((c) => c.rpcEnv);
+    if (noRpc.length) out(`NOTE  not set: ${noRpc.join(", ")}; a label read on those chains fails, and its case with it`);
+    const clients = new Map<number, ReturnType<typeof createPublicClient>>();
+    const clientOf = (ch: (typeof chains)[number]) => {
+      if (!clients.has(ch.chainId)) {
+        const url = process.env[ch.rpcEnv];
+        if (!url) throw new Error(`${ch.rpcEnv} is not set`);
+        clients.set(ch.chainId, createPublicClient({ transport: redacting(boundedHttp(url), url, "indexer", ch.name) }));
+      }
+      return clients.get(ch.chainId)!;
+    };
+    const status = Object.fromEntries(chains.map((ch) => [ch.name, { number: Number(routeStatus.get(ch.chainId) ?? 0n), timestamp: 0 }]));
+    out(`checkpoint: ${chains.map((ch) => `${ch.chainId} at ${status[ch.name]!.number}`).join(", ")}`);
+    const rdb = await route();
+    try {
+      const app = new Hono();
+      app.get(
+        "/search",
+        searchHandler({ enabled: () => true, chains: () => chains, schema: () => schema, status: async () => status, transaction: rdb.transaction, tables: S, client: clientOf, gate: searchGate() }),
+      );
+      for (const [label, params, check] of routeCases) {
+        const s0 = performance.now();
+        const r = await app.request(`http://preflight/search?${new URLSearchParams(params)}`);
+        const ms = (performance.now() - s0).toFixed(0);
+        const text = await r.text();
+        const mark = r.headers.get(SEARCH_TIMEOUT_HEADER);
+        if (r.status >= 500) {
+          fail = true;
+          out(`FAIL  ${label}: ${r.status}${mark ? ` (${mark})` : " (an internal error: see the lines above)"} in ${ms} ms`);
+          continue;
+        }
+        const verdict = r.status === 200 ? check(JSON.parse(text) as Parameters<typeof check>[0]) : `${r.status} ${text.slice(0, 200)}`;
+        const bad = r.status !== 200 || verdict.startsWith("FAIL");
+        if (bad) fail = true;
+        out(`${bad ? "FAIL" : "PASS"}  ${label}: ${r.status} in ${ms} ms (the whole route: checkpoint given, statements, rows, signer check, enrichment, provider calls); ${verdict}`);
+      }
+    } finally {
+      await rdb.close();
+    }
+  }
+} finally {
   await close();
 }
 out(`\nsearch-preflight: ${fail ? "FAIL" : "PASS"}`);
