@@ -39,6 +39,10 @@ const ok = (o: Record<string, string>) => {
   if ("error" in q) throw new Error(`expected a query, got: ${q.error}`);
   return q;
 };
+/** 31-day windows (S255: an amount or a prefix is matched only within one). */
+const OCT = { from: "2026-10-01", to: "2026-10-31" };
+const NOV = { from: "2026-11-01", to: "2026-11-30" };
+const DEC = { from: "2026-12-01", to: "2026-12-31" };
 const bad = (o: Record<string, string>) => {
   const q = parse(o);
   if (!("error" in q)) throw new Error(`expected an error for ${JSON.stringify(o)}`);
@@ -109,7 +113,7 @@ afterAll(() => t?.close());
 const search = (o: Record<string, string>, labels: Map<string, unknown> = new Map()) => runSearch(ok(o), testDeps(t, ASOF, labels));
 const ids = (body: { facts: { cite: { chainId: number; tx: string; logIndex: number } }[] }) => body.facts.map((f) => `${f.cite.chainId}-${f.cite.tx}-${f.cite.logIndex}`);
 const strip = <T extends Record<string, unknown>>(f: T) => {
-  const { subject: _s, subjectField: _f, subjectReason: _r, ...rest } = f as Record<string, unknown>;
+  const { subject: _s, subjectField: _f, subjectReason: _r, subjectForm: _sf, ...rest } = f as Record<string, unknown>;
   return rest;
 };
 
@@ -163,7 +167,7 @@ describe("parameters", () => {
   });
 
   it("amountMin and amountMax: dollars on the verified-standard list, both required, at most 1.25× apart", () => {
-    const q = ok({ amountMin: "10", amountMax: "12.5" });
+    const q = ok({ ...OCT, amountMin: "10", amountMax: "12.5" });
     expect(q.amount).toEqual({ min: 10_000_000n, max: 12_500_000n });
     expect(q.unit).toBe("usd");
     expect(q.chains).toEqual([42161, 8453]);
@@ -184,9 +188,9 @@ describe("parameters", () => {
     expect(ok({ token: "usdc", from: "2026-10-25", to: "2026-10-25" }).tokens).toEqual(new Map([[42161, [ARB_USDC]], [8453, [BASE_USDC]]]));
     expect(bad({ token: "DAI", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^token DAI is not on the verified-standard list/);
     expect(bad({ chain: "137", token: "USDC", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^USDC is on the verified-standard list only on chains 42161, 8453/);
-    const listed = ok({ token: ARB_USDC.toUpperCase().replace("0X", "0x"), amountMin: "0.01", amountMax: "0.01" });
+    const listed = ok({ ...OCT, token: ARB_USDC.toUpperCase().replace("0X", "0x"), amountMin: "0.01", amountMax: "0.01" });
     expect([listed.chains, listed.unit]).toEqual([[42161], "usd"]);
-    const raw = ok({ chain: "137", token: addr(0x7777), amountMin: "123456", amountMax: "123456" });
+    const raw = ok({ ...OCT, chain: "137", token: addr(0x7777), amountMin: "123456", amountMax: "123456" });
     expect([raw.unit, raw.amount]).toEqual(["token-units", { min: 123_456n, max: 123_456n }]);
     expect(bad({ chain: "137", token: addr(0x7777), amountMin: "1.5", amountMax: "1.5" })).toMatch(/smallest unit/);
     expect(bad({ token: "0x12", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^token must be/);
@@ -198,7 +202,7 @@ describe("parameters", () => {
     expect(bad({ counterparty: "123456" })).toMatch(/^counterparty must be a hex prefix/);
     expect(bad({ counterparty: "0x12345g" })).toMatch(/^counterparty must be a hex prefix/);
     expect(bad({ counterparty: `0x${"1".repeat(65)}` })).toMatch(/^counterparty must be a hex prefix/);
-    expect(ok({ counterparty: "0xABCDEF" }).counterparty).toEqual({ prefix: "0xabcdef", lo: "0xabcdef", hi: "0xabcdf0" });
+    expect(ok({ ...OCT, counterparty: "0xABCDEF" }).counterparty).toEqual({ prefix: "0xabcdef", lo: "0xabcdef", hi: "0xabcdf0" });
     expect(prefixRange("0x12345f")).toEqual({ lo: "0x12345f", hi: "0x123460" });
     expect(prefixRange("0xffffff")).toEqual({ lo: "0xffffff", hi: null });
   });
@@ -234,7 +238,7 @@ describe("search over the test database", () => {
   });
 
   it("an R11-lowered redemption is found by search and reads exactly as on GET /read, never upgraded", async () => {
-    for (const o of [{ counterparty: "0xabcdef" }, { from: "2026-12-08", to: "2026-12-08" }, { counterparty: "0x5e5e5e", chain: "8453" }] as Record<string, string>[]) {
+    for (const o of [{ ...DEC, counterparty: "0xabcdef" }, { from: "2026-12-08", to: "2026-12-08" }, { ...DEC, counterparty: "0x5e5e5e", chain: "8453" }] as Record<string, string>[]) {
       const body = await search(o);
       const f = body.facts.find((x) => x.source === "metamask:redemption")!;
       expect(f, JSON.stringify(o)).toBeDefined();
@@ -259,19 +263,19 @@ describe("search over the test database", () => {
   it("each parameter alone finds by its own column", async () => {
     // window alone: every kind on that day, newest first
     expect(ids(await search({ from: "2026-10-25", to: "2026-10-25" }))).toEqual([`42161-${HOME.tx}-0`, `42161-${hash(0x6f5a)}-6`, `8453-${hash(0xa11)}-4`]);
-    // amount alone: $0.01 on both listed chains, any day
-    expect(ids(await search({ amountMin: "0.01", amountMax: "0.01" }))).toEqual([`8453-${hash(0xa12)}-4`, `42161-${HOME.tx}-0`, `8453-${hash(0xa11)}-4`]);
-    // counterparty alone: either side, any kind (the vault is the record entry's counterparty and the payment's vault, not a party column of the payment)
-    expect(ids(await search({ counterparty: "0x46414c" }))).toEqual([`42161-${hash(0x6f5a)}-6`]);
-    expect(ids(await search({ counterparty: "0x163364" }))).toEqual([`42161-${HOME.tx}-0`, `8453-${hash(0xa11)}-4`]); // a payee, and a rail intake
-    expect(ids(await search({ counterparty: "0x8e65fa" }))).toEqual([`42161-${HOME.tx}-0`, `42161-${hash(0x6f5a)}-6`]); // the account: payer and subject
+    // amount in a window (S255: an amount needs one): $0.01 on both listed chains, any day of October
+    expect(ids(await search({ ...OCT, amountMin: "0.01", amountMax: "0.01" }))).toEqual([`8453-${hash(0xa12)}-4`, `42161-${HOME.tx}-0`, `8453-${hash(0xa11)}-4`]);
+    // counterparty in a window (S255: a prefix needs one): either side, any kind (the vault is the record entry's counterparty and the payment's vault, not a party column of the payment)
+    expect(ids(await search({ ...OCT, counterparty: "0x46414c" }))).toEqual([`42161-${hash(0x6f5a)}-6`]);
+    expect(ids(await search({ ...OCT, counterparty: "0x163364" }))).toEqual([`42161-${HOME.tx}-0`, `8453-${hash(0xa11)}-4`]); // a payee, and a rail intake
+    expect(ids(await search({ ...OCT, counterparty: "0x8e65fa" }))).toEqual([`42161-${HOME.tx}-0`, `42161-${hash(0x6f5a)}-6`]); // the account: payer and subject
   });
 
   it("combined: chain, window, token, amount and counterparty narrow together", async () => {
     expect(ids(await search({ chain: "42161", from: "2026-10-25", to: "2026-10-25", token: "USDC", amountMin: "0.01", amountMax: "0.01", counterparty: "0x8e65fa" }))).toEqual([`42161-${HOME.tx}-0`]);
     expect(ids(await search({ chain: "8453", from: "2026-10-25", to: "2026-10-25", token: "USDC", amountMin: "0.01", amountMax: "0.01", counterparty: "0x8e65fa" }))).toEqual([]);
     expect(ids(await search({ token: "USDC", from: "2026-10-25", to: "2026-10-25" }))).toEqual([`42161-${HOME.tx}-0`, `42161-${hash(0x6f5a)}-6`, `8453-${hash(0xa11)}-4`]);
-    const raw = await search({ chain: "137", token: addr(0x7777), amountMin: "123456", amountMax: "123456" });
+    const raw = await search({ ...NOV, chain: "137", token: addr(0x7777), amountMin: "123456", amountMax: "123456" });
     expect(ids(raw)).toEqual([`137-${hash(0xe001)}-0`]);
     expect(raw.notes).toContain(UNITS_NOTE);
   });
@@ -283,12 +287,12 @@ describe("search over the test database", () => {
     expect(prefixRange(p).hi!.startsWith(v)).toBe(true);
     const row = recordRow({ chainId: 42161, block: 518_000_000n, ts: utc("2026-10-20T00:00:00Z"), tx: hash(0xf00d), log: 0 }, { subject: v, writer: v, counterparty: v });
     await insert(t, "record_entries", [row]);
-    expect(ids(await search({ counterparty: p }))).toEqual([]);
-    expect(ids(await search({ counterparty: v.slice(0, 10) }))).toEqual([`42161-${hash(0xf00d)}-0`]);
+    expect(ids(await search({ ...OCT, counterparty: p }))).toEqual([]);
+    expect(ids(await search({ ...OCT, counterparty: v.slice(0, 10) }))).toEqual([`42161-${hash(0xf00d)}-0`]);
   });
 
   it("a row matching both sides is served once", async () => {
-    const body = await search({ counterparty: "0xfeed01" });
+    const body = await search({ ...NOV, counterparty: "0xfeed01" });
     expect(ids(body)).toEqual([`8453-${hash(0xd001)}-1`]);
   });
 
@@ -347,8 +351,8 @@ describe("indexes: every arm of the statement has one", () => {
     try {
       for (const o of [
         { from: "2026-10-25", to: "2026-10-25" },
-        { amountMin: "0.01", amountMax: "0.01" },
-        { counterparty: "0x8e65fa" },
+        { ...OCT, amountMin: "0.01", amountMax: "0.01" },
+        { ...OCT, counterparty: "0x8e65fa" },
         { chain: "8453", from: "2026-12-01", to: "2026-12-31", token: "USDC", amountMin: "10", amountMax: "12.5", counterparty: "0x7a7a7a" },
       ] as Record<string, string>[]) {
         const q = ok(o);

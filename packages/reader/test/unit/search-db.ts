@@ -13,13 +13,13 @@ import * as schema from "../../ponder.schema.ts";
 import { getSql } from "../../node_modules/ponder/dist/esm/drizzle/kit/index.js";
 import { CHAINS } from "../../src/chains.ts";
 import { permissionIdOf } from "../../src/api/feed.ts";
-import type { SearchContext, SearchDeps, SearchTable } from "../../src/api/search.ts";
+import { enrichSearch, type EnrichPrims, type SearchContext, type SearchDeps, type SearchTable } from "../../src/api/search.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 // drizzle-orm as Ponder resolves it: the same instance its tables are built with.
 const ponderReq = createRequire(realpathSync(path.join(root, "node_modules", "ponder", "package.json")));
 const { drizzle } = (await import(ponderReq.resolve("drizzle-orm/pglite"))) as { drizzle: (c: PGlite, o: object) => any };
-const { inArray } = (await import(ponderReq.resolve("drizzle-orm"))) as { inArray: (c: unknown, v: unknown[]) => unknown };
+const { inArray, sql: dsql } = (await import(ponderReq.resolve("drizzle-orm"))) as { inArray: (c: unknown, v: unknown[]) => unknown; sql: { raw: (s: string) => unknown } };
 
 export const SCHEMA = "reader_search_test";
 
@@ -30,6 +30,7 @@ export const TABLES = {
   rail_settlements: schema.railSettlements,
   external_redemptions: schema.externalRedemptions,
   external_permissions: schema.externalPermissions,
+  subject_signers: schema.subjectSigners,
 } as const;
 
 export type TestDb = { pg: PGlite; db: any; close: () => Promise<void> };
@@ -52,15 +53,59 @@ export async function insert(t: TestDb, table: keyof typeof TABLES, rows: Record
 }
 
 /** The deps GET /search gets in src/api/index.ts, over this database. Labels: given per row id (the RPC is not here). */
-export function testDeps(t: TestDb, asOf: Map<number, bigint>, labels: Map<string, unknown> = new Map()): SearchDeps & { statements: string[] } {
+export type TestDepsOptions = {
+  /**
+   * S255: when set, the context is src/api/search.ts enrichSearch, as in src/api/index.ts, over these primitives; the
+   * ones not given are: every chain carries NablaZ, every account is a NablaZ account, no canonical hashes, the label
+   * given per row id (or null), the subject_signers and external_permissions of this database, no cite. `calls`
+   * counts each primitive's calls.
+   */
+  enrich?: Partial<EnrichPrims>;
+  /** Run before each statement of the transaction (a test's stand-in for the server's behaviour on it). */
+  onStatement?: (sql: string) => void | Promise<void>;
+  /** The provider-call budget passed to enrichSearch. */
+  budget?: number;
+};
+
+export function testDeps(
+  t: TestDb,
+  asOf: Map<number, bigint>,
+  labels: Map<string, unknown> = new Map(),
+  o: TestDepsOptions = {},
+): SearchDeps & { statements: string[]; transactions: number; calls: Record<string, number> } {
   const statements: string[] = [];
-  return {
+  const calls: Record<string, number> = {};
+  const count = <A extends unknown[], R>(name: string, f: (...a: A) => R) => (...a: A): R => ((calls[name] = (calls[name] ?? 0) + 1), f(...a));
+  const prims: EnrichPrims = {
+    hasNabla: o.enrich?.hasNabla ?? (() => true),
+    nablaAccounts: count("nablaAccounts", o.enrich?.nablaAccounts ?? (async (_c, as) => new Set(as.map(String)))),
+    canonical: count("canonical", o.enrich?.canonical ?? (async () => [])),
+    labelHistory: count("labelHistory", o.enrich?.labelHistory ?? (async () => (r: Record<string, any>) => (labels.get(String(r.id)) ?? null) as never)),
+    signerRows: count("signerRows", o.enrich?.signerRows ?? ((c, subjects) => t.db.select().from(TABLES.subject_signers).where(inArray(TABLES.subject_signers.subject, subjects)).then((rs: any[]) => rs.filter((r) => r.chainId === c)))),
+    cites: count("cites", o.enrich?.cites ?? (async () => new Map())),
+    permissions: count("permissions", o.enrich?.permissions ?? ((ids) => t.db.select().from(TABLES.external_permissions).where(inArray(TABLES.external_permissions.id, ids)))),
+  };
+  const deps = {
     statements,
+    calls,
+    transactions: 0,
     schema: SCHEMA,
     asOf,
-    query: async (sql) => (statements.push(sql), (await t.pg.query<Record<string, unknown>>(sql)).rows),
-    rowsById: (table: SearchTable, ids: string[]) => t.db.select().from(TABLES[table]).where(inArray(TABLES[table].id, ids)),
-    context: async (rows) => {
+    // As src/api/index.ts: one drizzle transaction; the statements and the reads by id go through it.
+    transaction: <T>(fn: (tx: any) => Promise<T>) =>
+      t.db.transaction((tx: any) => {
+        deps.transactions++;
+        return fn({
+          query: async (s: string) => {
+            statements.push(s);
+            await o.onStatement?.(s);
+            return (await tx.execute(dsql.raw(s))).rows as Record<string, unknown>[];
+          },
+          rowsById: (table: SearchTable, ids: string[]) => (calls.rowsById = (calls.rowsById ?? 0) + 1, tx.select().from(TABLES[table]).where(inArray(TABLES[table].id, ids))),
+        });
+      }) as Promise<T>,
+    context: async (rows: Map<SearchTable, Map<string, Record<string, any>>>, ordered: { table: SearchTable; row: Record<string, any> }[], deadline: number) => {
+      if (o.enrich) return enrichSearch(ordered, rows, prims, deadline, o.budget);
       const ctx: SearchContext = { labels: new Map(), cites: new Map(), paymentPermissions: new Map() };
       for (const m of rows.values()) for (const r of m.values()) if (labels.has(String(r.id))) ctx.labels.set(r, labels.get(String(r.id)) as never);
       const ids = [...new Set([...rows.get("external_payments")!.values()].map(permissionIdOf).filter((x): x is string => !!x))];
@@ -69,6 +114,7 @@ export function testDeps(t: TestDb, asOf: Map<number, bigint>, labels: Map<strin
       return ctx;
     },
   };
+  return deps;
 }
 
 /** Rows read back as GET /read reads them. */
@@ -192,5 +238,20 @@ export const recordRow = (o: Ev, x: Record<string, unknown> = {}) => ({
   seq: BigInt(o.log),
   submitter: addr(3),
   authorityIgnored: false,
+  ...x,
+});
+
+/** A SubjectGenesis row of a key or set id (subject_signers, R5); idMatches false: the preimage does not hash to the id. */
+export const genesisRow = (o: Ev & { subject: string; emitter: string }, x: Record<string, unknown> = {}) => ({
+  id: `${idOf(o)}-genesis`,
+  ...evidence(o),
+  emitter: o.emitter,
+  event: "GENESIS",
+  subject: o.subject,
+  seq: null,
+  threshold: 1n,
+  members: [addr(0x5150)],
+  setHash: hash(0x5e7),
+  idMatches: true,
   ...x,
 });

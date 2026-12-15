@@ -61,7 +61,7 @@ afterAll(() => new Promise<void>((r) => stub.close(() => r())));
 
 async function connected(readerUrl = base) {
   const [a, b] = InMemoryTransport.createLinkedPair();
-  await readServer({ readerUrl }).connect(a);
+  await readServer({ readerUrl, searchEnabled: true }).connect(a);
   const client = new Client({ name: "test", version: "0" });
   await client.connect(b);
   return client;
@@ -296,11 +296,14 @@ describe("reads only", () => {
   }, 30_000);
 });
 
-async function overStdio(readerUrl: string) {
+async function overStdio(readerUrl: string, search?: string) {
+  const env: Record<string, string> = { ...(process.env as Record<string, string>), NABLAZ_READER_URL: readerUrl };
+  delete env.NABLAZ_SEARCH;
+  if (search !== undefined) env.NABLAZ_SEARCH = search;
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [...NODE_ARGS, MAIN],
-    env: { ...(process.env as Record<string, string>), NABLAZ_READER_URL: readerUrl },
+    env,
     stderr: "pipe",
   });
   const client = new Client({ name: "test", version: "0" });
@@ -309,10 +312,12 @@ async function overStdio(readerUrl: string) {
 }
 
 /** Spawns main.ts --transport http on a free port; resolves once it logs the port it bound. */
-async function overHttp(readerUrl: string, feed?: string, tx?: string) {
+async function overHttp(readerUrl: string, feed?: string, tx?: string, search?: string) {
   const env = { ...process.env };
   delete env.NABLAZ_FEED;
   delete env.NABLAZ_TX;
+  delete env.NABLAZ_SEARCH;
+  if (search !== undefined) env.NABLAZ_SEARCH = search;
   if (feed !== undefined) env.NABLAZ_FEED = feed;
   if (tx !== undefined) env.NABLAZ_TX = tx;
   const child = spawn(process.execPath, [...NODE_ARGS, MAIN, "--transport", "http", "--port", "0", "--reader-url", readerUrl], {
@@ -339,7 +344,8 @@ describe("entry points", () => {
     const stdio = await overStdio(base);
     const http = await overHttp(base);
     try {
-      for (const client of [stdio, http.client]) expect((await client.listTools()).tools.map((t) => t.name)).toEqual([READ_TOOL, SEARCH_TOOL]);
+      // NABLAZ_SEARCH unset: search_record is not offered on either transport (S255).
+      for (const client of [stdio, http.client]) expect((await client.listTools()).tools.map((t) => t.name)).toEqual([READ_TOOL]);
       const args = { name: READ_TOOL, arguments: { chainId: 42161, address: TEST } };
       const viaStdio = await stdio.callTool(args);
       const viaHttp = await http.client.callTool(args);
@@ -352,6 +358,26 @@ describe("entry points", () => {
       await http.stop();
     }
   }, 30_000);
+
+  it("S255: search_record is offered on stdio and HTTP only with NABLAZ_SEARCH=on, the switch GET /search reads; otherwise it is an unknown tool", async () => {
+    for (const search of ["on", undefined, "off", "ON", "1"]) {
+      const stdio = await overStdio(base, search);
+      const http = await overHttp(base, undefined, undefined, search);
+      try {
+        const want = search === "on" ? [READ_TOOL, SEARCH_TOOL] : [READ_TOOL];
+        for (const client of [stdio, http.client]) {
+          expect((await client.listTools()).tools.map((t) => t.name), String(search)).toEqual(want);
+          if (search !== "on") {
+            const r = await client.callTool({ name: SEARCH_TOOL, arguments: { from: "2026-11-01", to: "2026-11-02" } }).catch((e: Error) => ({ isError: true, thrown: e.message }));
+            expect(r.isError, String(search)).toBe(true);
+          }
+        }
+      } finally {
+        await stdio.close();
+        await http.stop();
+      }
+    }
+  }, 60_000);
 
   it("NABLAZ_FEED=on, and only \"on\", serves GET /feed (S213-SE7); unset or anything else answers 503 {\"ready\":false} without asking the reader", async () => {
     isReady = 1;

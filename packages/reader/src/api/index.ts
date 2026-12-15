@@ -61,7 +61,7 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
-import { parseSearch, runSearch, searchEnabled, type SearchTable } from "./search";
+import { SEARCH_PROVIDER_CALLS, SEARCH_TIMEOUT_HEADER, SearchDeadlineError, SearchTimeoutError, enrichSearch, parseSearch, runSearch, searchEnabled, searchGate, withDeadline, SEARCH_DEADLINE_MS, SEARCH_REFUSALS, type SearchRefusal, type SearchTable } from "./search";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt, withPaymentTimes } from "./grounding-rpc";
@@ -591,6 +591,9 @@ const SEARCH_DRIZZLE = {
 // address prefix, each the fact GET /read builds for the same row. Off (503 {"ready":false}, no statement) unless
 // NABLAZ_SEARCH=on. One statement per chain finds the newest rows (every arm on an index, ponder.schema.ts); the rows
 // are then read by id as GET /read reads them, and labelled, cite-resolved and paired exactly as there.
+/** S255: this reader's search slots (src/api/search.ts SEARCH_MAX_CONCURRENT). */
+const searchSlots = searchGate();
+
 app.get("/search", async (c) => {
   if (!searchEnabled()) return c.json({ ready: false }, 503);
   const chains = enabledChains();
@@ -602,30 +605,91 @@ app.get("/search", async (c) => {
   if (schema === undefined || !status || searched.some((ch) => status[ch.name] === undefined)) return c.json({ ready: false }, 503);
   const asOf = new Map(searched.map((ch) => [ch.chainId, BigInt(status[ch.name]!.number)]));
 
-  const body = await runSearch(q, {
-    schema,
-    asOf,
-    query: rowsOf,
-    // The rows, read by id as GET /read reads them (the same driver mapping, so the same builders give the same facts).
-    rowsById: (t, ids) => db.select().from(SEARCH_DRIZZLE[t] as typeof recordEntries).where(inArray((SEARCH_DRIZZLE[t] as typeof recordEntries).id, ids)),
-    // As GET /read: an account's own record entries and its vault payments carry its NablaZ label at each row's own log
-    // (S251 B2); record entries' V3 cites are resolved on a chain carrying NablaZ; a payment is paired with its permission.
-    context: async (rows) => {
-      const labels = new Map<Record<string, any>, NablaLabel | null>();
-      const cites = new Map<string, CiteResolution>();
-      for (const ch of searched) {
-        const recs = [...rows.get("record_entries")!.values()].filter((r) => r.chainId === ch.chainId);
-        const vps = [...rows.get("vault_payments")!.values()].filter((r) => r.chainId === ch.chainId);
-        const asOfBlock = asOf.get(ch.chainId)!;
-        for (const r of recs.filter((e) => lc(e.writer) === lc(e.subject))) labels.set(r, await labelAtLog(ch, lc(r.subject), BigInt(r.blockNumber), Number(r.logIndex), asOfBlock));
-        for (const p of vps) labels.set(p, await labelAtLog(ch, lc(p.account), BigInt(p.blockNumber), Number(p.logIndex), asOfBlock));
-        if (hasNabla(ch) && recs.length) for (const [k, v] of await resolveCites(ch.chainId, recs as never, checkedCiteEmitters(ch))) cites.set(k, v);
-      }
-      const permIds = [...new Set([...rows.get("external_payments")!.values()].map(permissionIdOf).filter((x): x is string => !!x))];
-      const perms = permIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, permIds)) : [];
-      return { labels, cites, paymentPermissions: new Map(perms.map((p) => [p.id, p])) };
-    },
-  });
+  // S255: at most SEARCH_MAX_CONCURRENT searches at once (one more is refused, never queued), and one deadline for the
+  // statements and the enrichment together.
+  const refuse = (why: SearchRefusal) =>
+    c.json({ error: SEARCH_REFUSALS[why], reason: why }, 503, { [SEARCH_TIMEOUT_HEADER]: why, ...(why === "busy" ? { "retry-after": "2" } : {}) });
+  const leave = searchSlots.tryEnter();
+  if (!leave) return refuse("busy");
+  const deadline = Date.now() + SEARCH_DEADLINE_MS;
+  let body: Awaited<ReturnType<typeof runSearch>>;
+  try {
+    const work = runSearch(
+      q,
+      {
+        schema,
+        asOf,
+        // S255: one transaction on one connection of Ponder's read-only pool; runSearch opens it with SET LOCAL
+        // statement_timeout, so its statements and the reads of their rows are bounded, and the bound ends with it.
+        transaction: (fn) =>
+          // Ponder types its read-only handle without transaction(); at run time it is drizzle's own (Ponder's
+          // queryBuilder.ts, qb.raw = db), on the read-only pool (every session READ ONLY, Ponder's utils/pg.ts).
+          (db as unknown as { transaction: <T>(f: (tx: typeof db) => Promise<T>) => Promise<T> }).transaction((tx) =>
+            fn({
+              query: async (s) => (await tx.execute(sql.raw(s))).rows as Record<string, unknown>[],
+              // The rows, read by id as GET /read reads them (the same driver mapping, so the same builders give the same facts).
+              rowsById: (t, ids) => tx.select().from(SEARCH_DRIZZLE[t] as typeof recordEntries).where(inArray((SEARCH_DRIZZLE[t] as typeof recordEntries).id, ids)),
+            }),
+          ),
+        // As GET /read (labels at each row's own log, S251 B2; V3 cites; a payment with its permission), read by group
+        // (src/api/search.ts enrichSearch) within SEARCH_PROVIDER_CALLS provider calls, counted and cached here.
+        context: (rows, ordered, dl) => {
+          const clients = new Map<number, PublicClient>();
+          let calls = 0;
+          const counted = (ch: EnabledChain): PublicClient => {
+            if (!clients.has(ch.chainId)) {
+              const real = (publicClients as Record<string, PublicClient>)[ch.name]!;
+              const cache = new Map<string, Promise<Hex | undefined>>();
+              clients.set(ch.chainId, {
+                getCode: (a: { address: Address; blockNumber?: bigint }) => {
+                  const k = `${lc(a.address)}-${a.blockNumber}`;
+                  if (!cache.has(k)) {
+                    // The plan keeps a search within the budget; this is the guard, never a silent extra call.
+                    if (++calls > SEARCH_PROVIDER_CALLS) throw new Error(`search label reads past ${SEARCH_PROVIDER_CALLS} provider calls`);
+                    cache.set(k, real.getCode(a));
+                  }
+                  return cache.get(k)!;
+                },
+              } as unknown as PublicClient);
+            }
+            return clients.get(ch.chainId)!;
+          };
+          const chainOf = (id: number) => searched.find((x) => x.chainId === id)!;
+          return enrichSearch(
+            ordered,
+            rows,
+            {
+              hasNabla: (id) => hasNabla(chainOf(id)),
+              nablaAccounts: async (id, as) => {
+                const found = await db.select({ id: accounts.id }).from(accounts).where(inArray(accounts.id, as.map((a) => `${id}-${a}`)));
+                return new Set(found.map((f) => String(f.id).slice(String(id).length + 1)));
+              },
+              canonical: (id) => canonicalMandateHashes(counted(chainOf(id)), chainOf(id).nabla as never, asOf.get(id)!),
+              labelHistory: async (id, account, rs, canonical) => {
+                const deps = await db
+                  .select()
+                  .from(recordEntries)
+                  .where(and(eq(recordEntries.chainId, id), eq(recordEntries.subject, account), eq(recordEntries.kindName, "DEPENDENCY_SET")));
+                return labelHistoryOf(counted(chainOf(id)), chainOf(id) as never, account, deps, canonical, rs);
+              },
+              signerRows: (id, subjects) => db.select().from(subjectSigners).where(and(eq(subjectSigners.chainId, id), inArray(subjectSigners.subject, subjects))),
+              cites: (id, rs) => resolveCitesBatched(id, rs as never, checkedCiteEmitters(chainOf(id))),
+              permissions: (ids) => db.select().from(externalPermissions).where(inArray(externalPermissions.id, ids)),
+            },
+            dl,
+          );
+        },
+      },
+      undefined,
+      deadline,
+    ).finally(leave);
+    body = await withDeadline(work, deadline);
+  } catch (e) {
+    // S255: a statement past its limit, or the search past its deadline: an error that says so, never an empty list.
+    if (e instanceof SearchTimeoutError) return refuse("timeout");
+    if (e instanceof SearchDeadlineError) return refuse("deadline");
+    throw e;
+  }
   return c.body(json(body), 200, { "content-type": "application/json" });
 });
 
@@ -650,6 +714,35 @@ async function resolveCites(chainId: number, rows: { id: string; citesRecord: st
           .limit(1)
       : [];
     out.set(r.id, { checkedAtWrite: ok, entry: entry ?? null });
+  }
+  return out;
+}
+
+/**
+ * R7 for a search (S255): resolveCites's answer for `rows`, in one query per chain instead of one per row. Each cited
+ * (emitter, subject, seq) of a checked emitter is read together; any other cite is unchecked, as there.
+ */
+async function resolveCitesBatched(chainId: number, rows: { id: string; citesRecord: string | null; citesSubject: string | null; citesSeq: bigint | null }[], checked: Set<string>) {
+  const out = new Map<string, CiteResolution>();
+  const wanted = rows.filter((r) => r.citesRecord && r.citesSubject !== null && r.citesSeq !== null);
+  const okRows = wanted.filter((r) => checked.has(lc(r.citesRecord!)));
+  const key = (emitter: string, subject: string, seq: unknown) => `${lc(emitter)}-${lc(subject)}-${String(seq)}`;
+  const found = okRows.length
+    ? await db
+        .select()
+        .from(recordEntries)
+        .where(
+          and(
+            eq(recordEntries.chainId, chainId),
+            or(...okRows.map((r) => and(eq(recordEntries.subject, lc(r.citesSubject!)), eq(recordEntries.seq, r.citesSeq!), eq(recordEntries.emitter, lc(r.citesRecord!))))),
+          ),
+        )
+    : [];
+  const byKey = new Map<string, (typeof found)[number]>();
+  for (const e of found) if (!byKey.has(key(e.emitter, e.subject, e.seq))) byKey.set(key(e.emitter, e.subject, e.seq), e);
+  for (const r of wanted) {
+    const ok = checked.has(lc(r.citesRecord!));
+    out.set(r.id, { checkedAtWrite: ok, entry: ok ? (byKey.get(key(r.citesRecord!, r.citesSubject!, r.citesSeq)) ?? null) : null });
   }
   return out;
 }

@@ -38,6 +38,7 @@ import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { callerLogLine, classify, doorOf, tagged } from "./caller.ts";
+import { SEARCH_RATE_LIMIT_PER_MIN, SEARCH_REFUSALS, searchLimitText, searchRefusalOf, windowLimiter } from "./search-limits.ts";
 import {
   AS_OF_HEADER,
   CURRENT_HEADER,
@@ -115,21 +116,8 @@ export function clientIp(req: IncomingMessage, clientIpHeader?: string): string 
   return header || (req.socket.remoteAddress ?? "");
 }
 
-/** Fixed one-minute window per remote address. */
-function rateLimiter(perMin: number) {
-  let windowStart = Date.now();
-  const counts = new Map<string, number>();
-  return (ip: string): boolean => {
-    const now = Date.now();
-    if (now - windowStart >= 60_000) {
-      windowStart = now;
-      counts.clear();
-    }
-    const n = (counts.get(ip) ?? 0) + 1;
-    counts.set(ip, n);
-    return n <= perMin;
-  };
-}
+/** Fixed one-minute window per remote address; 0 when allowed, else the seconds to Retry-After (search-limits.ts). */
+const rateLimiter = (perMin: number) => windowLimiter(perMin);
 
 function plain(res: ServerResponse, status: number, text: string) {
   res.writeHead(status, { "content-type": "text/plain; charset=utf-8" }).end(text);
@@ -154,7 +142,8 @@ async function live(res: ServerResponse, readerUrl: string, get: typeof fetch) {
   plain(res, 503, "reader process not answering\n");
 }
 
-const json = (res: ServerResponse, status: number, body: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) =>
+  res.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(body));
 const notReady = (res: ServerResponse) => res.writeHead(503, { "content-type": "application/json" }).end(NOT_READY_BODY);
 
 /**
@@ -194,6 +183,10 @@ async function relay(res: ServerResponse, readerUrl: string, path: string, get: 
     return res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/octet-stream", ...pass }).end(body);
   }
   if (path === READER_READY_PATH && r.status === 503) return notReady(res);
+  // S255: a search stopped by the reader's time limit (503, marked): the front's own copy of the reader's words, never
+  // the reader's body; not an internal error, and never an empty answer.
+  const refusal = new URL(path, "http://x").pathname === SEARCH_PATH ? searchRefusalOf(r.status, r.headers) : null;
+  if (refusal) return json(res, 503, { error: SEARCH_REFUSALS[refusal], reason: refusal }, refusal === "busy" ? { "retry-after": "2" } : {});
   // R-S245-1: asked dated, the reader's {"ready":false} (nothing to date) is the front's own not-ready answer.
   if (dated && r.status === 503 && body.toString("utf8") === NOT_READY_BODY) return notReady(res);
   logReaderError(r.status, path, body.toString("utf8"));
@@ -202,6 +195,8 @@ async function relay(res: ServerResponse, readerUrl: string, path: string, get: 
 
 export function readHttpServer(opts: HttpServerOptions = {}): Server {
   const allow = rateLimiter(opts.rateLimitPerMin ?? DEFAULT_RATE_LIMIT_PER_MIN);
+  // S255: one search budget per caller, shared by GET /search and the MCP tool search_record.
+  const searchAllow = windowLimiter(opts.searchRateLimitPerMin ?? SEARCH_RATE_LIMIT_PER_MIN);
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     // P-GTM-4: header parsing only (no I/O); the line is written when the response closes, 429s included.
     const door = doorOf(req.method, req.url, READ_PATH, MCP_PATH, FEED_PATH, TX_PATH, SEARCH_PATH);
@@ -210,7 +205,10 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
       const ua = req.headers["user-agent"];
       res.on("close", () => console.error(callerLogLine(door, cls, res.writableFinished ? res.statusCode : "aborted", ua)));
     }
-    if (!allow(clientIp(req, opts.clientIpHeader))) return plain(res, 429, "rate limit exceeded, try again in a minute\n");
+    const ip = clientIp(req, opts.clientIpHeader);
+    const wait = allow(ip);
+    // S255: every 429 says when to retry (Retry-After: whole seconds to the end of the caller's window).
+    if (wait) return res.writeHead(429, { "content-type": "text/plain; charset=utf-8", "retry-after": String(wait) }).end("rate limit exceeded, try again in a minute\n");
     const url = new URL(req.url ?? "/", "http://x");
     const path = url.pathname;
     if (req.method === "GET" && path === "/live") {
@@ -226,7 +224,11 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     if (req.method === "GET" && path === FEED_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "feed", cls ?? "unclassified"), true);
     // S254: record search, OFF unless searchEnabled; on, gated strictly as the tx door (dated is not ready here).
     if (req.method === "GET" && path === SEARCH_PATH && !opts.searchEnabled) return notReady(res);
-    if (req.method === "GET" && path === SEARCH_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "search", cls ?? "unclassified"), false);
+    if (req.method === "GET" && path === SEARCH_PATH) {
+      const searchWait = searchAllow(ip);
+      if (searchWait) return json(res, 429, { error: searchLimitText(searchWait, opts.searchRateLimitPerMin) }, { "retry-after": String(searchWait) });
+      return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "search", cls ?? "unclassified"), false);
+    }
     if (req.method === "GET" && path === COUNT_PATH && !opts.feedEnabled) return notReady(res);
     // R-S245-1: /count behind the readiness check too (untagged: it is not a counted door), dated when datable.
     if (req.method === "GET" && path === COUNT_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, COUNT_PATH, opts.fetch ?? fetch, true);
@@ -234,7 +236,7 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     if (path !== MCP_PATH) return plain(res, 404, "not found\n");
     // Stateless: no session, no server-initiated stream, so only POST carries a request.
     if (req.method !== "POST") return res.writeHead(405, { allow: "POST", "content-type": "text/plain; charset=utf-8" }).end("method not allowed\n");
-    const server = readServer({ ...opts, fetch: tagged(opts.fetch ?? fetch, "mcp", cls ?? "unclassified") });
+    const server = readServer({ ...opts, fetch: tagged(opts.fetch ?? fetch, "mcp", cls ?? "unclassified"), searchAllow: () => searchAllow(ip) });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       void transport.close();

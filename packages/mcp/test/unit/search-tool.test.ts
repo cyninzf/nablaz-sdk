@@ -45,7 +45,7 @@ beforeEach(() => {
 
 async function connected() {
   const [a, b] = InMemoryTransport.createLinkedPair();
-  await readServer({ readerUrl: base }).connect(a);
+  await readServer({ readerUrl: base, searchEnabled: true }).connect(a);
   const client = new Client({ name: "test", version: "0" });
   await client.connect(b);
   return client;
@@ -85,7 +85,7 @@ describe("search_record", () => {
   });
 
   it("calls GET /search with the reader's parameter names and returns the body byte for byte after one line", async () => {
-    const r = await (await connected()).callTool({ name: SEARCH_TOOL, arguments: { from: "2026-10-25", to: "2026-10-25", amountMin: "0.01", amountMax: 0.01 } });
+    const r = await (await connected()).callTool({ name: SEARCH_TOOL, arguments: { from: "2026-10-25", to: "2026-10-25", amountMin: "0.01", amountMax: "0.01" } });
     expect(r.isError).toBeFalsy();
     expect(seen.map((s) => s.url)).toEqual([READER_READY_PATH, "/search?from=2026-10-25&to=2026-10-25&amountMin=0.01&amountMax=0.01"]);
     expect(texts(r)).toEqual(["1 fact found; chain 42161 as of block 530000000, chain 8453 as of block 39000000", BODY]);

@@ -12,11 +12,22 @@
 //
 // What is matched, and nothing else (no names, no fuzzy match): the time window on the block time; the amount and the
 // token on a fact's own amount and token columns; the address prefix on each party column of the fact (SEARCH_TABLES).
+//
+// Hardening (S255), before the flag can ever be on: an amount or an address prefix needs a time window (at most
+// SEARCH_MAX_WINDOW_DAYS); the statements run in one transaction under SET LOCAL statement_timeout = SEARCH_TIMEOUT_MS,
+// and a timeout is an error that says so (SEARCH_TIMEOUT_ERROR), never an empty list; a search looks up at most
+// SEARCH_PROVIDER_CALLS provider (RPC) calls for NablaZ labels, each (chain, account, block) once, and a fact past the
+// budget carries no label and says the label was not looked up (LABEL_NOT_LOOKED_UP), never a guessed one; the rows are
+// enriched by group (one label history per chain and account, one cite query and one signer query per chain); a fact
+// whose key or set subject GET /read refuses (422, R5) is withheld, with a note; at most SEARCH_MAX_CONCURRENT searches
+// run at once, and one deadline (SEARCH_DEADLINE_MS) covers the statements and the enrichment together. The per-caller
+// rate limit is the front's (packages/mcp/src/search-limits.ts), on GET /search and search_record together.
 
 import type { Hex } from "viem";
 import { STANDARD_TOKENS } from "../standard-tokens";
 import type { NablaLabel } from "./nabla-label";
-import { notDeterminableNotes, paymentFacts, railFacts, recordFacts, redemptionFacts, vaultPaymentFacts, type CiteResolution, type Fact } from "./read";
+import { notDeterminableNotes, paymentFacts, railFacts, recordFacts, redemptionFacts, signersView, vaultPaymentFacts, type CiteResolution, type Fact } from "./read";
+import { permissionIdOf as permissionIdOfRow } from "./feed";
 import { subjectOf, type TxSubject } from "./tx";
 import { withUtc } from "./utc";
 
@@ -33,6 +44,51 @@ export const SEARCH_MIN_PREFIX = 6;
 export const SEARCH_AMOUNT_RATIO = { num: 5n, den: 4n } as const;
 /** The only parameters accepted. Any other (a name, a free-text query) is a 400. */
 export const SEARCH_PARAMS = ["chain", "from", "to", "amountMin", "amountMax", "token", "counterparty"] as const;
+
+/**
+ * The time limit of each search statement, milliseconds (S255). The S254 measurement (docs/reader/search.md) put every
+ * representative search at 7-17 ms on a 4M-row test database with its indexes; 3 s is about 175 times the slowest,
+ * room for a cold cache and a busier database, and short enough that a statement the indexes cannot serve is stopped
+ * long before Ponder's own 30 s read-pool limit.
+ */
+export const SEARCH_TIMEOUT_MS = 3_000;
+/** The answer when a statement hits SEARCH_TIMEOUT_MS: an error, never an empty list (nothing was searched to the end). */
+export const SEARCH_TIMEOUT_ERROR = `the search took too long (more than ${SEARCH_TIMEOUT_MS / 1000} s) and was stopped before it finished, so nothing is reported: narrow the dates (a shorter from-to window) and search again`;
+/** Set by the reader on a refused search (with 503): timeout, deadline or busy (SEARCH_REFUSALS), so the front can
+ * tell it from an internal error and answer with the same words. */
+export const SEARCH_TIMEOUT_HEADER = "x-nablaz-search";
+export const SEARCH_TIMEOUT_MARK = "timeout";
+/** An amount or an address prefix is matched only within a time window (S255). */
+export const WINDOW_REQUIRED = `an amount (amountMin, amountMax) or a counterparty prefix needs a time window: give from and to as well, at most ${SEARCH_MAX_WINDOW_DAYS} days apart`;
+
+/**
+ * The most provider (RPC) calls one search makes for NablaZ labels (S255). Per chain with a label to read: the
+ * canonical mandates' code hashes at the read block, read once (SEARCH_CANONICAL_CALLS); then one call per distinct
+ * (chain, account, block) labelled, cached for the search. Rows past the budget carry no label (LABEL_NOT_LOOKED_UP).
+ */
+export const SEARCH_PROVIDER_CALLS = 5;
+export const SEARCH_CANONICAL_CALLS = 2;
+/** On a fact past the budget, in place of a label: none is given, and none is guessed. */
+export const LABEL_NOT_LOOKED_UP = `label not looked up: a search makes at most ${SEARCH_PROVIDER_CALLS} provider calls for NablaZ labels; GET /read/:chainId/:address gives this subject's label`;
+
+/**
+ * One end-to-end limit per search (S255), milliseconds: its statements, the reads of its rows and the enrichment
+ * (labels, cites, signers) together; the statement limit (SEARCH_TIMEOUT_MS) still bounds each statement. 10 s: far
+ * above a normal search (tens of ms measured, plus at most SEARCH_PROVIDER_CALLS RPC reads), below the proxies' and
+ * clients' own timeouts, and it bounds how long a search can hold one of the reader's read connections.
+ */
+export const SEARCH_DEADLINE_MS = 10_000;
+export const SEARCH_DEADLINE_ERROR = `the search took too long (more than ${SEARCH_DEADLINE_MS / 1000} s in all) and was stopped before it finished, so nothing is reported: narrow the dates (a shorter from-to window) and search again`;
+/**
+ * At most this many searches run at once in one reader (S255); one more is refused at once (SEARCH_BUSY_ERROR), not
+ * queued. Two of the read-only pool's 9 connections (packages/mcp/src/search-limits.ts), leaving the rest to GET /read,
+ * /feed, /count and the tx door.
+ */
+export const SEARCH_MAX_CONCURRENT = 2;
+export const SEARCH_BUSY_ERROR = "search is busy (too many searches at once), so nothing was searched: try again in a few seconds";
+/** The three refusals the reader marks (SEARCH_TIMEOUT_HEADER) on its 503, and the words of each. */
+export const SEARCH_REFUSALS = { timeout: SEARCH_TIMEOUT_ERROR, deadline: SEARCH_DEADLINE_ERROR, busy: SEARCH_BUSY_ERROR } as const;
+export type SearchRefusal = keyof typeof SEARCH_REFUSALS;
 
 /**
  * The verified-standard stablecoins amounts in dollars are read against: src/standard-tokens.ts STANDARD_TOKENS, every
@@ -213,6 +269,7 @@ export function parseSearch(params: Record<string, string[]>, served: number[]):
   }
 
   if (!window && !amount && !counterparty) return err("give at least one of: a time window (from and to), an amount (amountMin and amountMax), or a counterparty prefix");
+  if (!window && (amount || counterparty)) return err(WINDOW_REQUIRED);
   if (chains.length === 0) return err(`token ${p.token} names no chain searched here`);
   return { chains, window, amount, unit, tokens, counterparty, skipped, echo };
 }
@@ -317,12 +374,34 @@ export type SearchContext = {
   cites: Map<string, CiteResolution>;
   /** The permission rows of the payments, by external_permissions id. */
   paymentPermissions: Map<string, Row>;
+  /** Rows of an indexed NablaZ account whose label was past SEARCH_PROVIDER_CALLS: served with no label (S255). */
+  unlabelled?: Set<Row>;
+  /** Rows whose key or set subject GET /read refuses (422, R5), with the reason: never served (S255). */
+  withheld?: Map<Row, string>;
 };
 
-export type SearchFact = Fact & TxSubject;
+/**
+ * The subject of a searched fact (S255): an account address (20 bytes), or a NablaRecordV3 key or set id (32 bytes),
+ * kept with its form so it links to its own GET /read/:chainId/:subject page; otherwise none, with the reason.
+ */
+export type SearchSubject = TxSubject & { subjectForm?: "address" | "key-or-set" };
+export function searchSubjectOf(row: Row, field: string): SearchSubject {
+  const v = row[field];
+  if (typeof v === "string" && /^0x[0-9a-fA-F]{64}$/.test(v)) return { subject: v.toLowerCase() as Hex, subjectField: field, subjectForm: "key-or-set" };
+  const s = subjectOf(row, field);
+  return s.subject === null ? s : { ...s, subjectForm: "address" };
+}
+
+/** A searched fact; past the label budget its label and shape are null and labelNote says why (S255). */
+export type SearchFact = (Fact | (Omit<Fact, "label" | "shape"> & { label: null; shape: null; labelNote: string })) & SearchSubject;
 
 /** The one fact GET /read builds for `row` of `table`, with its subject. */
 export function factOf(table: SearchTable, row: Row, x: SearchContext): SearchFact {
+  if (x.unlabelled?.has(row)) {
+    // Built as for a subject that is no NablaZ account, then the label removed: none is given, none is guessed.
+    const { label: _l, shape: _s, ...rest } = factOf(table, row, { ...x, labels: new Map(), unlabelled: undefined });
+    return { ...rest, label: null, shape: null, labelNote: LABEL_NOT_LOOKED_UP };
+  }
   const label = x.labels.get(row) ?? null;
   const fs =
     table === "record_entries"
@@ -335,7 +414,7 @@ export function factOf(table: SearchTable, row: Row, x: SearchContext): SearchFa
             ? railFacts([row])
             : redemptionFacts([row]);
   if (fs.length !== 1) throw new Error(`a fact builder made ${fs.length} facts from one row`);
-  return { ...fs[0]!, ...subjectOf(row, SEARCH_SUBJECT_FIELD[table]) };
+  return { ...fs[0]!, ...searchSubjectOf(row, SEARCH_SUBJECT_FIELD[table]) };
 }
 
 /** The answer body: the facts of `hits` in order (each row fetched by id: `rows` by table, then id). */
@@ -346,18 +425,27 @@ export function searchBody(
   rows: Map<SearchTable, Map<string, Row>>,
   x: SearchContext,
 ) {
-  const facts = merged.hits.map((h) => {
+  const withheld: string[] = [];
+  const facts = merged.hits.flatMap((h) => {
     const row = rows.get(h.table)?.get(h.id);
     if (!row) throw new Error(`searched row not read back: ${h.table} ${h.id}`);
-    return factOf(h.table, row, x);
+    const why = x.withheld?.get(row);
+    if (why !== undefined) {
+      withheld.push(`${h.chainId}-${row.subject}: ${why}`);
+      return [];
+    }
+    return [factOf(h.table, row, x)];
   });
   const notes = [SEARCH_SCOPE_NOTE];
   if (q.unit === "usd") notes.push(usdNote(q.chains));
   if (q.unit === "token-units") notes.push(UNITS_NOTE);
   if (q.amount || q.tokens) notes.push(REDEMPTIONS_NOT_BY_AMOUNT);
   for (const s of q.skipped) notes.push(`chain ${s.chainId} not searched: ${s.reason}`);
-  if (!facts.length) notes.push(NOTHING_FOUND);
-  notes.push(...notDeterminableNotes(facts));
+  for (const w of withheld) notes.push(`withheld: a fact about key or set subject ${w}; GET /read refuses this subject (422), so search does not serve its facts`);
+  if (!facts.length && !withheld.length) notes.push(NOTHING_FOUND);
+  const unlabelled = facts.filter((f) => f.label === null).length;
+  if (unlabelled) notes.push(`${unlabelled} fact${unlabelled === 1 ? "" : "s"} without a label: ${LABEL_NOT_LOOKED_UP}`);
+  notes.push(...notDeterminableNotes(facts.filter((f): f is Fact & TxSubject => f.label !== null)));
   return {
     query: q.echo,
     chains: q.chains,
@@ -368,32 +456,257 @@ export function searchBody(
   };
 }
 
+/** One read-only transaction's statements: the search statements and the rows they found, read by id. */
+export type SearchTx = {
+  /** Runs one statement (searchSql, or the SET LOCAL that bounds them). */
+  query: (sql: string) => Promise<Record<string, unknown>[]>;
+  /** The rows of `table` with these ids, read as GET /read reads that table. */
+  rowsById: (table: SearchTable, ids: string[]) => Promise<Row[]>;
+};
+
 /** What a search needs from the database: index.ts gives the served schema through Ponder; the tests give PGlite. */
 export type SearchDeps = {
   schema: string;
   /** Each searched chain's indexed block: nothing above it is matched, and the answer names it. */
   asOf: Map<number, bigint>;
-  /** Runs one searchSql statement. */
-  query: (sql: string) => Promise<Record<string, unknown>[]>;
-  /** The rows of `table` with these ids, read as GET /read reads that table. */
-  rowsById: (table: SearchTable, ids: string[]) => Promise<Row[]>;
-  /** The labels, cite resolutions and payment permissions of the rows, as GET /read builds them. */
-  context: (rows: Map<SearchTable, Map<string, Row>>) => Promise<SearchContext>;
+  /** Runs `fn` inside one transaction (BEGIN, then COMMIT, or ROLLBACK when it throws), every statement on one connection. */
+  transaction: <T>(fn: (tx: SearchTx) => Promise<T>) => Promise<T>;
+  /**
+   * The labels, cite resolutions and payment permissions of the rows, as GET /read builds them; `ordered` is every row
+   * in answer order (newest first), the order the label lookups are spent in. After the transaction: no connection is
+   * held while the chain is read.
+   */
+  context: (rows: Map<SearchTable, Map<string, Row>>, ordered: { table: SearchTable; row: Row }[], deadline: number) => Promise<SearchContext>;
 };
 
-/** One search: one statement per chain, the hits merged and cut, the rows read by id, the facts built as on GET /read. */
-export async function runSearch(q: SearchQuery, d: SearchDeps) {
-  const hits: SearchHit[] = [];
-  for (const chainId of q.chains) {
-    const text = searchSql(d.schema, chainId, d.asOf.get(chainId)!, q);
-    if (text) hits.push(...(await d.query(text)).map(hitOf));
+/** The statement that bounds every later statement of the transaction (SET LOCAL ends with it). */
+export const timeoutSql = (ms: number) => {
+  if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error(`not a timeout: ${ms}`);
+  return `set local statement_timeout = ${ms}`;
+};
+
+/** A search past SEARCH_DEADLINE_MS, its statements and enrichment together. */
+export class SearchDeadlineError extends Error {
+  constructor() {
+    super(SEARCH_DEADLINE_ERROR);
+    this.name = "SearchDeadlineError";
   }
-  const merged = mergeHits(hits);
-  const rows = new Map<SearchTable, Map<string, Row>>();
-  for (const t of SEARCH_TABLE_NAMES) {
-    const ids = merged.hits.filter((h) => h.table === t).map((h) => h.id);
-    rows.set(t, new Map((ids.length ? await d.rowsById(t, ids) : []).map((r) => [String(r.id), r])));
-  }
-  return searchBody(q, d.asOf, merged, rows, await d.context(rows));
+}
+export function pastDeadline(deadline: number, now = Date.now()) {
+  if (now > deadline) throw new SearchDeadlineError();
 }
 
+/** A search stopped by SEARCH_TIMEOUT_MS. */
+export class SearchTimeoutError extends Error {
+  constructor() {
+    super(SEARCH_TIMEOUT_ERROR);
+    this.name = "SearchTimeoutError";
+  }
+}
+
+/** Postgres's query_canceled (57014), as either driver throws it, also when wrapped (drizzle sets `cause`). */
+export function isStatementTimeout(e: unknown): boolean {
+  for (let x = e as { code?: unknown; message?: unknown; cause?: unknown } | undefined, n = 0; x && n < 8; x = x.cause as typeof x, n++) {
+    if (x.code === "57014") return true;
+    if (typeof x.message === "string" && /canceling statement due to statement timeout/.test(x.message)) return true;
+  }
+  return false;
+}
+
+/** One search: one statement per chain, the hits merged and cut, the rows read by id, the facts built as on GET /read. */
+export async function runSearch(q: SearchQuery, d: SearchDeps, timeoutMs = SEARCH_TIMEOUT_MS, deadline = Date.now() + SEARCH_DEADLINE_MS) {
+  let found: { merged: { hits: SearchHit[]; more: boolean }; rows: Map<SearchTable, Map<string, Row>> };
+  try {
+    found = await d.transaction(async (tx) => {
+      // The statement limit, never past the search's deadline.
+      await tx.query(timeoutSql(Math.max(1, Math.min(timeoutMs, deadline - Date.now()))));
+      const hits: SearchHit[] = [];
+      for (const chainId of q.chains) {
+        pastDeadline(deadline);
+        const text = searchSql(d.schema, chainId, d.asOf.get(chainId)!, q);
+        if (text) hits.push(...(await tx.query(text)).map(hitOf));
+      }
+      const merged = mergeHits(hits);
+      const rows = new Map<SearchTable, Map<string, Row>>();
+      for (const t of SEARCH_TABLE_NAMES) {
+        const ids = merged.hits.filter((h) => h.table === t).map((h) => h.id);
+        rows.set(t, new Map((ids.length ? await tx.rowsById(t, ids) : []).map((r) => [String(r.id), r])));
+      }
+      return { merged, rows };
+    });
+  } catch (e) {
+    if (isStatementTimeout(e)) throw new SearchTimeoutError();
+    throw e;
+  }
+  const { merged, rows } = found;
+  const ordered = merged.hits.map((h) => ({ table: h.table, row: rows.get(h.table)!.get(h.id)! })).filter((o) => o.row !== undefined);
+  pastDeadline(deadline);
+  const x = await d.context(rows, ordered, deadline);
+  pastDeadline(deadline);
+  return searchBody(q, d.asOf, merged, rows, x);
+}
+
+// ── Enrichment (S255: grouped, batched, budgeted, under the deadline) ──
+
+/** What enrichment reads, each call one query or one bounded set of provider calls (src/api/index.ts; fakes in tests). */
+export type EnrichPrims = {
+  /** Chains whose NablaZ accounts carry a NablaZ label (hasNabla). */
+  hasNabla: (chainId: number) => boolean;
+  /** Which of `accounts` (lowercase) are indexed NablaZ accounts on the chain: one query. */
+  nablaAccounts: (chainId: number, accounts: Hex[]) => Promise<Set<string>>;
+  /** The canonical mandates' code hashes at the read block: SEARCH_CANONICAL_CALLS provider calls. */
+  canonical: (chainId: number) => Promise<Hex[]>;
+  /**
+   * One account's label at each of `rows`: its history read once (two queries), and one provider call per distinct
+   * (mandate, block) among the rows, at most one per distinct block.
+   */
+  labelHistory: (chainId: number, account: Hex, rows: Row[], canonical: Hex[]) => Promise<(r: Row) => NablaLabel | null>;
+  /** The subject_signers rows of these key or set ids on the chain: one query. */
+  signerRows: (chainId: number, subjects: Hex[]) => Promise<Row[]>;
+  /** R7 cite resolutions of these V3 rows on the chain: one query. */
+  cites: (chainId: number, rows: Row[]) => Promise<Map<string, CiteResolution>>;
+  /** The external_permissions rows with these ids: one query. */
+  permissions: (ids: string[]) => Promise<Row[]>;
+};
+
+/**
+ * Whether GET /read refuses a key or set subject (422): the same signersView check (src/api/read.ts, R5), refused only
+ * when signer rows exist and are not displayable (no genesis is a 200 with a note there, so not withheld here).
+ */
+export function signerRefusal(signerRows: Row[]): string | null {
+  if (signerRows.length === 0) return null;
+  const v = signersView(signerRows, [], (member) => ({ member, form: "address" }));
+  return v.displayable ? null : v.reason;
+}
+
+const isKeyOrSet = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-fA-F]{64}$/.test(v);
+const lower = (v: unknown) => String(v).toLowerCase() as Hex;
+
+/** A row that would carry its account's NablaZ label: an account's own record entry (20-byte subject), or a vault payment. */
+function labelAccountOf(table: SearchTable, row: Row): Hex | null {
+  if (table === "vault_payments") return lower(row.account);
+  if (table === "record_entries" && !isKeyOrSet(row.subject) && lower(row.writer) === lower(row.subject)) return lower(row.subject);
+  return null;
+}
+
+/**
+ * Which rows get a label within `budget` provider calls, in answer order: a chain's first labelled row costs
+ * SEARCH_CANONICAL_CALLS + 1, each new (chain, account, block) 1, a (chain, account, block) already planned 0.
+ */
+export function planLabels(needs: { chainId: number; account: Hex; block: bigint; row: Row }[], budget = SEARCH_PROVIDER_CALLS) {
+  const chains = new Set<number>();
+  const keys = new Set<string>();
+  const take: typeof needs = [];
+  const skip: typeof needs = [];
+  let calls = 0;
+  for (const n of needs) {
+    const k = `${n.chainId}-${n.account}-${n.block}`;
+    const cost = keys.has(k) ? 0 : 1 + (chains.has(n.chainId) ? 0 : SEARCH_CANONICAL_CALLS);
+    if (calls + cost > budget) {
+      skip.push(n);
+      continue;
+    }
+    calls += cost;
+    chains.add(n.chainId);
+    keys.add(k);
+    take.push(n);
+  }
+  return { take, skip, calls };
+}
+
+/**
+ * The context of a search's rows, read by group: per chain one NablaZ-account query, the canonical hashes once, one
+ * label history per (chain, account), one signer query and one cite query; one permission query. Checks the deadline
+ * before each read.
+ */
+export async function enrichSearch(
+  ordered: { table: SearchTable; row: Row }[],
+  rows: Map<SearchTable, Map<string, Row>>,
+  p: EnrichPrims,
+  deadline: number,
+  budget = SEARCH_PROVIDER_CALLS,
+): Promise<SearchContext> {
+  const chains = [...new Set(ordered.map((o) => Number(o.row.chainId)))];
+  // Labels.
+  const candidates = ordered.flatMap((o) => {
+    const account = p.hasNabla(Number(o.row.chainId)) ? labelAccountOf(o.table, o.row) : null;
+    return account ? [{ chainId: Number(o.row.chainId), account, block: BigInt(o.row.blockNumber), row: o.row }] : [];
+  });
+  const accountsOn = new Map<number, Set<string>>();
+  for (const c of chains) {
+    const as = [...new Set(candidates.filter((n) => n.chainId === c).map((n) => n.account))];
+    if (!as.length) continue;
+    pastDeadline(deadline);
+    accountsOn.set(c, await p.nablaAccounts(c, as));
+  }
+  const needs = candidates.filter((n) => accountsOn.get(n.chainId)?.has(n.account));
+  const plan = planLabels(needs, budget);
+  const labels = new Map<Row, NablaLabel | null>();
+  for (const c of new Set(plan.take.map((n) => n.chainId))) {
+    pastDeadline(deadline);
+    const canonical = await p.canonical(c);
+    const byAccount = new Map<string, Row[]>();
+    for (const n of plan.take.filter((x) => x.chainId === c)) byAccount.set(n.account, [...(byAccount.get(n.account) ?? []), n.row]);
+    for (const [account, rs] of byAccount) {
+      pastDeadline(deadline);
+      const at = await p.labelHistory(c, account as Hex, rs, canonical);
+      for (const r of rs) labels.set(r, at(r));
+    }
+  }
+  // Key or set subjects GET /read would refuse; cites of V3 rows.
+  const withheld = new Map<Row, string>();
+  const cites = new Map<string, CiteResolution>();
+  const records = [...(rows.get("record_entries")?.values() ?? [])];
+  for (const c of chains) {
+    const recs = records.filter((r) => Number(r.chainId) === c);
+    const ids = [...new Set(recs.filter((r) => isKeyOrSet(r.subject)).map((r) => lower(r.subject)))];
+    if (ids.length) {
+      pastDeadline(deadline);
+      const signers = await p.signerRows(c, ids);
+      for (const id of ids) {
+        const why = signerRefusal(signers.filter((x) => lower(x.subject) === id));
+        if (why !== null) for (const r of recs.filter((x) => lower(x.subject) === id)) withheld.set(r, why);
+      }
+    }
+    const citing = recs.filter((r) => r.citesRecord);
+    if (citing.length && p.hasNabla(c)) {
+      pastDeadline(deadline);
+      for (const [k, v] of await p.cites(c, citing)) cites.set(k, v);
+    }
+  }
+  // Payments' permissions.
+  const permIds = [...new Set([...(rows.get("external_payments")?.values() ?? [])].map((r) => permissionIdOfRow(r)).filter((x): x is string => !!x))];
+  let perms: Row[] = [];
+  if (permIds.length) {
+    pastDeadline(deadline);
+    perms = await p.permissions(permIds);
+  }
+  return { labels, unlabelled: new Set(plan.skip.map((n) => n.row)), withheld, cites, paymentPermissions: new Map(perms.map((x) => [String(x.id), x])) };
+}
+
+/** At most `max` at once: tryEnter gives a leave function, or null when full (the caller refuses, never queues). */
+export function searchGate(max = SEARCH_MAX_CONCURRENT) {
+  let running = 0;
+  return {
+    get running() {
+      return running;
+    },
+    tryEnter(): (() => void) | null {
+      if (running >= max) return null;
+      running++;
+      let left = false;
+      return () => {
+        if (!left) (left = true), running--;
+      };
+    },
+  };
+}
+
+/** `work` raced against the deadline: past it, SearchDeadlineError (the work's own checks stop it soon after). */
+export function withDeadline<T>(work: Promise<T>, deadline: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new SearchDeadlineError()), Math.max(0, deadline - Date.now()));
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
+}

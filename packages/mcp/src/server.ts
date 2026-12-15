@@ -9,6 +9,7 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { SEARCH_REFUSALS, searchLimitText, searchRefusalOf } from "./search-limits.ts";
 
 /** The reader `pnpm start` serves locally (ponder's default port). */
 export const DEFAULT_READER_URL = "http://localhost:42069";
@@ -30,17 +31,23 @@ export const SEARCH_TOOL_TITLE = "Search indexed facts by amount, date, token or
 /** Says plainly what it matches and what it does not: no names. */
 export const SEARCH_TOOL_DESCRIPTION =
   "Finds indexed facts when there is no link or transaction hash, as GET /search JSON: it matches only amounts, dates, tokens and address prefixes, never names (the reader holds addresses, not company names, and does no fuzzy match). " +
-  "Give at least one of a UTC time window (from and to, at most 31 days), an amount range (amountMin and amountMax; in US dollars for the verified-standard stablecoin USDC on Arbitrum One and Base, otherwise in the token's smallest unit with token set as an address; amountMax at most 1.25 times amountMin) or a counterparty address prefix of at least 6 hex characters after 0x, matched on either side. " +
+  "Always give a UTC time window (from and to, at most 31 days); within it, optionally an amount range (amountMin and amountMax; in US dollars for the verified-standard stablecoin USDC on Arbitrum One and Base, otherwise in the token's smallest unit with token set as an address; amountMax at most 1.25 times amountMin) and a counterparty address prefix of at least 6 hex characters after 0x, matched on either side. An amount or a prefix without a window is refused. " +
+  "A search that takes more than 3 s is stopped and answered as an error asking for narrower dates, never as an empty result; searches are limited per caller (10 a minute). " +
   "Each fact is exactly the fact read_subject returns for the same entry (source, label, citation, explanations), newest first, at most 20, with more:true when there were others; nothing found is an empty list with the block each chain was checked at.";
 
 /** The parameters GET /search accepts, in its own names; nothing else is passed (no name parameter exists). */
+/** A non-negative decimal written as a string (S255): digits, at most one point, digits after it. */
+export const DECIMAL = z.string().regex(/^[0-9]+(\.[0-9]+)?$/, "a decimal string such as \"12\" or \"0.01\"");
+
 export const SEARCH_INPUT = z
   .object({
     chainId: z.number().int().positive().optional().describe("EVM chain id, for example 42161 (Arbitrum One), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea); omitted: every served chain"),
     from: z.string().optional().describe("Window start, a UTC date YYYY-MM-DD (its first second) or time YYYY-MM-DDTHH:MM[:SS]Z; give with to"),
     to: z.string().optional().describe("Window end, a UTC date YYYY-MM-DD (its last second) or time; at most 31 days after from"),
-    amountMin: z.union([z.string(), z.number()]).optional().describe('Lowest amount, inclusive: dollars such as "12" or "0.01" (USDC), or the token\'s smallest unit when token is a non-listed address'),
-    amountMax: z.union([z.string(), z.number()]).optional().describe("Highest amount, inclusive, at most 1.25 times amountMin; an exact amount is amountMin = amountMax"),
+    // S255: a decimal string only, never a JSON number: a number above 2^53 (a token's smallest unit) is already rounded
+    // when it arrives, and the search would then match an amount nobody asked for.
+    amountMin: DECIMAL.optional().describe('Lowest amount, inclusive, as a decimal string (never a number): dollars such as "12" or "0.01" (USDC), or the token\'s smallest unit when token is a non-listed address'),
+    amountMax: DECIMAL.optional().describe('Highest amount, inclusive, as a decimal string, at most 1.25 times amountMin; an exact amount is amountMin = amountMax'),
     token: z.string().optional().describe("USDC (the verified-standard list) or a token address"),
     counterparty: z.string().optional().describe("An address prefix, 0x and at least 6 hex characters, matched against either party of a fact"),
   })
@@ -110,6 +117,18 @@ export type ReadServerOptions = {
   /** Reader base URL. Default DEFAULT_READER_URL. */
   readerUrl?: string;
   fetch?: typeof fetch;
+  /**
+   * S255: the caller's search budget (search-limits.ts), spent by each search_record call: 0 allowed, else the seconds
+   * to retry after. The HTTP front binds it to the caller's address; absent (stdio, a local process), no limit.
+   */
+  searchAllow?: () => number;
+  /** Searches per caller per minute, GET /search and search_record together (S255). Default SEARCH_RATE_LIMIT_PER_MIN. */
+  searchRateLimitPerMin?: number;
+  /**
+   * S255: search_record is offered (S254 GET /search's switch, NABLAZ_SEARCH=on; main.ts reads it for stdio and HTTP
+   * alike). Default false: the tool is not registered, so tools/list does not name it and a call is an unknown tool.
+   */
+  searchEnabled?: boolean;
 };
 
 export function readServer(opts: ReadServerOptions = {}): McpServer {
@@ -158,6 +177,7 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       return { content: [{ type: "text", text: line }, { type: "text", text: body }] };
     },
   );
+  if (!opts.searchEnabled) return server;
   server.registerTool(
     SEARCH_TOOL,
     {
@@ -167,6 +187,9 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       annotations: { title: SEARCH_TOOL_TITLE, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (args) => {
+      // S255: the per-caller search budget, before the reader is asked anything.
+      const wait = opts.searchAllow?.() ?? 0;
+      if (wait) return { isError: true, content: [{ type: "text", text: `GET /search: HTTP 429 (retry after ${wait} s)` }, { type: "text", text: searchLimitText(wait, opts.searchRateLimitPerMin) }] };
       const path = searchPath(args);
       const url = new URL(path, base);
       const readiness = await readerReadiness(base, get);
@@ -181,6 +204,11 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
         return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
       }
       const body = await res.text();
+      // S255: stopped by the reader's time limit: say so (never an empty result, never "reader error").
+      // S255: refused by the reader (a statement past its limit, the search past its deadline, too many at once): say
+      // which, in the reader's words (never an empty result, never "reader error").
+      const refusal = searchRefusalOf(res.status, res.headers);
+      if (refusal) return { isError: true, content: [{ type: "text", text: `GET /search: HTTP 503 (${refusal})` }, { type: "text", text: SEARCH_REFUSALS[refusal] }] };
       if (res.status >= 500) logReaderError(res.status, "/search", body);
       if (!res.ok) {
         const text = res.status >= 500 ? `reader error (status ${res.status})` : body;
