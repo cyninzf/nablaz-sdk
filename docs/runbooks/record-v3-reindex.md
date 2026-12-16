@@ -1,6 +1,6 @@
 # Record V3 reader: reindex and cutover runbook (S250)
 
-**Status: F1 RESTORE STARTED (S251); nothing after it has run.** Every act waits for its own word. What has run is
+**Status: STEP 5, BACKFILL RUNNING since 2026-12-16T12:18:05Z (S255); not ready, nothing served from it.** Every act waits for its own word. What has run is
 recorded in "Executed" below. The vehicle is #65 (stacked on #64), and it is a **full reindex**: it moves Ponder's
 build id, so the build indexes into a new schema from scratch, never a resume (`hosted-read.md`, "Resuming a schema").
 
@@ -36,11 +36,37 @@ Standing rules this runbook keeps:
 | When (UTC) | Act | Record |
 |---|---|---|
 | 2026-12-12T16:34:07Z | F1 (S-a) restore started, by the founder with `record-v3-fly.sh restore` | from backup `20261212-000047F_20261212-160020I` of `zp2wjrelx350dn4q`; new cluster `nablaz-reader-v3-db` = **`nvwq9oz34g4r3kl1`** |
+| 2026-12-16 (S255) | K1: #65 squash-merged to main on the founder's per-SHA word | main `47e44682dd272f069926782f94e36819ce23a6a8` (author Cynxinzf, committer GitHub); tree equals #65's head `eadf2e5d`; K2 `bid.mjs` at it: `a4cc8900d3`, the pin; K3 `0xCB8f…7fF8` from 531,718,896 |
+| 2026-12-16T11:49Z | F0, F1 read-back, F2 part 1 (founder) | `fly v0.5.32`; `nablaz-reader-v3-db` ready, plan launch, iad, attached to nothing; `pg_namespace` 436 rows: 6 `deployment-…` schemas, `reader`, `ponder_rpc_cache_1`, `public`, system schemas; no `ponder_sync` |
+| 2026-12-16 (S255) | F2 parts 2-3: drop, on the CTO's word | the six `deployment-…` schemas and `reader` dropped (`f2-drop-nvwq9oz34g4r3kl1.sql`); re-read: 3 non-system schemas left (`information_schema`, `ponder_rpc_cache_1`, `public`); database 216.4 GB → 48.5 GB |
+| 2026-12-16 (S255) | F3: app, attach, secrets (founder) | `nablaz-reader-v3` created and attached to `nvwq9oz34g4r3kl1`; secrets by `scripts/copy-next-secrets-to-v3.sh` at `5cdd975` (branch `s255/v3-fly-secrets`, unmerged): the 11 names copied from -next by explicit list, `NABLAZ_FEED=on`, `NABLAZ_TX=on`; no `NABLAZ_SEARCH`, no `SENTRY_DSN` (K7 ruled: none while it reindexes, required before the cut) |
+| 2026-12-16 (S255) | Step 4: deploy (founder, flyctl v0.5.35) | machine `8e0e0ea7496e28`, image `deployment-01M9ZBYBMT8VHZ0TYW28RR76FK`; `/live` 200, `/ready` 502; Ponder never opened the database: `unsupported startup parameter: statement_timeout` on every query (the pooled URL; below) |
+| 2026-12-16 (S255) | DATABASE_URL to the direct host, on the CTO's word | `scripts/probe-db-host.sh` (read-only) then `scripts/fix-v3-database-url.sh`, both at `75f4444` (branch `s255/v3-fly-secrets`, unmerged); digest `feb916f9…` → `01ff60a1…`, host `direct.<cluster>.flympg.net`, bound by `machine update --yes` (the list may still say Staged; the machine uses it) |
+| 2026-12-16T12:18:05Z | Step 4 read-back | `Started backfill indexing` on polygon, optimism, base, arbitrum, linea; schema `deployment-01m9zbybmt8vhz0tyw28rr76fk`; `build_id` `a4cc8900d3` (= K2); `/ready` 503 |
 
 - Before it, `record-v3-fly.sh check` and `check <backup>` were GREEN.
 - Not yet recorded: the restore's end time, and the new cluster's `storage_used_bytes` (`fly mpg list --org
   nablaz-labs --json`). Both are read at the script's `cluster` step.
 - `<NEW_CLUSTER_ID>` below is `nvwq9oz34g4r3kl1`.
+- Not recorded in S255: the times of F2's drop, F3, F4 and the deploy; whether F4 (the token) has run.
+
+### Found in S255 (the forms below now carry them)
+
+- **`fly mpg attach` sets the POOLED URL, and Ponder needs the DIRECT host.** Attach writes the cluster's
+  `pgbouncer_uri` (`pgbouncer.<cluster>.flympg.net`) unless the API sends a `database_url` (flyctl v0.5.35
+  `internal/uiex/mpg/v2/client.go` `AppURI`; Fly's docs: "Both of the attachment options will use the pooled
+  connection URL", except the Developer plan). PgBouncer refused the `statement_timeout` startup parameter that
+  Ponder's pool sends, so Ponder 0.18.6 (pg 8.23.1, pg-pool 3.14.0, the same lockfile as -next's image) never opened
+  the database. The fix is the same credentials on `direct.<cluster>.flympg.net`, built inside the machine and never
+  printed (`scripts/fix-v3-database-url.sh`). Any app attached with `fly mpg attach` for Ponder: check the host
+  first (`scripts/probe-db-host.sh`, true/false only).
+- **`fly ssh console -C` drops backslashes.** flyctl splits the command with shell-word rules, under which a
+  backslash inside double quotes is dropped: `/[\r\n]/` reached node as `/[rn]/`. A `-C` string carries no
+  backslash; a newline is `String.fromCharCode(10)`.
+- **flyctl updated itself mid-run, v0.5.32 → v0.5.35.** The source of every command used here was compared between the
+  two tags (S255): no change to their flags or behavior for these uses (`ssh console` no longer starts a stopped
+  machine; `mpg list` may print `null` for no attached apps). Every founder shell sets `FLY_NO_UPDATE_CHECK=1`;
+  a new version is compared before use, as F0 says.
 
 ## 0. What is serving today, and what this does not touch
 
@@ -205,6 +231,7 @@ For the CTO to hand over. Run from the founder's Mac, logged in to Fly as an own
   environment (no API call). F1, F3 and F4 are run by `record-v3-fly.sh` (S251), which refuses any other version and
   turns off flyctl's self-update between steps (`FLY_NO_UPDATE_CHECK=1`).
 - A different version: STOP and report. The forms are re-read against it before anything runs.
+- S255: v0.5.35 was compared and accepted ("Found in S255" above). Set `FLY_NO_UPDATE_CHECK=1` in the shell first.
 - `mpg restore --pitr-time` is not available for v1 clusters or the Developer plan (v0.5.32 help). It is not used here.
 
 **F1. The cluster, seeded. S-a was run (S251, "Executed" above); S-b stays written as the fallback.**
@@ -270,6 +297,11 @@ fly secrets list -a nablaz-reader-v3 --json                     # names only are
 - The 13 lines: the ten `READER_*_RPC_URL`, `MCP_CLIENT_IP_HEADER`, `NABLAZ_FEED=on`, `NABLAZ_TX=on`.
   - `record-v3-fly.sh secrets` asks for each value without echoing it, fills the last two itself, and prints none.
   - The founder's list of the 13 names, with where each value is read, was handed over with the script.
+  - S255, as run: the 11 values were copied from the running -next by `scripts/copy-next-secrets-to-v3.sh` (`5cdd975`), the Dec 4 form, by explicit list; `DATABASE_URL` is never read from -next.
+- **The attach sets the pooled URL ("Found in S255"); Ponder never opens the database through it.** Both scripts read
+  inside a running machine, so the check comes right after the first deploy: `scripts/probe-db-host.sh`, then
+  `scripts/fix-v3-database-url.sh` (written for this app, machine `8e0e0ea7496e28` and the attach's digest
+  `feb916f9`; another app needs its own copy, read first).
 - The values are -next's. Fly does not show secret values, so they come from where the founder keeps them.
 - The Codespace holds only four of the ten RPC URLs.
 
