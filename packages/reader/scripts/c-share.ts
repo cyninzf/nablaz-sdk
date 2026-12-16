@@ -10,7 +10,7 @@
 import { createPublicClient, http, keccak256, type Address, type Hex } from "viem";
 import { NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
 import { CHAINS, hasNabla } from "../src/chains.ts";
-import { nablaLabel } from "../src/labels.ts";
+import { nablaLabel } from "../src/api/nabla-label.ts";
 import { EXTERNAL_PAYMENTS_SQL, VAULT_PAYMENTS_SQL, cShareOverIndex, formatShare, openIndex } from "../lib/c-share.ts";
 
 const [chainArg, fromArg, toArg] = process.argv.slice(2);

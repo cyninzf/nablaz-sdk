@@ -1,0 +1,1752 @@
+{
+ "chainId": 8453,
+ "window": [
+  "69650001",
+  "69700000"
+ ],
+ "redemptionsRead": 211,
+ "rootLinks": 211,
+ "txs": 207,
+ "roots": 129,
+ "redemptionsByCheck": {
+  "pass": 211
+ },
+ "rootsByCheck": {
+  "pass": 129
+ },
+ "failDetail": {},
+ "incompleteByFailure": {},
+ "redemptionLabelsLowered": 0,
+ "transfers": {
+  "total": 219,
+  "lowered": 0,
+  "raised": 0,
+  "termsBefore": 68,
+  "termsAfter": 68,
+  "possibleBefore": 25,
+  "possibleAfter": 25,
+  "termsLost": 0,
+  "possibleLost": 0
+ },
+ "rpc": {
+  "r11Calls": {
+   "eth_getCode": 417,
+   "eth_getBlockByNumber": 195,
+   "debug_traceTransaction": 23,
+   "eth_getStorageAt": 24,
+   "eth_getLogs": 12
+  },
+  "r11CallsTotal": 671,
+  "perRedemption": 3.18,
+  "perTx": 3.242
+ },
+ "cache": {
+  "hits": {
+   "implementations": 206,
+   "tx-verdicts": 4,
+   "tx-token-evidence": 4
+  },
+  "misses": {
+   "tx-verdicts": 207,
+   "implementations": 1,
+   "root-code": 207,
+   "block-authorizations": 195,
+   "tx-modes": 207,
+   "tx-token-evidence": 207
+  },
+  "hitRate": 0.1729
+ },
+ "skippedAuthorizations": {},
+ "errors": [],
+ "seconds": 5,
+ "events": [
+  {
+   "tx": "0x506cc62ef298d106497fcfd2c75e04cd05fadb68406c4c877be37d5e1e9a4234",
+   "logIndex": 3,
+   "root": "0xc1c501c4d67a6a465b53873197d3df6d584ccbd6",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x3d1f1dc47d60e3f5799117bd2bf7cf04f132fe7c33ecac4699f65ac3238c4a74",
+   "logIndex": 2,
+   "root": "0x9c150ebfa0d189522fc1532df558ee4acf4cc8c5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xea125b61572c4e11b65c409bd8fb00f19a79cd8a9af6b1b81d42b91ceec8da1c",
+   "logIndex": 95,
+   "root": "0x25678cb3007eee33b55e8294cfe7384ee68883b5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xf41181a3030a46b4f075fd2d4d621913f81fedf9a4a6f74a95c29bcfceb0da32",
+   "logIndex": 56,
+   "root": "0x233920ba5da02b48d5a0a09ed26a90a621e6955e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x27cfb17d4a8c6b6f750da46587ac85f420ae06726b78eaa2169ec177d8476f01",
+   "logIndex": 9,
+   "root": "0x233920ba5da02b48d5a0a09ed26a90a621e6955e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x27cfb17d4a8c6b6f750da46587ac85f420ae06726b78eaa2169ec177d8476f01",
+   "logIndex": 11,
+   "root": "0x233920ba5da02b48d5a0a09ed26a90a621e6955e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x0372de4cafe0be04d7c243d86bb29c9ae2ce2d2870f4ab9c2c9bf78c80412536",
+   "logIndex": 179,
+   "root": "0x7c3df1122b497cb11b975a04257b48f7c2409bf0",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x3b834746156f3577425bcb63839d46967603dab69c69765a111d7986c43abeb4",
+   "logIndex": 8,
+   "root": "0xc1c501c4d67a6a465b53873197d3df6d584ccbd6",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x6f39c47356dbbd9f537116f05932ed4ec39e6fbe2976d84884d2650af43b3395",
+   "logIndex": 61,
+   "root": "0x0a85d1bba34a6da82b54d4af4500606b4360f0a0",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xcf985da1b7244380ef389b763b001b9b8cfa402ee55845bfcb7e3db57f837967",
+   "logIndex": 49,
+   "root": "0xc564c72a3e3139b4e3c0fb9e893b4f745231de0e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x416e3ec97e9c5d7a39cf0565cb09d93702f5e72dbb49927c5446eec359554fc9",
+   "logIndex": 38,
+   "root": "0x54172644c1ce39128a3501098c46691c0b67b91b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xec2fa9edf87c3ce44bc73789715775a258b089bf8bc775cf5322ddd7e67ab0a8",
+   "logIndex": 17,
+   "root": "0x54172644c1ce39128a3501098c46691c0b67b91b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x614abf02517eae39745e56795f6ae633beec96645364a46c6ec059bc17765dbf",
+   "logIndex": 82,
+   "root": "0x25678cb3007eee33b55e8294cfe7384ee68883b5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x3664c1864a5c3820355dede8238a14c7a7c637375bc28c0bd14517057b86535f",
+   "logIndex": 22,
+   "root": "0x54172644c1ce39128a3501098c46691c0b67b91b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xb32d94549e1e1f4223f462cfa5814e8d4e5fc57b43d823e1ae36635b45032273",
+   "logIndex": 24,
+   "root": "0x54172644c1ce39128a3501098c46691c0b67b91b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xd73a393a02d12c915e10e69145e02d384b889de0afe3c0379bcc8e5ccb15d094",
+   "logIndex": 35,
+   "root": "0x54172644c1ce39128a3501098c46691c0b67b91b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x99af0991e904754be3bfa1fa3e9087c98fc77aea7947088a7e7cb90e8599eab1",
+   "logIndex": 71,
+   "root": "0xcdd42ea37a6a0da7217feef61f9df1e6f0652236",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x7f7dfb6ffc4384dd29214f0ba56a846116d912f94b233cd1f58a716c593eca40",
+   "logIndex": 92,
+   "root": "0xdc1a98010b1b9e06cde708d9a495e32d2e825856",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x8f9906d5c86001920d7de0990b7207cb872e30ccc9caef12688106499c98f05e",
+   "logIndex": 39,
+   "root": "0x25678cb3007eee33b55e8294cfe7384ee68883b5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xa880836f4e756804deacd154c582067fab5041e479d5e9d053364a9ae19f9b6c",
+   "logIndex": 147,
+   "root": "0x54172644c1ce39128a3501098c46691c0b67b91b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x6035ba1029351a1a273dc6c2b3d7f8ae9863d0d56697d9a840a9e63ca140e71e",
+   "logIndex": 20,
+   "root": "0xe1e5653df564ce8061047a79a3d7cf29061f22ac",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x5f19fcb6a6f960877fc3f4b506c2d8322f1c0c13a6d7f3778c5f80e29cece36b",
+   "logIndex": 96,
+   "root": "0x9b22838b969bf19b6575a843d8a489cc4ae3aaa9",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x65f0c16c8b10b5877010fe51009333abf1b7c57c1f2cbc548d0f2275315fd1c0",
+   "logIndex": 9,
+   "root": "0xe1e5653df564ce8061047a79a3d7cf29061f22ac",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x601061fb589de327ed5c0b25dc3d6a5cc7948aac9ae05f2a3ef8e02e6c28e057",
+   "logIndex": 79,
+   "root": "0x68a1c1669341da64489254b9f23ca5bc98054b69",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x902d77a218a987053daa56b98563bd131d5531b52e3602ec3d6cf73d585d09ad",
+   "logIndex": 83,
+   "root": "0x68a1c1669341da64489254b9f23ca5bc98054b69",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x48dec49c4232e06e61827dbb87b13cb2b7a4dfb27b70cbeb7bfcf55d5a53d59a",
+   "logIndex": 28,
+   "root": "0x68a1c1669341da64489254b9f23ca5bc98054b69",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x43279b35e5abec090673cb249a84eda2de840ac1a778594af705ed5c9038e974",
+   "logIndex": 43,
+   "root": "0x839add94fcce89fe2601e544b07bb39b0dda69c4",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x65f66bf3123bbc52fec310f08db5a842b9f23081ceb8d33b3cc3947c02e4f10c",
+   "logIndex": 82,
+   "root": "0x984af1ce621e2c8e5a75444c31d9d06fb56e53e5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xb18a7d9325695917bea6d735d5afd75f71c93027b79ff2582643482fc534b43f",
+   "logIndex": 56,
+   "root": "0x68a1c1669341da64489254b9f23ca5bc98054b69",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x53ab0b1babf61e9b449a71b1651dd74cf7bfda334d1f1a3820e6afd4fe4d18a5",
+   "logIndex": 91,
+   "root": "0xe540367c205d5c3cf07021f6e569fa5aad6e9f1e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x14535d08397a21c6dc970bba0d575578ad0df3120a8a0c2530751e9b0d8f0e19",
+   "logIndex": 78,
+   "root": "0x2c01ca07b4ebdc73e60b8f3cb57b36872cd5bf2d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x7d29d95e629b04500726b9bbf6511368a7ba70e4a1ef52a08624a15f64bb2d9b",
+   "logIndex": 25,
+   "root": "0x3a11e064f4644928e31b297741e027d56c8cf952",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x2a7231bbb7834d2ebf4f1c53058b9547654c61fd44c1d73285e4f83f4768cfe0",
+   "logIndex": 42,
+   "root": "0x0e3f6917f83456a03012c197c6d076b99ee52bf5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x37539af32f4e22cc8950569054b5954149b4469284f0547aa787af37a3323aa8",
+   "logIndex": 14,
+   "root": "0x68a1c1669341da64489254b9f23ca5bc98054b69",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x32bee62fd9ca72ba4b6ba3f6a71c42fc5f3592300a1742a03444ebba5c4cee87",
+   "logIndex": 35,
+   "root": "0xe1e5653df564ce8061047a79a3d7cf29061f22ac",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x591656294612dc7aac5b31b59b268b12b25a8ae1c6de8c4a3e84aeb7bfd0945b",
+   "logIndex": 7,
+   "root": "0xe1e5653df564ce8061047a79a3d7cf29061f22ac",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xe1216c0e37d7da693c16ab008bcc82452063d73f6b841b26b79a4bebafe579ce",
+   "logIndex": 79,
+   "root": "0x68a1c1669341da64489254b9f23ca5bc98054b69",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x01c55c2858d2c848e8cfdabc9d7c4f82504a120b6c19925e039712061a15c01c",
+   "logIndex": 33,
+   "root": "0x25678cb3007eee33b55e8294cfe7384ee68883b5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x609cbea5613daebdf1539cfa7980bcf2e962807492503bba9f28e1b93a8b5a3d",
+   "logIndex": 47,
+   "root": "0x548060f6cb1dbc2d14fe01f4f1f9a2d265c97e7a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xf96b0c09d8e55baf80298b665d73bfc4a4835e17a1f72dd84d150038d55d5488",
+   "logIndex": 6,
+   "root": "0xe1e5653df564ce8061047a79a3d7cf29061f22ac",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x67440f08d1aa9e9c58487263c93d2ee193c661cb301c9d15e2738521c0663c0e",
+   "logIndex": 4,
+   "root": "0xe1e5653df564ce8061047a79a3d7cf29061f22ac",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x00c922b489ba6a24835e68fbbd74bfe61d7d6b473b9220ef8efa05522463e8cb",
+   "logIndex": 67,
+   "root": "0x548060f6cb1dbc2d14fe01f4f1f9a2d265c97e7a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x8961b1c9a3cf8cfdfdd6191988ca2e780e592e3cc683e1e6901f483569a1b2ad",
+   "logIndex": 57,
+   "root": "0x40fcf09fff8ef66cacf0ce14be806701699037cc",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x790f7b560955b985eb37a759ccdc25bd0fc985cda59f8b51977745ea66ac5391",
+   "logIndex": 40,
+   "root": "0x7b6b051a02ae920c604d45c6f0a7d7be36417a29",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x138fce699cf0a6fa43e7e405d35b57a83a3585fda9f674870c21c5564a709f48",
+   "logIndex": 7,
+   "root": "0x2ccd46cc4119bb26bd47a36eca7915b31ff12d22",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xeeee1ebb67b526ae401a494b12e5ef0cf214a90e185cc6c49f6824e5f55bc258",
+   "logIndex": 41,
+   "root": "0x03d8cb1535b80339d2d0d535407030a8f2333af8",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xed5c1a2290d1f19f46a17471aa42f7452af278ce706cdb6e18e08914c2fdf3b0",
+   "logIndex": 42,
+   "root": "0xd8d64d5bb94a982410cf07d12373414dcd4cac3d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x342bb8ae8459a6f58c771555c492e571badb854bf8977c92da130f38c9669a36",
+   "logIndex": 196,
+   "root": "0x69e8fe406ef1ee20190e489563bd7fc6c3fc743f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xc23bf8d08905411dcd5354975091feb7687d1e625be3bceed607a0a8966d4809",
+   "logIndex": 7,
+   "root": "0x454a1f17bc8665ca755330d8de970d58e49fed80",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xef85c2b461143830a3d22fadd388ccc210b0637cef76dc1ad620fb8ebbe0f672",
+   "logIndex": 1,
+   "root": "0xfe49e5c384f5fdddfc52e9610bfab3d49d86847d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xe499efb6b50af13f3548e8a4fb7b6da6dbf96f9130d6a9ad40d19ae6e1345a0f",
+   "logIndex": 29,
+   "root": "0x3227cbb6b4599d532828c1289bb74dfde8999bee",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x46c1d3c57d87aa3cfc1e9684d044583ec746d4ed618b18985037d32578f5c7e2",
+   "logIndex": 18,
+   "root": "0x6dc43be93a8b5fd37dc16f24872babc6da5e5e3e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xb65a31481a098955eeb9d10559da06ca7c7ed61dd7ab9bcb990248dafab47559",
+   "logIndex": 29,
+   "root": "0x5bfd5cc67a513bd9083ed38ab5ea41c25fc7e939",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xe21fb5828dc4739cb800450fa8f441cdc2d3c3e787c71dd2606d1f71ea7667c6",
+   "logIndex": 151,
+   "root": "0x7600e40cd7abf055fce2dde78f2007d3deb67d87",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x794b8d1aa7017f2d7b00e5328d63dc73206ed223433103722a2352f7b8d2db57",
+   "logIndex": 87,
+   "root": "0xa9cdf2e497169eca513e07b747d769b2d5317ff3",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xab5e5e37177b056105ab1a01e9afbd7ca7539c9294b3e8230807804df294f6dd",
+   "logIndex": 8,
+   "root": "0x7600e40cd7abf055fce2dde78f2007d3deb67d87",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xe46e412ee20e15422c2d7077c179211fc44c355d5fe4e7bd11602eab1cab230d",
+   "logIndex": 10,
+   "root": "0x7600e40cd7abf055fce2dde78f2007d3deb67d87",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x7c473786eabf90123e1d4b4ea3c91bd35ba6ace9b0aca4dc966ba32ee3e6469b",
+   "logIndex": 11,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xcce688e5e674e6bd74203681bc7bb566585a2367c6d2e142b33587d1b9f41e66",
+   "logIndex": 20,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xed71bc6fe74a947702b4fce27d5978342a935b45e2c587ea5fc7330e1f3859f6",
+   "logIndex": 45,
+   "root": "0xe540367c205d5c3cf07021f6e569fa5aad6e9f1e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x10946d50f1e94dccce0d9159dc1a74b9f920285ae0b85142c8551d56da1ed440",
+   "logIndex": 7,
+   "root": "0x16c14683fc5f784ebab21ae290fece864ab52263",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x1a789d112a6022f3aa9af15f3eca7902e02ead3c0312e614d021e8df4ab5d53e",
+   "logIndex": 3,
+   "root": "0x995fd4abe98f36cb874cb984b07ffcecaaac330f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x5997f1856848d03a61475007e54bf3fe7852b5a8034dccd1a83e9602ccd170d4",
+   "logIndex": 11,
+   "root": "0xcb0d8457127536e975bc7b64af8971caf4729cd5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xf48db1cc96611353881eb60729ad3ba98393e9d94292d5b39271d6e894699db1",
+   "logIndex": 21,
+   "root": "0x09b7e55aef574bd99ac2892de1a52c98c2566806",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x9ad921ec31720c2c9a8ad67e46cdfe86dbe623bb474611ecabbb5ccc2b90bc74",
+   "logIndex": 30,
+   "root": "0xd6ba5eb413eb0a505c16ee1127dc7dc803c5dbaa",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xb237ccb932b7e899647fea532eb1a3c8104e45b20249b1977de87bd84752bc95",
+   "logIndex": 34,
+   "root": "0xa376c484fb034873cb7f78cac005192cd272b81f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x87f8b13d990fe42e3c512489963a5ac13f3765eb55f10f18003800c641fd8f5a",
+   "logIndex": 48,
+   "root": "0x1caffa976bb7650c1586ac3d114ab05e70bc04d8",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x36558d112fdf96a7d434092f8c5d6cb96d18aa21ed9dc2e3c8b02de2792bf593",
+   "logIndex": 23,
+   "root": "0x7cf9ef83d56c9c0b3c26b0e876a8e9513edec501",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xbc6013e1521c1b281a96a61ec4ffbf2f5e2da4b7eff02f230c33416fdd524bed",
+   "logIndex": 11,
+   "root": "0x4d7f85b80463a804d92c3245b307a11a125ce380",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xc07ff741459f60023b5e65ad1fb14d3a1d399b85ce243bcd552cc6f7260699e8",
+   "logIndex": 64,
+   "root": "0x02f9be9d8844afe421fe622025956340963e7a22",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x97b656da1f43d20b53ffdd3fd29c237e5cd04048b671b72fa23b6806a17caa6f",
+   "logIndex": 68,
+   "root": "0x14f4faf4847566d26a62ec86811b2680d6f8d694",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x3cc43e305fad858023906485cf0d0750856d1d43595587bcb14b3036ea08be19",
+   "logIndex": 20,
+   "root": "0xa376c484fb034873cb7f78cac005192cd272b81f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x2d5b5f2584da176cedd226e15d8fa0268473478f52db33327d03cb034b6132e7",
+   "logIndex": 71,
+   "root": "0x14f4faf4847566d26a62ec86811b2680d6f8d694",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xf3babd0adc727b30223545eed0c0e718c78d3d6d20a2f906ecf00d1c4b6b00f1",
+   "logIndex": 4,
+   "root": "0x6dc43be93a8b5fd37dc16f24872babc6da5e5e3e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x9ebaf4ce44492e5deb67229735f31bcc974d5f50eddc4dd877d6f38180753a95",
+   "logIndex": 4,
+   "root": "0x6897ba4a78d8617dd8cdb71c3b82dbd02980049f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xc1d589fd8b93ed0f39ecf695edfc4483132235f1ca9fac2db8fa976e8637c97c",
+   "logIndex": 40,
+   "root": "0x1e2686bbb30297c2cd0a0c7841e5ae461a7946b9",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x60efd2c7d4830bcb37102b6d0325b6e60d54997bec470dcd10c10cfae6013af7",
+   "logIndex": 24,
+   "root": "0x2e43d5ffb19f58130a1f7fc28cf2dfe7d6e13398",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x6e774a5491cd19c5a5a3fddbd51635ae70428b2cca211d0c3cae2928bf6360e7",
+   "logIndex": 63,
+   "root": "0x808522907f1e513b5e6b840c5bf251faa45d8ec0",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x307221ab8eeb1e2357bd28a01ec58420f07c08f8344864676e7a0492d05ebe3b",
+   "logIndex": 49,
+   "root": "0x4bda02d39091399aac5c318d44a7bdd22598df28",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xa35d1fc734f83cda95dac874803a33e75a9d68a190efd2e191b7cfedf9f33fd2",
+   "logIndex": 31,
+   "root": "0x808522907f1e513b5e6b840c5bf251faa45d8ec0",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xa35d1fc734f83cda95dac874803a33e75a9d68a190efd2e191b7cfedf9f33fd2",
+   "logIndex": 33,
+   "root": "0x808522907f1e513b5e6b840c5bf251faa45d8ec0",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x5fea0b6dafa6b208af16a4c379a62c5273465e5c49cdbc38cb02607e33885e30",
+   "logIndex": 55,
+   "root": "0x57c788e4e70b6b33df47206b4b8c35e46066943b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x59754803816076fd84b704c0d1d2fea1bf5305eda771f0d00ab0c6640482773a",
+   "logIndex": 85,
+   "root": "0x35ec9a357d976cbd1f092e36b20bb7f6225e1795",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xd8539bb3b256a77bad5b57fb61ba4c2f1e79897a481689a987e3845032cc1e19",
+   "logIndex": 9,
+   "root": "0x95558c6be5fb3104c804841533750d756efc0fe9",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x256309c34f97edfd6b8b3c0d5ef12fa49925bcacaad082ef1d74345e2380cd85",
+   "logIndex": 63,
+   "root": "0x35ec9a357d976cbd1f092e36b20bb7f6225e1795",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x7892feeed611480d65116cb9130b46b5fb36f6ead45e567317b35c163269f817",
+   "logIndex": 48,
+   "root": "0xff4f7b8f7924b5e8b05a5370de24aa91a64a75e2",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x7ad5938321217d67d0577ecd03d345a2a6d7346fd0edffc310ba0e05838b9308",
+   "logIndex": 32,
+   "root": "0xbf6ad210c0a52109fa6bd1a15547d68e88f17543",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x88f10616815f5d62ba88a0baa8652ac7299d46bd262da19a580ccd4d5fe09f2c",
+   "logIndex": 3,
+   "root": "0x4e27c5d4aaaf63c08c38b5a7de760751a577b9ae",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x25b6f5a1257d633cbcd04dc6de7f78ca962a704ce7a155795857bece8890ef26",
+   "logIndex": 14,
+   "root": "0x2dd06754692c4b850dc4d69d219bace654518d52",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x612af933485118228889d6709436951f8857fae51661d6390aa28b45bc57072b",
+   "logIndex": 46,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x8c07023f43dbda92b4fab47e0400789c9a3980f879a430be0d6c9521853615c6",
+   "logIndex": 74,
+   "root": "0xf5436872cda567258df8364ea6247a4f04b3c037",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0xb41fe8f95acf1c1b242ce7118ea3152addf8e6459ae774311480c87e4a79b47e",
+   "logIndex": 54,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xecf166ec3766495890b39c72a1046b79fd582c23c6849d86c7eb916673b888ce",
+   "logIndex": 50,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xa7106ea933803fc1f39ec236221be92ebfca72a2600dceec9ac9c3b6097351be",
+   "logIndex": 29,
+   "root": "0x663198666f6b1c88e4739676b6f75d0a0f0c02ef",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xcbd33366509eb3ec5dcaac87a6382d9b2ef87af7023ca0ebaf250c1721e17893",
+   "logIndex": 22,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0x0b11fd89e06220af3058cf352de9f82c4f9d78a02a8ebb34b2e14f3e3d06b034",
+   "logIndex": 56,
+   "root": "0x6fbed9ef60dc97454907d32fdf38857790538686",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x9d0de1da64df766ef5f3877c06483f85ec0780eab7dc69f68f0048a0dcb37bc6",
+   "logIndex": 26,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xe89064c4f1164cf7d4d281bb3f044b5fc93e361c6bdb03bf005d13fc5bc67a61",
+   "logIndex": 35,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x59dff102dd7a9e33602e0408e05f36c69c5222fe59b0bb6f6fceb22e020ecfec",
+   "logIndex": 34,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x92c07759e77a816c564387c42cec1bd606fc49ae2d5f786f25d5071e3e6a1dca",
+   "logIndex": 17,
+   "root": "0x6e07bbd4ac1cfdc3017b2a6621c2b3a10faff51f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x5c15ff72728a8360e4989d96b803744b632edb5d36e83ac118d167fd1b287aa5",
+   "logIndex": 79,
+   "root": "0x84ffc6366bee18eddfe7b7e2d05400cbf9e8e2db",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x021c73f625185e2669c101ca836ed174a98beff57bd6d43b1682bcc00e1410f6",
+   "logIndex": 51,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xc99e8a6b59fc933402fabed8ee330e8a747e5c458871d433c8e3a6d27beea867",
+   "logIndex": 56,
+   "root": "0x43c93309f6c10ad195c075306c32c4ebac7bffe3",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xc99e8a6b59fc933402fabed8ee330e8a747e5c458871d433c8e3a6d27beea867",
+   "logIndex": 57,
+   "root": "0x43c93309f6c10ad195c075306c32c4ebac7bffe3",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xe29bd66a37de6963bd4fb791fb77332d388c41a6230cb0ba717ee26e26bd9489",
+   "logIndex": 28,
+   "root": "0x76102e80370d8b57b86b73514aed92bac4620834",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x90e34a4dd7d887fde87e52e2b69e20eb1a94a1a4fe93a6a1e8b432b0c0579465",
+   "logIndex": 1,
+   "root": "0x34a124b036c3963b15948b8e8be0dfae05e914ae",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xf1e258a885392d3851ecef6765c434bd24aa7449412ea28191edac8a7f4096eb",
+   "logIndex": 36,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x9b8ec91461a556eb0d185e1ce8932d50b8546b4421419374e80223a2ad332bb2",
+   "logIndex": 81,
+   "root": "0xfd21a5bacf0b024d96ac044efc522f9ac99b5bc8",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x6afb3658e48c1e4cc19814c68f17cc3e4d828ee1c4eb22d689e2a9df7fe45e9c",
+   "logIndex": 40,
+   "root": "0x76102e80370d8b57b86b73514aed92bac4620834",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x729501b65e7d805dbd5175c9fd5a33bd91b03e321b971251262aa74a8f3bfdfb",
+   "logIndex": 39,
+   "root": "0x091e4a152c3ef9a56a5b9e8ee0f3f44c9f6da54f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x040f2ac871e3d3a1e242b86b654329961f462886bf978a64a7e939cb187d9cda",
+   "logIndex": 34,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x562510c73fe2523b419dc4b13f035aba4d71bb5ea06c896b570de150997a4f8b",
+   "logIndex": 12,
+   "root": "0x091e4a152c3ef9a56a5b9e8ee0f3f44c9f6da54f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xafe2335976afdbe87c3fe50084f16f7886af095d08c07e746b9214f4f0f08b19",
+   "logIndex": 11,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xd35b1fc32e736951806deac0b2efcfd57a0672c03a9d31d049509aae4c6c2e9a",
+   "logIndex": 3,
+   "root": "0x34a124b036c3963b15948b8e8be0dfae05e914ae",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xd21f28d9d0646dc945327bd2aab9f64594053d8d7676aa917973399f47a23ac3",
+   "logIndex": 86,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x005b4d8f15876b100d1077a00d0b369cce5dc0e89603c8fa7747a36d2ae38f83",
+   "logIndex": 113,
+   "root": "0x233920ba5da02b48d5a0a09ed26a90a621e6955e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x0ac8afcaea099531ccb4ae981157d87a7012e3aab99fd03e0989523927a2aeb6",
+   "logIndex": 46,
+   "root": "0xf16e72903f8694ae416d6fc2dfdd459e1e2661af",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x000eb871394e4c0d16620953ed4b7e5bdb41cab75c350a274513f5e6621c2c5a",
+   "logIndex": 2,
+   "root": "0xfafe8a83f26527fdd1b8924650310c03e80e76da",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x4192849e633445d9548170fc1183e61bb4cf5c6db612d2141547aa49b217c502",
+   "logIndex": 20,
+   "root": "0xed81044c168f7975b87c259fd7c60226fd3c5b7f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x284038795112408288dab78f38efac96123ed96444960d7558986e6286feb9f1",
+   "logIndex": 23,
+   "root": "0x62f75b436a4005ef3301a57eb61c784b4ac5f4af",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x58e71780e7f7269f4d7b184eb4f8f4580a466c4a7daa22e81ea1deb56a520bdb",
+   "logIndex": 4,
+   "root": "0x34a124b036c3963b15948b8e8be0dfae05e914ae",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x3c3123234dec2cdc13e86443fd9858b3fed1344a28ae1652e9523bfe5b80c32f",
+   "logIndex": 41,
+   "root": "0xf16e72903f8694ae416d6fc2dfdd459e1e2661af",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x3c3123234dec2cdc13e86443fd9858b3fed1344a28ae1652e9523bfe5b80c32f",
+   "logIndex": 43,
+   "root": "0xf16e72903f8694ae416d6fc2dfdd459e1e2661af",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x844b4e1e54e5adb0dd8919e5bfa770be290806e2a02421ae69f4b8797676ba74",
+   "logIndex": 80,
+   "root": "0xd8d64d5bb94a982410cf07d12373414dcd4cac3d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x441889d803a03a4fddbe3d883c2e622abae561222eaf8ab59ff6b70a2b176f56",
+   "logIndex": 33,
+   "root": "0x57e947017b64aa468645c6df4a2205cc67ba4396",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x1378005fba41123017d77756520a047aef9d9916ca8689bb8b9bc642181761ca",
+   "logIndex": 43,
+   "root": "0x1f1e2df000015eab847e876494977e75efc8344b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x583ab3014a2a5ebb5d211cb60da3666e5ae21e5e739f8e71a3546608da5421d1",
+   "logIndex": 8,
+   "root": "0xfe49e5c384f5fdddfc52e9610bfab3d49d86847d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xb72ee5bc369706ac687d2562b86a3a274e24adcfd6ece017a82229b871fa883a",
+   "logIndex": 49,
+   "root": "0x0dc73ceeee1209acc7772d0d57eed773286a92f7",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xd882e4d1abc0a26093fe9969c0eae846971f71f8f7b54371fe467fee0303102f",
+   "logIndex": 49,
+   "root": "0xaf2b03d820982e643e8949306672879315f4b776",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xad490d71b565c81abd7a5f2eeceda88367e22a4710e030a9816d66bddabfa364",
+   "logIndex": 27,
+   "root": "0xc8688610d132996cca54be3be4ae44b2ab9578db",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xde89914ecc4403cabfcb5cbb7f7f2f715aea7b5cf832e2bf9f413bcae904e21f",
+   "logIndex": 1,
+   "root": "0x1f1e2df000015eab847e876494977e75efc8344b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x19a1cc119161e84e6777bfbec46b929643de6e54a2224c71ce1e44a0ab6f13ea",
+   "logIndex": 11,
+   "root": "0xdcade004eebcfd444bc9d606dbaae209cd329ab2",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x86416675b60c1d90cccd0b3800162b7df2f15f8a66645f9f63ca6d8fca8a66e2",
+   "logIndex": 26,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0x1300cc8397afec6978c9598eb1646c31f4bb7db71c9737c0675a48839082e3cb",
+   "logIndex": 12,
+   "root": "0x1f1e2df000015eab847e876494977e75efc8344b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x716e372154077c502f38e07cbd6721788c5b6aa4c408a87daf77f9f902e1f053",
+   "logIndex": 148,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xf2a790884dd4b293abc54d28262c2085c7b2d50d3e9ff9b4c836bc616bba0546",
+   "logIndex": 205,
+   "root": "0x34a124b036c3963b15948b8e8be0dfae05e914ae",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x0c4dcc84040ec21ca4c89dd4c195dc8c296bdf63332db04fff425a60cc9b0448",
+   "logIndex": 46,
+   "root": "0x70ddf043d521aaea0ed98f39eac0183fdc9e3640",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xaa8392077eda6c51528ba7725881b1c46ade1faadaf99e1e52578e2dcbd34d6d",
+   "logIndex": 80,
+   "root": "0x4b73c6af7a1479c505a502f286345179ef4fab2d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xd420d1edbc9fcf9d0723164658d7cdaf1069026027f8290ffa7d3edf34a9c13a",
+   "logIndex": 112,
+   "root": "0xdcade004eebcfd444bc9d606dbaae209cd329ab2",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xf469188b6a2e4c946ebd9456dbe728fda48c74272f3fb792ec9467f33545ae3f",
+   "logIndex": 8,
+   "root": "0xb2e35fef26e1338f8b4c1a22e08740de4437e978",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x3079e481c16d3f4cb9bb74aa15c3dd5f9631dae770f9b6bd7c964c47d84af29a",
+   "logIndex": 66,
+   "root": "0x4ad6de3008a8057d10ccfb53617919c29fb891ef",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xc2fa8a4006b925413cc08b174ffca00ea8e8f06ce5f1ed28bf6aedd554a33fd5",
+   "logIndex": 116,
+   "root": "0xe3826b89aaa4dac77ca35a314e23d5e3cbb9c04a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xb6105d0504665bfe5ecc50e164fe1006b38f4f68da78e1ef6ff02b82a8c6dbb8",
+   "logIndex": 7,
+   "root": "0xa00d90d1e1dba3737f0e4ab0aa7a26e823a9992a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x445f1999932b68b944fbc357e0fd7a8c7f4d8d8098aadc27c74aa7864457e511",
+   "logIndex": 34,
+   "root": "0x76102e80370d8b57b86b73514aed92bac4620834",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x39e24e0beb1536173296214760365c6e05c2225313b9c82f4c2cd142bb6da5bc",
+   "logIndex": 71,
+   "root": "0xe3826b89aaa4dac77ca35a314e23d5e3cbb9c04a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xe7f8917b6fd1d1ddfe31ed234d0760f0a8974f2674e02999246215be8c29eafa",
+   "logIndex": 57,
+   "root": "0xca39430ea6bde94d918c401a3709708989990e61",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x384a1d02e2efe4adea7b55a661f3910db54400457223294595ee629a4f3c7eb1",
+   "logIndex": 24,
+   "root": "0x4a3846dace96a45d5b233e95594ec92c3c73d034",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xd1b9ea3ac93ca394d114c95c96e051323994779f78703d3e6093b6a7e303bd1c",
+   "logIndex": 106,
+   "root": "0xe74b0aba45463efa5e1ea9929d7491fad7bff12e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x325a2e16dd6d04a7a6d33029a1a89c53af9f67d4dff3a77a25e2e85dafec1709",
+   "logIndex": 25,
+   "root": "0x7bb15d617a33c25b43ad7bf084ad47b399e2cc3d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x2729db5980813b4c84e7ea7647dff4a659a73e364bb889a1b262cfc0f26fcba9",
+   "logIndex": 23,
+   "root": "0x6fbed9ef60dc97454907d32fdf38857790538686",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xa296383a95df0de415a6ad659fe7f908e439b427be850bef0850afd7e47bafb4",
+   "logIndex": 19,
+   "root": "0x8abe117c0671bddee8e8eba504449cd3d65e5516",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x8cea01c376acd966d9048524f5ea09d60e3b07a0394b16876e6dfc8b85d48638",
+   "logIndex": 77,
+   "root": "0xa1ba70ee423a288741b962cf6e8dd53b1523457b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x637ad420a06d7ec0b96ec33b88f11e180b804a52aab902b934f552d9955d7e23",
+   "logIndex": 27,
+   "root": "0xafe5d607aa0cdf89a05c61119bf8540c459d286a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x0de5df27a34f4c9ff7f830bf37350450410182daa18b464cc39f18edc3e7b083",
+   "logIndex": 18,
+   "root": "0x9a53f0347c5c8b7fce3397f8923058b8ef2dc994",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x6699a5a1c62201ab29416433a8f9787d6d195cf678267feb89dbb0843a445a60",
+   "logIndex": 47,
+   "root": "0x4ad6de3008a8057d10ccfb53617919c29fb891ef",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xde556267fcd7b66e072d03aed6f73d06ca9bb866c03c3bcea7f34cd5d6445ef6",
+   "logIndex": 6,
+   "root": "0xccaedd60c584b26210c575e8a95833408c7cb665",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x1b7ae03074feb396d8b1fa5373fc06871831e799c4183132181ed961ee266b37",
+   "logIndex": 107,
+   "root": "0x9d9689eaa48da751be858f73626cbd9550f87974",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x6a757c2a5218154ce7d1a18025b052dde2440ee759e13e9f32e8b60ac8b5978c",
+   "logIndex": 76,
+   "root": "0x2e43d5ffb19f58130a1f7fc28cf2dfe7d6e13398",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x13424675966f807df1dce8f122bbe76461f39e570a97c9a8e91c98148dda662c",
+   "logIndex": 57,
+   "root": "0x2e43d5ffb19f58130a1f7fc28cf2dfe7d6e13398",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xc5f5f1f18e30c22c29356ca4498d1f0a04573d05ec462972cf412d76b2f363f6",
+   "logIndex": 48,
+   "root": "0x4ad6de3008a8057d10ccfb53617919c29fb891ef",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x6b3a3e632beb9a94f2b832ba9b7e22e919c3c1799de413dbcb2b72a1a44f3bac",
+   "logIndex": 36,
+   "root": "0x2e43d5ffb19f58130a1f7fc28cf2dfe7d6e13398",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x6d0ca8f2e9f08a80ec551c2f87a554b04c5d277621fbdffe6d4fcdd9f4d2e80a",
+   "logIndex": 21,
+   "root": "0xc7e20bade4e29152ed1c3d102050bc024ad5c90b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x0873aad188f13d8a37d90e1adafb7334e70b70642e018943d4c01c6b3e5f8658",
+   "logIndex": 30,
+   "root": "0x34a124b036c3963b15948b8e8be0dfae05e914ae",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x54f7659855ad4a0b8d0c24111472f8f745506d8f599d848187ec5e95c0abc19d",
+   "logIndex": 52,
+   "root": "0x2e43d5ffb19f58130a1f7fc28cf2dfe7d6e13398",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x0306b1e7192a1eeb39c91b1cd2ca0e721482dd734aacce6f9a56f2ca056e829c",
+   "logIndex": 5,
+   "root": "0x34a124b036c3963b15948b8e8be0dfae05e914ae",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xba97cdebb49ca2b4b0b1c79fccf7b810660c267c5f66ef7cf5cfd7ce57ff9021",
+   "logIndex": 25,
+   "root": "0xa4e441597bdc106a602823aad7557f427f40345a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x1470d1e7c88c37e56fd03d93d7115565b3a3fa7b81c8de6c72dae7efdefc013d",
+   "logIndex": 54,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0x8d1fd8f80783c176adcd83e608981d8412fff4fa637037fac9000656d8134bcb",
+   "logIndex": 34,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0x87fcc9ce9597a4b8cf6ce962e16becae3f2fdb2b725ce1555943fd77b564e218",
+   "logIndex": 51,
+   "root": "0xe896adef9a0a69acedcbb89e4fe240f3494dae38",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x063bd517f60a6e2e035221daa458528752d94f9a21a1e4292754a250788fbea3",
+   "logIndex": 10,
+   "root": "0x06258e573682767026412df7b8e4767fb5ca5aa6",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x1cf7cc8190c0d1b810da281bd12fdefda27092cf45d8565088ba513a1f980d62",
+   "logIndex": 31,
+   "root": "0x6fbed9ef60dc97454907d32fdf38857790538686",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xe8bea487364a076ac59e2b4ed389da40cedca7774dd665dd5ce8598f4c3a736c",
+   "logIndex": 38,
+   "root": "0xe85cb392eb8510af031cf0f3432f5761e7fa18e6",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0xdf7b9e4b6a77bb08f4564bce11e68ae2e5e7c0b1dfcfc8a215e89f355a87fa80",
+   "logIndex": 19,
+   "root": "0x607cd277e7eca6d9c4c8247d182200cf3975ed05",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x4f82ca2c50afddc6118afaf5200e3fb731efe64d9737de9399230e2273043086",
+   "logIndex": 15,
+   "root": "0xb251093de7490180506ea14755b8cf0f29418af1",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x2a108af501b3aef2d413c23a3e0e7c3492e663ba51b6ec631852998d7563b9e1",
+   "logIndex": 15,
+   "root": "0xb1fab0026c089a17f70a891545efd95e89500b38",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x8c3e0541a2a443bc5970d890a03aee321fe34972accb67e72ccd18335cd8c49f",
+   "logIndex": 5,
+   "root": "0x95558c6be5fb3104c804841533750d756efc0fe9",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x86bd0ecf447e0f26d8787238a5045f4aa4095646b1ba8f005c4d71717c209d69",
+   "logIndex": 94,
+   "root": "0xf737703a556ec928243fbef8b578fcdb5ff20e1d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xaf4c5ca862a74de470a91c450448c9c085efadd1258db1a3f877df3ad4184887",
+   "logIndex": 11,
+   "root": "0x5213ba2bcbdd09751137b51cfdf1caedc769bfb4",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x17dc0ce0f2ec649c88b9956b1e94db6722c7e1cc8d6fee46c9c27670461d7ee5",
+   "logIndex": 54,
+   "root": "0xb341275361a7ac6c88bcb3cd7f9fecf7490b3c12",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x6e3ddadc90c1db55abff6d9d4bf33dc0fae9061f6b2b039f58c9a23c79170f11",
+   "logIndex": 134,
+   "root": "0xd8d64d5bb94a982410cf07d12373414dcd4cac3d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x00f092a0ff3b23089c2c2993d2060fef37a6b28c8a13d725af2ceb109702dc0e",
+   "logIndex": 43,
+   "root": "0x2c8b5dfb9c3d6b2351117cb79f0b3713486a18fb",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x7030c0b930531571703f5302c6b59bffa67729f2fc6b9c966c5d61a766bffcba",
+   "logIndex": 19,
+   "root": "0xbe74fe270bc23f3ed8aaa28e1290449473e54089",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x5c1ea6777fdbb44829c8c042c2d3e7d0280f56a3432f0bc7b56edcbb67d0a83d",
+   "logIndex": 30,
+   "root": "0x2e43d5ffb19f58130a1f7fc28cf2dfe7d6e13398",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xca8161159a17e36ee602889ecd9d2f0e80ba814c6ce3d4962c077b4f2026c2c3",
+   "logIndex": 23,
+   "root": "0xcb5deff73252a59cffe6247281bffa77f9faf527",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x81ef4ce864f45c27b10621bfa19051a0f275fcd1ecb5f17d49da83dd2f86aaf7",
+   "logIndex": 6,
+   "root": "0x36d7768194d775395757578b25f5f9d9820ff32a",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xe2ed9a1871ca853146c7101cab9da95aaec8e194d6e26b618fc3e379c50ec541",
+   "logIndex": 20,
+   "root": "0x48db1e58727aabe5da37b5d0f3b0f249bab0657c",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xce766a3d8e7d04ab300c6a30605e71abbeeb2c84db05c5b7a1152565fb3dd4c8",
+   "logIndex": 40,
+   "root": "0x409c6868a9a6f10535e65518ffa2cb3cabdd830d",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x3f84d8d1f7f7e0cb5b3339df9e0bc255a6737679542cca7efc657d9389956307",
+   "logIndex": 17,
+   "root": "0x117ad0869b20f7995bdf182025f447d0f65447c0",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x9376145682bd6aaf73f2c31d37748fabae0e784a2cce931364aa4f5cf99789c7",
+   "logIndex": 16,
+   "root": "0x7ff9b266f8777cf6b779164eba5165b07fa18447",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xe08a2dc08e6373113ec3bd7ac8e42904115d1051e29f99a946866febc5b9321c",
+   "logIndex": 2,
+   "root": "0xf388fc518f0c94b4a2404a654d37d81deea0c2ac",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xa09b0d99f15afa43adc31ee36799ae8cc02b75b7f22a640d10cfa488ebb46745",
+   "logIndex": 16,
+   "root": "0x17b5b91bf6c36ddbcf88fef5ba6312c322b6af03",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x89f5991bd3b987090ab6959e0623362db167c3e270076776b1fe15d59821f3b4",
+   "logIndex": 25,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xcafafef777d3032d85e1a9cdf18d758d72eefd93acb4df1f31e9724564bd57a5",
+   "logIndex": 80,
+   "root": "0x44d4aebced0764446aaac274aa3fe7b76f56135e",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xb5313329cfb690e826c634791273106b844aeaa487a03176b02e7532efc5029c",
+   "logIndex": 75,
+   "root": "0x9744ab296781536b76a12ad6d48baba814b866e7",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x7672252f26930c2533b7dfcbb2ff38a9d8b059972157fac15f50819ad4ef38a1",
+   "logIndex": 50,
+   "root": "0x0bba9abbb614516d7b22d1dd2e178c37f41ea6b3",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x9f1a04b4c69b22d08822e95fef2bb72aa0f72cf0d4c8bd7c9cf5443e61da15df",
+   "logIndex": 48,
+   "root": "0x1eeccd12bfaaa312e9c6e98766d35f7d765ed16b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xddbbf67724ffe95ca726d0cd4eb4c9bdc3485876df25c4f068d0631f7c39d2a8",
+   "logIndex": 18,
+   "root": "0xfe187c4853b2f11cb8430c1ae24051e28289ce0b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x83a8e9e81dcc30051b712cdd9a6ae3f1b2236bc1deac54988e8fddab46ef78c5",
+   "logIndex": 54,
+   "root": "0x25d34764dc66adb19f7616609eba9482e98a5500",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x80492fdaec12d30755817f8cc9e9e58b99699a082211638a5ded350a7f905572",
+   "logIndex": 9,
+   "root": "0xe852a96c8983b7a1d37bc2df8779d710e7097032",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xbf457b6f2306d8093f78174550098778659924208ac4b2cd7a333d6d3e6a9fb9",
+   "logIndex": 131,
+   "root": "0xe6fe042e61fa384031a8904955865b1b6b1606e0",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x8e126ac05d69dcfd536cf6db05318cb881cc7bd66f3d009f54f2e196bed668b9",
+   "logIndex": 27,
+   "root": "0xf030af797ba6af6c4b925d3263d697b65b79d42c",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  },
+  {
+   "tx": "0x01d564926dd6f7891a5fb734a7c72d7895049fec3bc6f45d8cca5bc198def70a",
+   "logIndex": 24,
+   "root": "0xff1f77f1e34a6edd463c8bead6aa60e16d10a800",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xd65d47fbec7a8072605d699389ee64599162787a88ef668a407ecde9fa2d4c60",
+   "logIndex": 58,
+   "root": "0x9abac7a22a65ebfb730d1737e7f245f32782a45b",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xd8f1949351a7a49336b593dc558b3370f1c278a5e5c5e7fa76bb2ab8b56ce748",
+   "logIndex": 50,
+   "root": "0x42bc3646ebb872a98e17176fdc490b3f7e8f0d55",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x67935c256fd0a4d0ffdcebf4cef78e48d7f912d25b61cac849e5a1d20e1696fc",
+   "logIndex": 46,
+   "root": "0xfc7616ce90c0940850d135943a48e5c6b78d8c13",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0xaaf189c4e4bf519bea0a9dac2eaf1dde905e754a86b5f8cca347089f152dc7ae",
+   "logIndex": 17,
+   "root": "0x25678cb3007eee33b55e8294cfe7384ee68883b5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0xadacc77e6a0f0809fdb37654d7b52da7eb2237ef3cfddb606df0a49029182fcc",
+   "logIndex": 38,
+   "root": "0x25678cb3007eee33b55e8294cfe7384ee68883b5",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(b) exact execution, once"
+  },
+  {
+   "tx": "0x93f3d914058200f679e75daa6078386bf7114a17f32a31d62460936aa8fd13dd",
+   "logIndex": 5,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0x4fd134d291954fc36a390b79cf325fe5a1555c31271a4f8c3a3a238ac97b7566",
+   "logIndex": 3,
+   "root": "0x52d75d18a16236183faf8054e510ba8e38c2c57f",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per execution"
+  },
+  {
+   "tx": "0x44fb043eca572d006ab49e177825d110b0143b4f1690701356d555cd904141e0",
+   "logIndex": 48,
+   "root": "0xe6e70ab86d6242cf99e5e02c7d080e9788805831",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(a) allowance, per call"
+  },
+  {
+   "tx": "0xa408cd70b3acef1a064bde40bf599d187a5f433a037f38da4ffb5dda7133d9ca",
+   "logIndex": 25,
+   "root": "0x96aa1fe87d7c3f3dd6097fbbbb5382f15d37f4c7",
+   "hop": "root",
+   "verdict": "pass",
+   "labelBefore": "(d) no limit on amount or call"
+  }
+ ]
+}

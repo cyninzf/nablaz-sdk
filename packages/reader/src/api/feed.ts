@@ -2,13 +2,19 @@
 // tables only (src/api/index.ts runs the queries; this file holds the query parsing, the cursor and the items).
 //
 // Kinds:
-// - payment: the PAIR (R-S187-1). The settlement row is the item; its authorization is cited beside it. A NablaZ
-//   vault payment's authorization is its PAY_AUTHORIZED record entry (fundingEntryId); a spend-permission or
-//   delegation payment's is the log that first named its permission object (the external_permissions row). An
-//   authorization that is not indexed is cited as not determinable, never omitted.
-// - grant: a NablaZ GRANT_SET record entry, or a spend permission / delegation (external_permissions).
+// - payment: the PAIR (R-S187-1). The settlement row is the item; what it is paired with is cited beside it. A NablaZ
+//   vault payment's pairing is its funding (role "funding", S251 B3): the latest PAY_AUTHORIZED record entry for this
+//   vault+token before the settlement (fundingEntryId), with its basis; that is not evidence the settlement drew on
+//   it, so it is never called the authorization. A spend-permission or delegation payment's is the log that first
+//   named its permission object (the external_permissions row, role "authorization"). A pairing that is not indexed
+//   is cited as not determinable, never omitted.
+// - grant: a NablaZ GRANT_SET record entry, or a spend permission first seen by its SpendPermissionApproved
+//   (external_permissions, firstSeen "approval").
+// - grant-seen-at-use (S251): a spend permission or delegation the reader first saw when it was used or redeemed
+//   (firstSeen "use" or "redemption"): its grant is not on chain in the indexed range, so it is not served as one.
+// - revocation (S251): a spend permission first seen by its SpendPermissionRevoked (firstSeen "revocation").
 // - account: a NablaZ account's first appearance on the record, its ACCOUNT_OPENED entry.
-// Every item: chainId, kind, subject, source (verbatim from the fact builders in src/read.ts), block, logIndex,
+// Every item: chainId, kind, subject, source (verbatim from the fact builders in src/api/read.ts), block, logIndex,
 // timestamp (epoch seconds) and timestampUtc (R-S205-5), and its citations. No amount field, and no count or
 // total anywhere in the response.
 //
@@ -17,7 +23,7 @@
 // The cursor (`before`) is that key of the last item served, base64url-encoded; it is opaque to callers.
 
 import type { Hex } from "viem";
-import { NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "../read";
+import { FUNDING_BASIS, FUNDING_NOT_INDEXED, NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "./read";
 import { utcOf } from "./utc";
 import type { ActorIdentity } from "./actor-identity";
 
@@ -36,12 +42,17 @@ export const AUTHORIZATION_NOT_INDEXED = `${NOT_DETERMINABLE}: authorization not
 export const FEED_ENV = "NABLAZ_FEED";
 export const feedEnabled = (env: Record<string, string | undefined> = process.env) => env[FEED_ENV] === "on";
 
-export type FeedKind = "account" | "grant" | "payment";
-const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2 };
+export type FeedKind = "account" | "grant" | "payment" | "grant-seen-at-use" | "revocation";
+// The ranks are in the cursor: existing kinds keep theirs.
+const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2, "grant-seen-at-use": 3, revocation: 4 };
+/** The highest rank a cursor may carry: every kind's, so a page may end on any kind. */
+const MAX_KIND_RANK = Math.max(...Object.values(KIND_RANK));
+/** external_permissions.firstSeen → feed kind (S251): only an approval is a grant. */
+export const PERMISSION_FEED_KIND: Record<string, FeedKind> = { approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" };
 
 export type FeedCitation =
-  | { role: "authorization" | "settlement" | "entry" | "permission"; block: string; tx: Hex; logIndex: number }
-  | { role: "authorization"; notDeterminable: string };
+  | { role: "authorization" | "funding" | "settlement" | "entry" | "permission"; block: string; time?: string; tx: Hex; logIndex: number; basis?: string }
+  | { role: "authorization" | "funding"; notDeterminable: string };
 
 export type FeedItem = {
   chainId: number;
@@ -84,7 +95,7 @@ export function decodeCursor(s: string): FeedKey | null {
   const [ts, chain, block, logIndex, rank] = parts;
   const n = (x: string) => (Number.isSafeInteger(Number(x)) ? Number(x) : NaN);
   const k: FeedKey = [BigInt(ts!), n(chain!), BigInt(block!), n(logIndex!), n(rank!)];
-  if ([k[1], k[3], k[4]].some((x) => Number.isNaN(x)) || k[4] > 2) return null;
+  if ([k[1], k[3], k[4]].some((x) => Number.isNaN(x)) || k[4] > MAX_KIND_RANK) return null;
   return k;
 }
 
@@ -104,9 +115,11 @@ export function parseFeedQuery(limit: string | undefined, before: string | undef
 
 type Row = Record<string, any>;
 
-const evidenceCite = (role: "authorization" | "settlement" | "entry" | "permission", r: Row): FeedCitation => ({
+const evidenceCite = (role: "authorization" | "funding" | "settlement" | "entry" | "permission", r: Row): FeedCitation => ({
   role,
   block: String(r.blockNumber),
+  // S251 (finding 26): the cited log's own block time, which need not be the item's.
+  ...(r.blockTimestamp === null || r.blockTimestamp === undefined ? {} : { time: String(r.blockTimestamp) }),
   tx: r.txHash as Hex,
   logIndex: r.logIndex as number,
 });
@@ -134,10 +147,10 @@ export function recordItems(rows: Row[]): FeedItem[] {
   });
 }
 
-/** Spend permissions and delegations: grants. The source comes from permissionFacts. */
+/** Spend permissions and delegations, by the log that first named them (PERMISSION_FEED_KIND). The source comes from permissionFacts. */
 export function permissionItems(rows: Row[]): FeedItem[] {
   const sources = permissionFacts(rows).map((f) => f.source);
-  return rows.map((r, i) => item("grant", r, r.subject, sources[i]!, [evidenceCite("permission", r)]));
+  return rows.map((r, i) => item(PERMISSION_FEED_KIND[String(r.firstSeen)] ?? "grant-seen-at-use", r, r.subject, sources[i]!, [evidenceCite("permission", r)]));
 }
 
 /** NablaZ vault payments, each paired with its PAY_AUTHORIZED entry (`entries` by record_entries.id). */
@@ -146,7 +159,7 @@ export function vaultPaymentItems(rows: Row[], entries: Map<string, Row>): FeedI
   return rows.map((r, i) => {
     const auth = r.fundingEntryId ? entries.get(r.fundingEntryId) : undefined;
     return item("payment", r, r.account, sources[i]!, [
-      auth ? evidenceCite("authorization", auth) : { role: "authorization", notDeterminable: AUTHORIZATION_NOT_INDEXED },
+      auth ? { ...evidenceCite("funding", auth), basis: FUNDING_BASIS } : { role: "funding", notDeterminable: FUNDING_NOT_INDEXED },
       evidenceCite("settlement", r),
     ]);
   });
@@ -248,7 +261,9 @@ export function parseFeedInclude(include: string | undefined): { settledValue: b
  * - Spend-permission payment: SpendPermissionUsed's periodSpend.spend, the item's own settlement log.
  * - Delegation payment: the ERC-20 Transfer from the delegator, the item's own settlement log.
  */
-export type SettledValue = { token: Hex; value: string; citation: { role: "transfer" | "settlement"; block: string; tx: Hex; logIndex: number } };
+export type SettledValue = { token: Hex; value: string; citation: { role: "transfer" | "settlement"; block: string; time?: string; tx: Hex; logIndex: number } };
+/** S251 B6: the settlement block's time (the Transfer is in the same block). */
+const timeOf = (r: Row) => (r.blockTimestamp === null || r.blockTimestamp === undefined ? {} : { time: String(r.blockTimestamp) });
 
 const settlementKey = (chainId: number, block: string, logIndex: number) => `${chainId}:${block}:${logIndex}`;
 
@@ -260,7 +275,7 @@ export function settledValues(vaultPaymentRows: Row[], externalPaymentRows: Row[
     out.set(settlementKey(r.chainId, String(r.blockNumber), r.logIndex), {
       token: String(r.token).toLowerCase() as Hex,
       value: String(r.value),
-      citation: { role: "transfer", block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: r.transferLogIndex },
+      citation: { role: "transfer", block: String(r.blockNumber), ...timeOf(r), tx: r.txHash as Hex, logIndex: r.transferLogIndex },
     });
   }
   for (const r of externalPaymentRows) {
@@ -268,7 +283,7 @@ export function settledValues(vaultPaymentRows: Row[], externalPaymentRows: Row[
     out.set(settlementKey(r.chainId, String(r.blockNumber), r.logIndex), {
       token: String(r.token).toLowerCase() as Hex,
       value: String(r.amount),
-      citation: { role: "settlement", block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: r.logIndex },
+      citation: { role: "settlement", block: String(r.blockNumber), ...timeOf(r), tx: r.txHash as Hex, logIndex: r.logIndex },
     });
   }
   return out;

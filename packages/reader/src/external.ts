@@ -2,12 +2,15 @@
 // DelegationManager, Agent Credit Lines. Labels from src/labels.ts; the reproduce column from src/oneliners.ts.
 
 import { ponder, type Context } from "ponder:registry";
-import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissions, externalRedemptions, feedbacks, railSettlements } from "ponder:schema";
+import { agentOwners, agentWallets, creditLineEvents, externalPayments, externalPermissionEvents, externalPermissions, externalRedemptions, feedbacks, r11Incomplete, railSettlements } from "ponder:schema";
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
-import { delegationHash, erc20TransfersFrom, hopOf, type Delegation, type ReceiptLogLike } from "./delegation";
-import { ethGetLogs, railSettlement, rowId, type ReceiptLog } from "./derive";
-import { SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
+import { assignBatchTransfers, delegationHash, hopOf, redemptionFlags, type Delegation, type ReceiptLogLike } from "./delegation";
+import { assignmentEvidenceForTx } from "./standard-tokens";
+import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
+import { LABEL, SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
+import { verifyRoots, type R11Verdict } from "./verified-root";
+import { reportR11Incomplete } from "./r11-report";
 import { AGENT_WALLET_KEY_TOPIC, render } from "./oneliners";
 
 type LogLike = { address: Address; topics: readonly (Hex | null)[]; logIndex: number };
@@ -56,8 +59,20 @@ async function onSpmApprovedOrRevoked(event: any, context: Context, status: "app
   const ev = evidence(chainId, event.block, event.transaction.hash, event.log, render(status === "approved" ? "4-spm-approved" : "4-spm-revoked", { chainId, account: p.account, from }));
   const id = `${chainId}-spm-${lc(event.args.hash)}`;
   const row = await context.db.find(externalPermissions, { id });
-  if (row) {
-    await context.db.update(externalPermissions, { id }).set({ status, terms: spmTerms(p) });
+  const w = spmApprovalOrRevocation(row !== null, status, spmTerms(p));
+  // S251: every approval and revocation is its own row, citing its own log.
+  await context.db.insert(externalPermissionEvents).values({
+    id: rowId(chainId, ev.txHash, ev.logIndex),
+    ...ev,
+    source: "spm",
+    permissionRowId: id,
+    permissionId: event.args.hash,
+    subject: p.account,
+    grantee: p.spender,
+    ...w.event,
+  });
+  if ("update" in w.permission) {
+    await context.db.update(externalPermissions, { id }).set(w.permission.update);
     return;
   }
   await context.db.insert(externalPermissions).values({
@@ -69,8 +84,7 @@ async function onSpmApprovedOrRevoked(event: any, context: Context, status: "app
     permissionId: event.args.hash,
     shape: "a",
     label: SPM_LABEL,
-    terms: spmTerms(p),
-    status,
+    ...w.permission.insert,
     useCount: 0,
   });
 }
@@ -100,6 +114,7 @@ ponder.on("SpendPermissionManager:SpendPermissionUsed", async ({ event, context 
       label: SPM_LABEL,
       terms: { token, allowance: null, period: null, note: "SpendPermissionApproved not in the indexed range" },
       status: "observed-by-use-only",
+      firstSeen: "use",
       useCount: 1,
     });
   }
@@ -131,15 +146,49 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   const from = sourceStart(chainId, "DelegationManager");
   const ev = evidence(chainId, event.block, event.transaction.hash, event.log, render("5-redeemed-delegation", { chainId, rootDelegator, from }));
 
-  // A redemption is not a payment. Only an ERC-20 Transfer from the delegator, or the root delegator, in the
-  // same tx is. The manager emits one event per hop with the root as topic1, so each Transfer is written
-  // once: by the hop whose delegator sent it.
+  // A redemption is not a payment. Only an ERC-20 Transfer from a delegator inside its batch's executions is (S251:
+  // after the previous batch's RedeemedDelegation, before this batch's first). S251 A1: a batch can hold several
+  // redemptions (one per hop, or several delegations redeemed together), so each Transfer is assigned to the one
+  // redemption whose decoded terms identify it, or marked ambiguous (src/delegation.ts assignBatchTransfers). Every
+  // handler of the batch computes the same assignment; each writes its own Transfers, and the batch's first
+  // redemption by the sender writes the ambiguous ones.
   const receipt = await context.client.getTransactionReceipt({ hash: ev.txHash });
   const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
-  const fromEither = erc20TransfersFrom(logs, [d.delegator, rootDelegator]);
-  const fromThisHop = fromEither.filter((t) => lc(t.from) === lc(d.delegator));
+  // S252 R6, R7: which listed tokens run their listed implementation at this block, and who sent the tx. Read once
+  // per tx and shared by every handler of it (S254 relay 5, item 3).
+  const evidenceIn = await assignmentEvidenceForTx(context.client, chainId, event.block, { hash: ev.txHash, from: event.transaction.from }, logs);
+  // R11 (S253): every root of the receipt's redemptions against the verified-account list, as of this block. A root
+  // with no verdict is not judged as passing.
+  const verdicts = await verifyRoots(context.client as never, {
+    chainId,
+    manager: event.log.address,
+    blockNumber: event.block.number,
+    blockHash: event.block.hash,
+    tx: { hash: ev.txHash, to: event.transaction.to ?? null, input: event.transaction.input ?? null },
+    logs,
+  });
+  const verdictOf = (root: Address): R11Verdict => verdicts.get(lc(root)) ?? { pass: false, reason: "incomplete", detail: "no verdict for this root" };
+  // S254 relay 2, ruling 4: a check that could not be completed is counted in r11_incomplete (persistent, one row per
+  // chain, tx and root, whichever handler of the tx gets there first) and a transport row is reported to Sentry once.
+  for (const [root, v] of verdicts) {
+    if (v.pass || v.reason !== "incomplete" || !v.failure) continue;
+    const id = `${chainId}-${ev.txHash}-${root}`;
+    if (await context.db.find(r11Incomplete, { id })) continue;
+    const row = { id, chainId, blockNumber: event.block.number, txHash: ev.txHash, root: root as Hex, read: v.read ?? "none", failure: v.failure, detail: v.detail };
+    await context.db.insert(r11Incomplete).values(row).onConflictDoNothing();
+    void reportR11Incomplete(row);
+  }
+  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, { ...evidenceIn, rootCheck: verdictOf });
+  // R11: this redemption's chain runs from its root delegator; failing, its delegation's terms are not read.
+  const r11 = verdictOf(rootDelegator);
+  const rootCheck = r11.pass ? null : r11.reason;
+  const bySender = assignments.filter((a) => lc(a.transfer.from) === lc(d.delegator));
+  const mine = bySender.filter((a) => a.redemptionLogIndex === ev.logIndex);
+  const ambiguousHere = bySender.filter((a) => a.redemptionLogIndex === null && Math.min(...a.candidates) === ev.logIndex);
 
   const enforcers = json(shape.enforcers);
+  // R11: no terms, and the label an unpaired action takes: (c) not determinable.
+  const read = rootCheck === null ? { enforcers, shape: shape.shape, label: shape.label } : { enforcers: [], shape: "c", label: LABEL.c };
   await context.db.insert(externalRedemptions).values({
     id: rowId(chainId, ev.txHash, ev.logIndex),
     ...ev,
@@ -150,15 +199,26 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     authority: d.authority,
     hop: hopOf(d),
     delegationHash: hash,
-    enforcers,
-    shape: shape.shape,
-    label: shape.label,
-    hadTransfer: fromEither.length > 0,
+    ...read,
+    rootCheck,
+    // S251 A1 R5: only a Transfer its terms name marks the redemption as having moved tokens; R15: a zero amount
+    // never sets possiblyMoved (src/delegation.ts redemptionFlags).
+    ...redemptionFlags(mine),
+    windowTransfers: bySender.length,
+    // S254 relay 5, item 5: Transfers stored against this redemption that set no flag by R12 or R14; the read says
+    // they do not establish that it moved tokens, not that they went to another redemption.
+    unflaggedTransfers: mine.filter((a) => a.noMovementFlag).length,
   });
 
   const pid = `${chainId}-dm-${hash}`;
   const row = await context.db.find(externalPermissions, { id: pid });
-  if (row) await context.db.update(externalPermissions, { id: pid }).set({ useCount: row.useCount + 1 });
+  const terms = rootCheck === null ? { ...shapeJson(shape), enforcers, authority: d.authority, rootDelegator } : { authority: d.authority, rootDelegator, rootCheck };
+  // R11: a permission first seen in a redemption that failed the rule carries no terms; the first redemption of it
+  // that passes gives it its terms and becomes the log it cites. A passing row is never lowered by a later failure:
+  // that redemption's own row and payments carry the failure.
+  if (row && rootCheck === null && (row.terms as { rootCheck?: string } | null)?.rootCheck)
+    await context.db.update(externalPermissions, { id: pid }).set({ ...ev, shape: shape.shape, label: shape.label, terms, useCount: row.useCount + 1 });
+  else if (row) await context.db.update(externalPermissions, { id: pid }).set({ useCount: row.useCount + 1 });
   else
     await context.db.insert(externalPermissions).values({
       id: pid,
@@ -167,31 +227,36 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
       subject: d.delegator,
       grantee: d.delegate,
       permissionId: hash,
-      shape: shape.shape,
-      label: shape.label,
-      terms: { ...shapeJson(shape), enforcers, authority: d.authority, rootDelegator },
+      shape: read.shape,
+      label: read.label,
+      terms,
       // A delegation is signed off chain; the chain shows it only when redeemed.
       status: "observed-by-use-only",
+      firstSeen: "redemption",
       useCount: 1,
     });
 
-  for (const t of fromThisHop) {
+  for (const a of [...mine, ...ambiguousHere]) {
+    const t = a.transfer;
     const tLog = logs.find((l) => l.logIndex === t.logIndex)!;
-    await context.db
-      .insert(externalPayments)
-      .values({
-        id: rowId(chainId, ev.txHash, t.logIndex),
-        ...evidence(chainId, event.block, ev.txHash, tLog, render("5-delegator-transfer", { chainId, tx: ev.txHash, rootDelegator: t.from })),
-        source: "delegation_manager",
-        payer: t.from,
-        payee: t.to,
-        token: t.token,
-        amount: t.amount,
-        permissionId: hash,
-        redemptionTx: ev.txHash,
-        redemptionLogIndex: ev.logIndex,
-      })
-      .onConflictDoNothing();
+    await context.db.insert(externalPayments).values({
+      id: rowId(chainId, ev.txHash, t.logIndex),
+      ...evidence(chainId, event.block, ev.txHash, tLog, render("5-delegator-transfer", { chainId, tx: ev.txHash, rootDelegator: t.from })),
+      source: "delegation_manager",
+      payer: t.from,
+      payee: t.to,
+      token: t.token,
+      amount: t.amount,
+      // S251 A1: only a Transfer the chain's terms name ("terms") carries its permission; a possible or ambiguous one
+      // names none: none is guessed.
+      permissionId: a.assignment === "terms" ? hash : null,
+      redemptionTx: ev.txHash,
+      redemptionLogIndex: a.redemptionLogIndex,
+      assignment: a.assignment,
+      candidateRedemptions: a.candidates,
+      unprovenBasis: a.unprovenBasis,
+      rootCheck: a.rootCheck,
+    });
   }
 });
 

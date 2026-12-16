@@ -1,10 +1,10 @@
 // R-S211-1: at startup an AUTH-class failure (HTTP 401/403) on any configured RPC leg fails the start, naming the leg
 // by env name; every other failure keeps warn-and-start (R-S200-2). The detail shape comes from the real
-// checkRpcLegs (src/rpc-check.ts), so a change to its wording fails here, not silently in production.
+// checkRpcLegs (src/api/rpc-check.ts), so a change to its wording fails here, not silently in production.
 
 import { describe, expect, it } from "vitest";
 import { enabledChains } from "../../src/chains.ts";
-import { checkRpcLegs } from "../../src/rpc-check.ts";
+import { checkRpcLegs } from "../../src/api/rpc-check.ts";
 import { authFailureMessage, authStatus } from "../../lib/rpc-auth.ts";
 
 const chains = enabledChains();

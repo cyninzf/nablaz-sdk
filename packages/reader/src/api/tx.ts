@@ -1,5 +1,5 @@
 // GET /read/:chainId/tx/:txHash, the any-hash door (R-S219-6, R-S226-4): a transaction hash resolved to the record
-// facts it anchors, built by the same fact builders as GET /read/:chainId/:address (src/read.ts), so each fact carries
+// facts it anchors, built by the same fact builders as GET /read/:chainId/:address (src/api/read.ts), so each fact carries
 // the same source, label, citation and reproducing one-liner as on the subject page. src/api/index.ts runs the queries
 // and the chain lookup; this file holds the flag, the parsing and the answer.
 //
@@ -18,21 +18,22 @@
 // Subject (R-S231-8): every fact names the address whose GET /read page carries it, taken from a column of its own
 // cited row that GET /read selects that table on (src/api/index.ts), lower-case as /feed. `subjectField` names the
 // column, so the link is read off the citation, not asserted. Both are always present; a kind without such a column
-// serves null for both and a `subjectReason`, never an absent field. Here, not in src/read.ts: src/api/** is outside
+// serves null for both and a `subjectReason`, never an absent field. Here, beside src/api/read.ts: src/api/** is outside
 // Ponder's build id (scripts/bid.mjs), so this changes no index.
 
 import { getAddress, type Hex } from "viem";
-import type { NablaLabel } from "../labels";
+import type { NablaLabel } from "./nabla-label";
 import {
   creditLineFacts,
   notDeterminableNotes,
   paymentFacts,
+  permissionEventFacts,
   permissionFacts,
   recordFacts,
   redemptionFacts,
   vaultPaymentFacts,
   type Fact,
-} from "../read";
+} from "./read";
 import { withUtc } from "./utc";
 
 export const TX_ENV = "NABLAZ_TX";
@@ -41,11 +42,11 @@ export const txEnabled = (env: Record<string, string | undefined> = process.env)
 export const TX_HASH = /^0x[0-9a-fA-F]{64}$/;
 
 /** The tables the door searches by (chain_id, tx_hash): every table whose rows GET /read renders without a chain read. */
-export const TX_SEARCHED = ["record_entries", "vault_payments", "external_permissions", "external_payments", "external_redemptions", "credit_line_events"] as const;
+export const TX_SEARCHED = ["record_entries", "vault_payments", "external_permissions", "external_permission_events", "external_payments", "external_redemptions", "credit_line_events"] as const;
 
 /** On every answer past the flag: what was searched, and what the door does not render. */
 export const TX_SCOPE_NOTE =
-  "searched: NablaZ record entries and vault payments, spend permissions and delegations (their first log), their payments and redemptions, credit-line events; ERC-8004 feedback grounding is read on the subject's own page only";
+  "searched: NablaZ record entries and vault payments, spend permissions and delegations (their first log), spend-permission approvals and revocations, their payments and redemptions, credit-line events; ERC-8004 feedback grounding is read on the subject's own page only";
 
 type Row = Record<string, any>;
 
@@ -58,6 +59,10 @@ export type TxRows = {
   creditLines: Row[];
   /** The permission rows of `payments`, by external_permissions id (as GET /read). */
   paymentPermissions: Map<string, Row>;
+  /** S251 B7: approvals and revocations with this tx hash (external_permission_events), each its own log. */
+  permissionEvents: Row[];
+  /** The permission rows of `permissionEvents`, by external_permissions id: their label and shape, and the log each cites. */
+  eventPermissions: Map<string, Row>;
 };
 
 /** What the door needs from the database and the chain, for one chain. */
@@ -66,8 +71,11 @@ export type TxDeps = {
   asOfBlock: () => Promise<bigint | null>;
   /** Every searched row with this (lowercase) tx hash on the chain. */
   rows: (txHash: Hex) => Promise<TxRows>;
-  /** The NablaZ label of an account at the read block, or null when it is not a NablaZ account on this chain. */
-  labelOf: (account: Hex, asOfBlock: bigint) => Promise<NablaLabel | null>;
+  /**
+   * The NablaZ label of an account as it stood at one log (S251 B2: never at the read block), or null when it is not
+   * a NablaZ account on this chain.
+   */
+  labelOf: (account: Hex, block: bigint, logIndex: number, asOfBlock: bigint) => Promise<NablaLabel | null>;
   /** The transaction's block; "pending" when it is in no block yet; null when the chain has no such transaction. Throws when the lookup fails. */
   txBlock: (txHash: Hex) => Promise<bigint | "pending" | null>;
 };
@@ -82,10 +90,11 @@ export const TX_SUBJECT_FIELD = {
   records: "subject",
   vaultPayments: "account",
   permissions: "subject",
+  permissionEvents: "subject",
   payments: "payer",
   redemptions: "delegator",
   creditLines: "party",
-} as const satisfies Record<Exclude<keyof TxRows, "paymentPermissions">, string>;
+} as const satisfies Record<Exclude<keyof TxRows, "paymentPermissions" | "eventPermissions">, string>;
 
 export type TxSubject = { subject: Hex; subjectField: string } | { subject: null; subjectField: null; subjectReason: string };
 /** A fact as the door serves it: the GET /read fact, unchanged, plus its subject. */
@@ -99,7 +108,7 @@ export function subjectOf(row: Row, field: string | null, reason?: string): TxSu
   return { subject: lc(v), subjectField: field };
 }
 
-/** Each row's one fact (every builder maps one row to one fact, src/read.ts), with that row's subject. */
+/** Each row's one fact (every builder maps one row to one fact, src/api/read.ts), with that row's subject. */
 function paired(rows: Row[], build: (row: Row) => Fact[], field: string | null): TxFact[] {
   return rows.map((r) => {
     const fs = build(r);
@@ -128,18 +137,27 @@ export async function readTx(
   if (asOfBlock === null) return { status: 503, body: { error: "indexer has no checkpoint for this chain yet" } };
 
   const r = await d.rows(txHash);
-  // Labels as on the subject page: an account's own record entries and its vault payments carry its NablaZ label.
-  const owners = [...new Set([...r.records.filter((e) => lc(e.writer) === lc(e.subject)).map((e) => lc(e.subject)), ...r.vaultPayments.map((p) => lc(p.account))])];
-  const labels = new Map<string, NablaLabel | null>();
-  for (const a of owners) labels.set(a, await d.labelOf(a, asOfBlock));
+  // Labels as on the subject page: an account's own record entries and its vault payments carry its NablaZ label, as
+  // it stood at each row's own log (S251 B2).
+  const labelled = [...r.records.filter((e) => lc(e.writer) === lc(e.subject)).map((e) => [lc(e.subject), e] as const), ...r.vaultPayments.map((p) => [lc(p.account), p] as const)];
+  const labels = new Map<Row, NablaLabel | null>();
+  for (const [a, row] of labelled) labels.set(row, await d.labelOf(a, BigInt(row.blockNumber), Number(row.logIndex), asOfBlock));
   const notes: string[] = [];
-  for (const [a, l] of labels) if (l?.shape === "c") notes.push(`NablaZ label for ${getAddress(a)}: ${l.label} (${l.reason})`);
+  const noted = new Set<string>();
+  for (const [a, row] of labelled) {
+    const l = labels.get(row);
+    const line = l?.shape === "c" ? `NablaZ label for ${getAddress(a)}: ${l.label} (${l.reason})` : null;
+    if (line && !noted.has(line)) notes.push(line), noted.add(line);
+  }
 
   const F = TX_SUBJECT_FIELD;
   const facts: TxFact[] = [
-    ...paired(r.records, (e) => recordFacts([e], labels.get(lc(e.subject)) ?? null), F.records),
-    ...paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(lc(p.account)) ?? null), F.vaultPayments),
+    ...paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null), F.records),
+    ...paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(p) ?? null), F.vaultPayments),
     ...paired(r.permissions, (p) => permissionFacts([p]), F.permissions),
+    // S251 B7: an approval or revocation is its own fact unless it is the log its permission row cites (then the
+    // permission fact above, or on its own tx, is that log's fact): zero or one fact per row.
+    ...r.permissionEvents.flatMap((e) => permissionEventFacts([e], r.eventPermissions).map((f) => ({ ...f, ...subjectOf(e, F.permissionEvents) }))),
     ...paired(r.payments, (p) => paymentFacts([p], r.paymentPermissions), F.payments),
     ...paired(r.redemptions, (d) => redemptionFacts([d]), F.redemptions),
     ...paired(r.creditLines, (c) => creditLineFacts([c]), F.creditLines),

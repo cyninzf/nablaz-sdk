@@ -1,5 +1,5 @@
 // The MCP server core over the reader's GET /read, shared by the stdio and Streamable HTTP doors (R-S192-1). Reads
-// only: one tool, no write, no signing, no key. The reader's JSON is returned byte for byte, after one line naming
+// only: two tools (read_subject; search_record, S254, over GET /search), no write, no signing, no key. The reader's JSON is returned byte for byte, after one line naming
 // the chain and the as-of block; a reader 4xx body as-is; a reader 5xx as a fixed text, its body logged only.
 // Until the index is ready (the reader's /ready/head, R-S202-4, S213 B1) the tool answers {"ready":false} and reads nothing.
 // R-S245-1 (dated reads): a reader that WAS current and fell behind the head gate says so on its loopback 503
@@ -20,8 +20,39 @@ export const READ_TOOL_TITLE = "Read indexed facts about an address";
 
 /** Two sentences: the source-and-label model and what a nothing-indexed note means. */
 export const READ_TOOL_DESCRIPTION =
-  "Returns every fact the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON: each fact names its source, carries a permission label of shape (a) to (e), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
+  "Returns every fact the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON: each fact names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
   "A note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain.";
+
+export const SEARCH_TOOL = "search_record";
+
+export const SEARCH_TOOL_TITLE = "Search indexed facts by amount, date, token or address prefix";
+
+/** Says plainly what it matches and what it does not: no names. */
+export const SEARCH_TOOL_DESCRIPTION =
+  "Finds indexed facts when there is no link or transaction hash, as GET /search JSON: it matches only amounts, dates, tokens and address prefixes, never names (the reader holds addresses, not company names, and does no fuzzy match). " +
+  "Give at least one of a UTC time window (from and to, at most 31 days), an amount range (amountMin and amountMax; in US dollars for the verified-standard stablecoin USDC on Arbitrum One and Base, otherwise in the token's smallest unit with token set as an address; amountMax at most 1.25 times amountMin) or a counterparty address prefix of at least 6 hex characters after 0x, matched on either side. " +
+  "Each fact is exactly the fact read_subject returns for the same entry (source, label, citation, explanations), newest first, at most 20, with more:true when there were others; nothing found is an empty list with the block each chain was checked at.";
+
+/** The parameters GET /search accepts, in its own names; nothing else is passed (no name parameter exists). */
+export const SEARCH_INPUT = z
+  .object({
+    chainId: z.number().int().positive().optional().describe("EVM chain id, for example 42161 (Arbitrum One), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea); omitted: every served chain"),
+    from: z.string().optional().describe("Window start, a UTC date YYYY-MM-DD (its first second) or time YYYY-MM-DDTHH:MM[:SS]Z; give with to"),
+    to: z.string().optional().describe("Window end, a UTC date YYYY-MM-DD (its last second) or time; at most 31 days after from"),
+    amountMin: z.union([z.string(), z.number()]).optional().describe('Lowest amount, inclusive: dollars such as "12" or "0.01" (USDC), or the token\'s smallest unit when token is a non-listed address'),
+    amountMax: z.union([z.string(), z.number()]).optional().describe("Highest amount, inclusive, at most 1.25 times amountMin; an exact amount is amountMin = amountMax"),
+    token: z.string().optional().describe("USDC (the verified-standard list) or a token address"),
+    counterparty: z.string().optional().describe("An address prefix, 0x and at least 6 hex characters, matched against either party of a fact"),
+  })
+  .strict();
+
+/** The GET /search path and query for the tool's arguments, in the reader's parameter names. */
+export function searchPath(args: z.infer<typeof SEARCH_INPUT>): string {
+  const q = new URLSearchParams();
+  if (args.chainId !== undefined) q.set("chain", String(args.chainId));
+  for (const k of ["from", "to", "amountMin", "amountMax", "token", "counterparty"] as const) if (args[k] !== undefined) q.set(k, String(args[k]));
+  return `/search?${q.toString()}`;
+}
 
 /** How much of a reader error body the server-side log keeps. */
 const LOGGED_BODY_MAX = 2_000;
@@ -124,6 +155,41 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       const { asOfBlock, current, asOf } = JSON.parse(body) as { asOfBlock?: string; current?: boolean; asOf?: string };
       // R-S245-1: the line says not current whenever the body does; its time is the body's asOf, never the clock.
       const line = current === false ? `chain ${chainId}, as of block ${asOfBlock}, NOT CURRENT: indexed as of ${asOf}` : `chain ${chainId}, as of block ${asOfBlock}`;
+      return { content: [{ type: "text", text: line }, { type: "text", text: body }] };
+    },
+  );
+  server.registerTool(
+    SEARCH_TOOL,
+    {
+      title: SEARCH_TOOL_TITLE,
+      description: SEARCH_TOOL_DESCRIPTION,
+      inputSchema: SEARCH_INPUT,
+      annotations: { title: SEARCH_TOOL_TITLE, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (args) => {
+      const path = searchPath(args);
+      const url = new URL(path, base);
+      const readiness = await readerReadiness(base, get);
+      if (readiness === "unreachable") return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
+      // As the tx door: a reader behind the head gate is not ready here (no dated search).
+      if (readiness !== "ready") return { isError: true, content: [{ type: "text" as const, text: `GET /search: HTTP 503 ${NOT_READY_BODY}` }, { type: "text" as const, text: NOT_READY_BODY }] };
+      let res: Response;
+      try {
+        res = await get(url);
+      } catch (e) {
+        console.error(`reader unreachable on GET /search: ${String(e)}`);
+        return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
+      }
+      const body = await res.text();
+      if (res.status >= 500) logReaderError(res.status, "/search", body);
+      if (!res.ok) {
+        const text = res.status >= 500 ? `reader error (status ${res.status})` : body;
+        return { isError: true, content: [{ type: "text", text: `GET /search: HTTP ${res.status}` }, { type: "text", text }] };
+      }
+      const { chains, asOfBlock, facts, more } = JSON.parse(body) as { chains?: number[]; asOfBlock?: Record<string, string>; facts?: unknown[]; more?: boolean };
+      // In the body's own chain order (an object's integer keys would come back sorted).
+      const at = (chains ?? Object.keys(asOfBlock ?? {}).map(Number)).map((c) => `chain ${c} as of block ${asOfBlock?.[String(c)]}`).join(", ");
+      const line = `${facts?.length ?? 0} fact${facts?.length === 1 ? "" : "s"} found${more ? " (more not shown)" : ""}; ${at}`;
       return { content: [{ type: "text", text: line }, { type: "text", text: body }] };
     },
   );

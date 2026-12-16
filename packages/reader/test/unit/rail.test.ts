@@ -1,9 +1,9 @@
 // S243 rulings 1–3: the EIP-3009 rail. railSettlement (src/derive.ts) over PAY_TX's real receipt (Base, captured
-// verbatim in test/fixtures/s243-pay-tx-receipt.json), and the served fact (src/read.ts railFacts).
+// verbatim in test/fixtures/s243-pay-tx-receipt.json), and the served fact (src/api/read.ts railFacts).
 import { getAddress, pad, type Address, type Hex } from "viem";
 import { describe, expect, it } from "vitest";
 import { AUTHORIZATION_USED_TOPIC, ENTRY_POINTS, TRANSFER_TOPIC, USER_OPERATION_EVENT_TOPIC, railSettlement, type ReceiptLog } from "../../src/derive";
-import { RAIL_LABEL, RAIL_SHAPE, RAIL_SOURCE, cShare, railFacts } from "../../src/read";
+import { RAIL_LABEL, RAIL_SHAPE, RAIL_SOURCE, cShare, railFacts } from "../../src/api/read";
 import payTx from "../fixtures/s243-pay-tx-receipt.json" with { type: "json" };
 
 const USDC = getAddress("0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913");
@@ -118,7 +118,7 @@ describe("railFacts: the served settlement fact (ruling 1)", () => {
     expect(f!.source).toBe(RAIL_SOURCE);
     expect(f!.label).toBe(RAIL_LABEL);
     expect(f!.shape).toBe(RAIL_SHAPE);
-    expect(f!.cite).toEqual({ chainId: 8453, block: "66159019", tx: payTx.txHash, logIndex: 147 });
+    expect(f!.cite).toEqual({ chainId: 8453, block: "66159019", time: "1", tx: payTx.txHash, logIndex: 147 });
     expect(f!.terms).toMatchObject({
       rail: "EIP-3009",
       authorizer: HOT.toLowerCase(),

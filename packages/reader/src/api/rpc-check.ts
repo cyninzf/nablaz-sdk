@@ -4,8 +4,8 @@
 // lives) and the key are never printed. Plain fetch, one attempt per call, no retries: a leg that needs a retry at
 // boot is reported, not hidden.
 
-import type { EnabledChain } from "./chains.ts";
-import { redactUrls, type RpcLeg } from "./rpc.ts";
+import type { EnabledChain } from "../chains.ts";
+import { redactUrls, type RpcLeg } from "../rpc.ts";
 
 export type LegCheck = { chain: string; leg: RpcLeg; env: string; host: string; ok: boolean; head?: bigint; detail?: string };
 

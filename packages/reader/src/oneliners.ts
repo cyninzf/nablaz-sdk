@@ -2,8 +2,10 @@
 // Every line of §6.4b at nablaz-protocol 9ece0f1964cc0de6e8ac53d901ce6cad4190ab93 (proto #333, S224) has a renderer
 // here; a renderer for one of the two-record lines (1) and (8) prints one command per record, newline-joined.
 // test/unit/oneliners.test.ts renders each with its placeholders and diffs against
-// test/fixtures/s3-6.4b-oneliners.txt. The `reproduce` column of the external tables and the `reproduce`
+// test/fixtures/s3-6.4b-oneliners.txt. NablaRecordV3's line (S248) is the one renderer §6.4b does not print yet. The `reproduce` column of the external tables and the `reproduce`
 // field of every /read fact come from this module. RPC URLs stay as shell variables, never values.
+
+import { RECORD_V3_ARBITRUM } from "./chains.ts";
 
 const RECORD = "0x80E937f9DEf48060308Ee00EC279d8448d4775b0";
 /**
@@ -28,6 +30,18 @@ const USDC: Record<number, string> = {
 const NABLA_FROM = "516635327";
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 const CONTROLLER_ROTATED = "0x9ff442701a7d3d6cc2fbf267a38248c62a68a4d4a432a3ee001313c3285ec170";
+
+/**
+ * NablaRecordV3 (S248, record-v3.md §7): not in §6.4b, which predates it. A V3 row renders its own line with V3's event
+ * and its 32-byte subject topic. The address and from-block are RECORD_V3_ARBITRUM's (src/chains.ts).
+ */
+const RECORD_V3 = RECORD_V3_ARBITRUM.address;
+const RECORD_V3_FROM = String(RECORD_V3_ARBITRUM.startBlock);
+const RECORD_ENTRY_V3_SIG =
+  "RecordEntryV3(bytes32 indexed subject,bytes32 indexed kind,bytes32 indexed writer,bytes32 writerAuth,bytes32 counterparty,bytes32 counterpartyAuth,bytes32 policyHash,uint32 policyVersion,address asset,uint256 amount,bytes32 amountCommitment,bytes32 obligationRef,bytes32 source,uint64 occurredAt,int32 digestAlg,bytes32 evidenceDigest,address citesRecord,bytes32 citesSubject,uint64 citesSeq,uint64 time,uint64 seq)";
+/** A subject as V3's topic1: an address left-padded to 32 bytes, a key or set id as is. */
+const v3Topic = (subject: string | undefined) =>
+  subject === undefined ? "<SUBJECT_ID>" : /^0x[0-9a-fA-F]{40}$/.test(subject) ? `0x${"0".repeat(24)}${subject.slice(2).toLowerCase()}` : subject.toLowerCase();
 
 const RECORD_ENTRY_SIG =
   "RecordEntry(address indexed subject,bytes32 indexed kind,address indexed writer,bytes32 writerAuth,address counterparty,bytes32 counterpartyAuth,bytes32 policyHash,uint32 policyVersion,address asset,uint256 amount,bytes32 amountCommitment,bytes32 obligationRef,bytes32 source,uint64 time,uint64 seq)";
@@ -93,7 +107,9 @@ const creditLine = (v: V, sig: string) =>
 /** One renderer per §6.4b command line, in section order. Keys name the line: (section)-(what). */
 export const ONELINERS = {
   "1-record-entries": (v: V) =>
-    recordsOf(v.record)
+    v.record !== undefined && v.record.toLowerCase() === RECORD_V3.toLowerCase()
+      ? `cast logs --rpc-url ${rpc(v.chainId)} --from-block ${RECORD_V3_FROM} --address ${RECORD_V3} "${RECORD_ENTRY_V3_SIG}" ${v3Topic(v.subject)}`
+      : recordsOf(v.record)
       .map(([address, from]) => `cast logs --rpc-url ${rpc(v.chainId)} --from-block ${from} --address ${address} "${RECORD_ENTRY_SIG}" ${v.subject ?? "<SUBJECT>"}`)
       .join("\n"),
   "2-authorization-used": (v: V) =>

@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Address, PublicClient } from "viem";
-import { bindingAt } from "../../src/grounding-rpc";
+import { bindingAt } from "../../src/api/grounding-rpc";
 
 const REGISTRY = "0x8004a169fb4a3325136eb29fa0ceb6d2e539a432" as Address;
 const ZERO = "0x0000000000000000000000000000000000000000";

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+// Provenance of test/fixtures/record-v3/capture.jsonl (S248). Not part of nablaz-protocol: a test file added to a local
+// checkout of nablaz-protocol at b459c3092545de95b3077633478ef9e8b6dc4d65 (branch s248/record-v3; submodules at their
+// pins, OZ v5.6.1 5fd1781b), as test/stack3/v3/ReaderCapture.t.sol, and run with
+//   forge test --match-test test_capture_readerFixtures
+// It drives NablaRecordV3 through the fork suite's scenarios on forge's local EVM (no RPC, no chain transaction) and
+// writes every log the contract emitted to deployments/reader-capture.jsonl. Addresses are local-EVM addresses, not
+// the CREATE2 predictions; "step" stands in for a block (each step is one call, 12 s apart).
+import {Vm} from "forge-std/Test.sol";
+import {ERC7913WebAuthnVerifier} from "@openzeppelin-v5.6.1/contracts/utils/cryptography/verifiers/ERC7913WebAuthnVerifier.sol";
+import {NablaRecordV3} from "../../../src/record/NablaRecordV3.sol";
+import {IRecordWriter} from "../../../src/record/IRecordWriter.sol";
+import {RecordKinds} from "../../../src/record/RecordKinds.sol";
+import {NablaRecordV3Test} from "./NablaRecordV3.t.sol";
+
+contract ReaderCapture is NablaRecordV3Test {
+    string constant OUT = "deployments/reader-capture.jsonl";
+    uint256 step;
+
+    function _cap(string memory name) internal {
+        Vm.Log[] memory l = vm.getRecordedLogs();
+        for (uint256 i; i < l.length; ++i) {
+            string memory topics = "[";
+            for (uint256 j; j < l[i].topics.length; ++j) {
+                topics = string.concat(topics, j == 0 ? "" : ",", '"', vm.toString(l[i].topics[j]), '"');
+            }
+            topics = string.concat(topics, "]");
+            vm.writeLine(
+                OUT,
+                string.concat(
+                    '{"step":', vm.toString(step), ',"name":"', name, '","logIndex":', vm.toString(i),
+                    ',"timestamp":', vm.toString(block.timestamp),
+                    ',"address":"', vm.toString(l[i].emitter), '","topics":', topics, ',"data":"', vm.toString(l[i].data), '"}'
+                )
+            );
+        }
+        ++step;
+        vm.warp(block.timestamp + 12);
+    }
+
+    function _meta(address holder, bytes32 ps, bytes32 bs) internal {
+        string memory m = string.concat('{"meta":{"v3":"', vm.toString(address(v3)), '","v2":"', vm.toString(RECORD_V2));
+        m = string.concat(m, '","verifier":"', vm.toString(waVerifier), '","holder":"', vm.toString(holder));
+        m = string.concat(m, '","passkeySubject":"', vm.toString(ps), '","businessSubject":"', vm.toString(bs));
+        m = string.concat(m, '","bank":"', vm.toString(bank), '","relayer":"', vm.toString(relayer), '"}}');
+        vm.writeLine(OUT, m);
+    }
+
+    function test_capture_readerFixtures() public {
+        if (vm.exists(OUT)) vm.removeFile(OUT);
+        vm.recordLogs();
+        // a fresh record and verifier, so their setup logs are captured too
+        v3 = _fresh();
+        _cap("deploy.record");
+        waVerifier = address(new ERC7913WebAuthnVerifier());
+        _listVerifier(v3, safe, waVerifier, 64, P256_WEBAUTHN);
+        _cap("verifier.listed");
+
+        // 1. EOA direct: entry with evidence, occurredAt in the future of the anchor (R6 flag)
+        address holder = vm.addr(EOA_KEY);
+        bytes32 s = _id(holder);
+        NablaRecordV3.EntryV3 memory e = _entry(s, "eoa");
+        vm.prank(holder);
+        v3.writeEntry(e);
+        _cap("eoa.write.evidence");
+        e = _entry(s, "future");
+        e.occurredAt = uint64(block.timestamp + 3600);
+        vm.prank(holder);
+        v3.writeEntry(e);
+        _cap("eoa.write.occurredAfterAnchor");
+        // no evidence, no claimed time
+        e = _entry(s, "bare");
+        (e.digestAlg, e.evidenceDigest, e.occurredAt) = (0, bytes32(0), 0);
+        vm.prank(holder);
+        v3.writeEntry(e);
+        _cap("eoa.write.noEvidence");
+
+        // 2. a V2 entry for the same address, then V3 cites: into V2, into V3, into a foreign emitter
+        IRecordWriter.Entry memory e2;
+        e2.subject = holder;
+        e2.kind = RecordKinds.PAY;
+        e2.counterparty = payee;
+        e2.amount = 7;
+        vm.prank(holder);
+        rec2.write(e2);
+        _cap("v2.write");
+        e = _entry(s, "citesV2");
+        (e.citesRecord, e.citesSubject, e.citesSeq) = (RECORD_V2, s, 0);
+        vm.prank(holder);
+        v3.writeEntry(e);
+        _cap("eoa.cite.v2");
+        e = _entry(s, "citesV3");
+        (e.citesRecord, e.citesSubject, e.citesSeq) = (address(v3), s, 0);
+        vm.prank(holder);
+        v3.writeEntry(e);
+        _cap("eoa.cite.v3");
+        e = _entry(s, "citesForeign");
+        (e.citesRecord, e.citesSubject, e.citesSeq) = (makeAddr("foreign emitter"), keccak256("x"), 99);
+        vm.prank(holder);
+        v3.writeEntry(e);
+        _cap("eoa.cite.foreign");
+
+        // 3. passkey alone: first signed write (genesis + entry), then a second
+        Signer memory k = _pk(PK1);
+        bytes32 ps = v3.subjectOf(k.id);
+        _writeSigned(_entry(ps, "pk.first"), 1, _l(k), _l(k), relayer);
+        _cap("passkey.write.first");
+        _writeSigned(_entry(ps, "pk.next"), 1, _l(k), _l(k), relayer);
+        _cap("passkey.write.next");
+
+        // 4. business 2-of-3, then recovery (backup + org replace the lost holder key)
+        Signer[] memory set = _bizSet();
+        bytes32 bs = _setId(2, set);
+        _writeSigned(_entry(bs, "biz.first"), 2, set, _l(set[0], set[2]), relayer);
+        _cap("business.write.first");
+        Signer[] memory next = _l(_pk(PK3), _pk(PK2), _eoa(ORG_KEY));
+        bytes[] memory nm = _members(next);
+        NablaRecordV3.Auth memory ca = _auth(2, set, _l(_pk(PK2), _eoa(ORG_KEY)), v3.setChangeDigest(bs, v3.setHash(2, nm)));
+        vm.prank(relayer);
+        v3.changeSet(bs, 2, nm, ca);
+        _cap("business.changeSet.recovery");
+        _writeSigned(_entry(bs, "biz.afterRecovery"), 2, next, _l(_pk(PK3), _eoa(ORG_KEY)), relayer);
+        _cap("business.write.afterRecovery");
+
+        // 5. consent: the passkey subject consents to the bank; the bank writes; the subject revokes by signature
+        bytes32 cid = keccak256("reader-capture-consent");
+        _openConsent(ps, _id(bank), cid, 1, _l(k), _l(k));
+        _cap("consent.register");
+        NablaRecordV3.EntryV3 memory be = _entry(ps, "bank"); // built first: its sha256 call would take the prank
+        vm.prank(bank);
+        v3.writeUnderConsent(be, cid);
+        _cap("consent.bank.write");
+        NablaRecordV3.Auth memory ra = _auth1(k, v3.revokeConsentDigest(ps, cid));
+        vm.prank(relayer);
+        v3.revokeConsentSigned(ps, cid, ra);
+        _cap("consent.revoke");
+
+        // 6. a V2 entry naming KEY_SET_CHANGED (V2 does not refuse the name): R5 counts it only from V3
+        e2.kind = RecordKinds.KEY_SET_CHANGED;
+        vm.prank(holder);
+        rec2.write(e2);
+        _cap("v2.write.keySetChangedName");
+
+        _meta(holder, ps, bs);
+    }
+}

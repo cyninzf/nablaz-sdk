@@ -9,10 +9,10 @@
 // read at exactly the transfer's block, never later.
 
 import { getAddress, hexToBigInt, parseAbi, type Address, type Hex, type PublicClient } from "viem";
-import { IdentityRegistryAbi } from "./external-abis.ts";
-import { AGENT_WALLET_KEY_TOPIC } from "./oneliners.ts";
-import { TRANSFER_TOPIC } from "./delegation.ts";
-import type { Binding, RaterTransfer } from "./read.ts";
+import { IdentityRegistryAbi } from "../external-abis.ts";
+import { AGENT_WALLET_KEY_TOPIC } from "../oneliners.ts";
+import { TRANSFER_TOPIC } from "../delegation.ts";
+import type { Binding, GroundingPayment, RaterTransfer } from "./read.ts";
 
 const ownerOfAbi = parseAbi(["function ownerOf(uint256 tokenId) view returns (address)"]);
 
@@ -20,9 +20,41 @@ const METADATA_SET_TOPIC: Hex = "0x2c149ed548c6d2993cd73efe187df6eccabe4538091b3
 const ZERO = "0x0000000000000000000000000000000000000000";
 const pad32 = (a: string) => `0x${a.slice(2).toLowerCase().padStart(64, "0")}` as Hex;
 
-type RawLog = { address: Address; topics: Hex[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex };
+type RawLog = { address: Address; topics: Hex[]; data: Hex; blockNumber: Hex; transactionHash: Hex; logIndex: Hex; blockTimestamp?: Hex };
 
-/** eth_getLogs over [from, to], halving the range whenever the RPC refuses it (result caps, range caps). */
+/** Every error in a cause chain (viem nests the RPC's answer as `cause`), at most 8 deep. */
+function causeChain(e: unknown): Record<string, unknown>[] {
+  const out: Record<string, unknown>[] = [];
+  for (let x = e, d = 0; d < 8 && typeof x === "object" && x !== null; d++, x = (x as { cause?: unknown }).cause) out.push(x as Record<string, unknown>);
+  return out;
+}
+
+/** A rate limit, quota or capacity refusal: retrying smaller ranges only spends more of it. */
+const RATE_LIMIT_TEXT = /rate.?limit|too many requests|request (count|rate)|requests? per (second|minute|day)|credits?|compute units|capacity|throughput|quota/i;
+/** A refusal of the range or the result's size. */
+const RANGE_TEXT =
+  /block range|range (is )?too (large|wide|big)|limited to [\d,]+ (block )?range|exceed(s|ed)? (the )?(max(imum)?|limit) (block )?range|more than [\d,]+ (results|logs|blocks)|too many (results|logs)|response size|query timeout|query returned more than|log(s)? (response|result) (size|limit)/i;
+
+/**
+ * S251: an RPC's refusal of a range or a result size (result caps, range caps, a response too large, a query timeout).
+ * Only these are worth a smaller range; any other error (auth, a node down) fails at once. S251 B5: a rate limit never
+ * splits: an HTTP 429 or a JSON-RPC 429 anywhere in the cause chain, or rate-limit or quota text, is not a range
+ * refusal, whatever else it says, and -32005 or "limit exceeded" alone is not enough (providers use both for rate
+ * limits); the text must name a range or a result size.
+ */
+export function isRangeRefusal(e: unknown): boolean {
+  const chain = causeChain(e);
+  if (chain.some((x) => x.status === 429 || x.code === 429)) return false;
+  const text = chain
+    .flatMap((x) => [x.message, x.shortMessage, x.details, typeof x.body === "string" ? x.body : x.body ? JSON.stringify(x.body) : undefined])
+    .filter((t): t is string => typeof t === "string")
+    .concat(typeof e === "string" ? [e] : [])
+    .join("\n");
+  if (RATE_LIMIT_TEXT.test(text)) return false;
+  return RANGE_TEXT.test(text);
+}
+
+/** eth_getLogs over [from, to], halving the range whenever the RPC refuses it for its size (isRangeRefusal). */
 async function getLogsSplit(client: PublicClient, filter: { address?: Address; topics: (Hex | null)[] }, from: bigint, to: bigint): Promise<RawLog[]> {
   try {
     return (await client.request({
@@ -30,7 +62,7 @@ async function getLogsSplit(client: PublicClient, filter: { address?: Address; t
       params: [{ ...filter, fromBlock: `0x${from.toString(16)}`, toBlock: `0x${to.toString(16)}` } as never],
     })) as RawLog[];
   } catch (e) {
-    if (to - from < 1n) throw e;
+    if (to - from < 1n || !isRangeRefusal(e)) throw e;
     const mid = (from + to) / 2n;
     return [...(await getLogsSplit(client, filter, from, mid)), ...(await getLogsSplit(client, filter, mid + 1n, to))];
   }
@@ -50,7 +82,25 @@ export async function transfersFrom(client: PublicClient, chainId: number, from:
       block: hexToBigInt(l.blockNumber),
       tx: l.transactionHash,
       logIndex: Number(hexToBigInt(l.logIndex)),
+      // S251 B6: the block's time when the RPC includes it in the log (newer nodes do); else the caller reads it.
+      ...(typeof l.blockTimestamp === "string" ? { time: hexToBigInt(l.blockTimestamp) } : {}),
     }));
+}
+
+/**
+ * S251 B6: a qualifying payment's citation with its block's time. Only the payments groundingTransfers kept are timed
+ * (never every transfer of the rater); a block is read only when the log did not carry its time, once per block
+ * through `cache` (shared across one request).
+ */
+export async function withPaymentTimes(client: PublicClient, payments: GroundingPayment[], cache: Map<bigint, Promise<bigint>>): Promise<GroundingPayment[]> {
+  return Promise.all(
+    payments.map(async (p) => {
+      if (p.fact.cite.time !== undefined) return p;
+      if (!cache.has(p.block)) cache.set(p.block, client.getBlock({ blockNumber: p.block }).then((b) => b.timestamp));
+      const time = (await cache.get(p.block)!).toString();
+      return { ...p, fact: { ...p.fact, cite: { ...p.fact.cite, time } } };
+    }),
+  );
 }
 
 /** Every address `agentId`'s agentWallet has held up to `toBlock` (MetadataSet with the agentWallet key). */

@@ -96,6 +96,15 @@ describe("settlement pairing (P0-1) and batch-aware counts (R-D2B-6)", () => {
     expect(pairTransfer(logs, USDC, v1, 4)).toBeNull();
   });
 
+  // S254 relay 4, item 5.
+  it("a malformed paired Transfer (data '0x', a short word, four topics) is skipped: null, never a throw, never the next Transfer", () => {
+    const good = xfer(v1, 9n, 6);
+    for (const bad of [{ ...xfer(v1, 5n, 4), data: "0x" as Hex }, { ...xfer(v1, 5n, 4), data: "0x05" as Hex }, { ...xfer(v1, 5n, 4), topics: [...xfer(v1, 5n, 4).topics, pad("0x01", { size: 32 })] }]) {
+      expect(() => pairTransfer([auth(v1, 3), bad, good], USDC, v1, 3)).not.toThrow();
+      expect(pairTransfer([auth(v1, 3), bad, good], USDC, v1, 3)).toBeNull();
+    }
+  });
+
   it("counts settlements per log, only for known vaults", () => {
     const isVault = (a: Address) => [v1, v2].map((x) => x.toLowerCase()).includes(a.toLowerCase());
     expect(vaultSettlementsInReceipt(logs, USDC, isVault)).toEqual([3, 5]);

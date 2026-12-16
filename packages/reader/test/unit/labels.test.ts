@@ -24,7 +24,8 @@ import {
   type Caveat,
 } from "../../src/delegation";
 import { AgentCreditLineAbi, SpendPermissionManagerAbi } from "../../src/external-abis";
-import { LABEL, attestationLabel, canonicalLineage, initialMandateOf, isCanonicalMandate, nablaLabel, renderB, shapeOfDelegation, shapeOfSpm, type SpendPermission } from "../../src/labels";
+import { LABEL, attestationLabel, initialMandateOf, renderB, shapeOfDelegation, shapeOfSpm, type SpendPermission } from "../../src/labels";
+import { canonicalLineage, isCanonicalMandate, nablaLabel } from "../../src/api/nabla-label";
 
 const fixture = (name: string) => JSON.parse(readFileSync(new URL(`../fixtures/${name}`, import.meta.url), "utf8"));
 
@@ -194,6 +195,15 @@ describe("R-S189-3 AMENDED 2 precedence and AMENDED 3 rendering", () => {
     // Top-level caveats apply to every group.
     expect(label([limited(1), wrapper([[exact()], [exact(), limited(4)]])])).toBe(LABEL.bOnce);
     expect(label([cv(E.LogicalOrWrapper, "0x1234")])).toBe(LABEL.c);
+  });
+  it("S251: mixed (a)/(b) groups give the same shape and label whatever order the wrapper lists them in", () => {
+    const ab = shapeOfDelegation([wrapper([[period()], [exact(), limited(2)]])]);
+    const ba = shapeOfDelegation([wrapper([[exact(), limited(2)], [period()]])]);
+    expect(ba.label).toBe(ab.label);
+    expect(ba.label).toBe("any of {(a) allowance, per period; (b) exact execution, 2 times}");
+    // The weaker of the two: an amount bound with any call is weaker than one exact call.
+    expect([ab.shape, ba.shape]).toEqual(["a", "a"]);
+    expect(ba.anyOf!.map((r) => r.shape)).toEqual(["a", "b"]);
   });
 });
 

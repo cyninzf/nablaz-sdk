@@ -8,8 +8,9 @@ description: Read what an address was allowed to spend, what it spent and under 
 The reader rebuilds, from public logs, the permission and payment facts about one address on one chain.
 `GET /read/:chainId/:address` returns them (`packages/reader/src/api/index.ts`). Every fact names its
 source, carries a permission label, and cites the block, transaction and log index of its evidence with a
-command that returns the same log from any RPC (`packages/reader/src/read.ts`, `Fact`). The reader holds no
-key and writes nothing. The MCP server has one tool, and it only reads (`packages/mcp/src/server.ts`).
+command that returns the same log from any RPC (`packages/reader/src/api/read.ts`, `Fact`). The reader holds no
+key and writes nothing. The MCP server has two tools, `read_subject` and `search_record`, and both only read
+(`packages/mcp/src/server.ts`).
 
 Use the facts as evidence and state them with their source and label. Do not turn them into a judgement
 of the address.
@@ -26,6 +27,16 @@ Base the reader indexes only the third-party sources; on OP Mainnet, only the Co
 the MetaMask DelegationManager; on Polygon and Linea, only the MetaMask DelegationManager. A read on those chains names
 every other source as not on that chain (`packages/reader/src/chains.ts`, R-S189-1, R-S221-8, S230). Any other chain
 id returns HTTP 404 with `{"error":"chain <id> is not read here"}`.
+
+## Finding an entry without a link: `search_record`
+
+When someone has no address or hash, only an amount, a date or part of an address ("about $12 last Tuesday", a
+screenshot), call `search_record` (`GET /search`, `docs/reader/search.md`). It matches amounts, dates, tokens and
+address prefixes, never names: the reader holds addresses, not company names. Give at least one of `from` and `to`
+(UTC, at most 31 days), `amountMin` and `amountMax` (dollars for USDC on Arbitrum One and Base; `amountMax` at most
+1.25 times `amountMin`), or `counterparty` (`0x` and at least 6 hex characters, matched on either party). Each fact it
+returns is the fact `read_subject` serves for the same entry, newest first, at most 20, with `"more": true` when there
+were others; an empty `facts` list with `asOfBlock` means nothing matched at those blocks. Do not guess a match.
 
 ## How to call it
 
@@ -81,18 +92,32 @@ The response (`packages/reader/src/api/index.ts`):
 | `selfDealing` | NablaZ accounts only, otherwise `null` |
 | `exposure` | NablaZ accounts only, otherwise `null` |
 | `cShare` | per token: how many of this read's payment facts, and how much of their value, are labelled (c), over all of them; never summed across tokens (R-S190-3) |
-| `notes` | every source with nothing indexed, and every fact that is not determinable, written as text |
+| `authorityEpoch` | only when the address advanced its authority epoch on `NablaRecordV3`: `epoch`, each advance with its `cite`, and `meaning` (below) |
+| `notes` | every source with nothing indexed, and every fact that is not determinable, written as text. Each record contract (`NablaRecord`, `NablaRecordV2`, `NablaRecordV3`) is noted on its own |
+
+**Key and set subjects (`NablaRecordV3`).** The address argument also takes a 32-byte id: an address's left-padded
+form reads the same rows as the address; any other 32-byte value is a key or set subject. A key subject's id is
+`keccak256(verifier ‖ key)` (a passkey), a set's is `keccak256(abi.encode(SET_DOMAIN, threshold, members))`. For an
+id the body carries `subject`, `subjectForm: "key-or-set"`, `chainId`, `asOfBlock`, `signers`, `facts` and `notes`.
+`signers` gives the genesis set, each set change in order, the `current` set and `authorityEpoch` (the number of set
+changes). A key member whose verifier is the listed P-256 WebAuthn verifier also gives `webPublicKeyId`, the web
+sign-in's id for the same passkey. When the genesis preimage does not hash to the id, the reader refuses to display the
+subject (HTTP 422); relay that refusal, never a set you assembled yourself.
+
+**`authorityEpoch` means** that signatures the subject gave and never submitted (consents and revokes it signed as
+subject, consented entries it signed as writer, closes it signed as an obligation's opener) no longer work. Nothing
+on the record changed: no entry, no consent, no open obligation. Never call it a revocation or a key change.
 
 ## Reading a fact
 
 Each fact has `source`, `label`, `shape`, `terms`, `cite` (`chainId`, `block`, `tx`, `logIndex`) and
-`reproduce` (`packages/reader/src/read.ts`). The `source` values:
+`reproduce` (`packages/reader/src/api/read.ts`). The `source` values:
 
 | `source` | Row | Label it carries |
 |---|---|---|
-| `nablaz:record` | a `RecordEntry` about the address | the account's NablaZ label if the account wrote it; otherwise (e), naming the writer |
+| `nablaz:record` | a `RecordEntry` (v1, V2) or `RecordEntryV3` about the subject; `terms.emitter` names the record contract | v1/V2: the account's NablaZ label if a NablaZ account wrote it about itself; (f), naming the writer, if any other address wrote it about itself; otherwise (e), naming the writer. V3: (f) if the subject wrote it, otherwise (e); never a NablaZ account label |
 | `nablaz:vault_payment` | a grantee-vault settlement: USDC `AuthorizationUsed` paired with its `Transfer` | the account's NablaZ label, or (c) when the account has no NablaZ label |
-| `coinbase:spend_permission` | a `SpendPermissionApproved` (status and use count included) | `(a) allowance, per period` |
+| `coinbase:spend_permission` | the first log that named the permission (usually its `SpendPermissionApproved`). `terms.status` is what that log shows; `terms.currentStatus` is the latest approval or revocation indexed, each of which is also its own `coinbase:spend_permission_approval` / `_revocation` fact; use count included | `(a) allowance, per period` |
 | `coinbase:spend_permission_payment` | a `SpendPermissionUsed` | its permission's label |
 | `metamask:delegation` | a redeemed delegation, with every caveat decoded | its shape from the caveats |
 | `metamask:delegation_payment` | an ERC-20 `Transfer` from the delegator in a redemption's transaction | its delegation's label, or (c) if that delegation row is not indexed |
@@ -105,12 +130,39 @@ the chain's variable: `$ARB_ONE_RPC_URL` (42161), `$BASE_RPC_URL` (8453), `$POLY
 the account's `PAY_AUTHORIZED` entry, where it reserved funds into the vault, and the USDC settlement
 transaction. A settlement writes no `NablaRecord` entry (README, "What it writes").
 
+**Record facts name their record.** One read can hold entries from `NablaRecord`, `NablaRecordV2` and
+`NablaRecordV3`. Say which one each entry came from (`terms.emitter`). `seq` is per record: V2's seq 0 and V3's seq 0
+are two entries. Order across records by block and log index, never by seq.
+
+**The hand-off to `NablaRecordV3` is one-way.** Once an account's v1/V2 `IMPLEMENTATION_CHANGED` names an
+implementation whose `RECORD()` is V3, its authority continues on V3 only. A return from V3 to V2 is not supported:
+a later v1/V2 authority entry (a `DEPENDENCY_SET`, a `GRANT_SET`, and so on) is served with `terms.authority` saying it
+is kept and not counted, and it never chooses the account's mandate. A vault payment names the mandate the indexer
+used in `terms.authorization.envelopeMandate`. Relay both as written; never present a V2 authority entry after the
+hand-off as the account's current authority.
+
+The `NablaRecordV3` coverage note can carry what the chain shows at the read's block: `(no code at this address at
+this block: not deployed)`, `(the code at this address at this block is not NablaRecordV3's)`, or `(deployment not
+determined: the code read failed)`. Relay it as written. Without one, the record is deployed at that block.
+
+A V3 entry's `terms` add:
+
+- `evidence`: `no evidence stated`, or `evidence stated, not checked` with `digestAlg` and `evidenceDigest`. The
+  reader holds no evidence octets. Never say the evidence was verified, and never let it change how you present the
+  label.
+- `occurredAt`: `null`, or the writer's `claimed` time beside the record's `anchorTime`, with `afterAnchor`. It is a
+  claim; the anchor time is the record's.
+- `cites` (when the entry cites one): into V2 or V3, `checkedAtWrite: true`, with the cited entry on the same chain
+  when it is indexed; into any other contract, `unresolved pointer, not checked`.
+- `writerAuthNote` (when `writerAuth` is the `OPENER_CLOSE` marker): the record's close functions emit it, no consent
+  can carry that id, and a direct writer may also choose it. Do not infer from it how the entry was written.
+
 In a vault payment, `terms.submitter` is the address that sent the settlement transaction. It is not the
 counterparty. The counterparty is `terms.payee`, the `Transfer` recipient (README).
 
-## The five label shapes
+## The six label shapes
 
-Every label has one of five shapes (`packages/reader/src/labels.ts`, `LABEL`; R-S189-3 AMENDED 3):
+Every label has one of six shapes (`packages/reader/src/labels.ts`, `LABEL`; R-S189-3 AMENDED 3; (f) S248):
 
 - **(a) allowance.** The amount is bounded. The label lists how: per period, total, per call, per
   execution or streamed, for example `(a) allowance, per period`. A NablaZ account whose implementation is
@@ -127,6 +179,10 @@ Every label has one of five shapes (`packages/reader/src/labels.ts`, `LABEL`; R-
   limit neither the amount nor the call.
 - **(e) third-party attestation, writer named.** Another party wrote the fact, and the label ends with that
   writer's address: a record entry the subject did not write, or an Agent Credit Lines event.
+- **(f) self-statement.** The subject wrote the record entry about itself, and the subject is not a NablaZ
+  account, or the entry is on `NablaRecordV3` (any subject): `(f) self-statement — written by <writer> about itself`,
+  with the writer's address. The label says
+  who wrote the entry, whatever its kind; it does not say the entry's claim holds.
 
 A delegation with a `LogicalOrWrapperEnforcer` takes the weakest group the redeemer can pick: (d) if any
 group is (d), otherwise (c) if any group is (c), otherwise `any of {…}`, with every group listed in
@@ -144,7 +200,13 @@ label `(c) not determinable`.
 **A redemption is not a payment (R-S189-5).** A `metamask:redemption` fact records that a delegation was
 redeemed. Value moved only if a `metamask:delegation_payment` fact exists for the same transaction: an
 ERC-20 `Transfer` sent by the delegator. The redemption's `terms.hadTransfer` and `terms.payment` say
-which applies. A `coinbase:spend_permission_payment` is a payment by its own event. Name a payer by its
+which applies. `terms.possiblyMoved` means a Transfer is stored against the redemption as `possible`: no
+other redemption of the batch is left for it, but its terms do not name it. Do not say that redemption
+moved tokens. A redemption with `terms.rootCheck`, or a payment with `assignment: unverified-root`, ran from
+an account that did not pass the verified-account check (R11): its code is not on the verified list, it
+changed in that block, the account was upgraded in that transaction, the call ran in try mode, or the
+check could not be completed. Its delegation's terms are not read, its label is `(c) not determinable`, and
+no Transfer is paired with it. Do not say that delegation allowed any payment. A `coinbase:spend_permission_payment` is a payment by its own event. Name a payer by its
 address and its source only. Never call the payer an agent: a fact shows which address signed, redeemed
 or paid, never what kind of party is behind it.
 
@@ -155,13 +217,13 @@ before the range's first block are not indexed: an instance can start the third-
 (`READER_EXTERNAL_FROM`, README). While the indexer is still below a source's start block, the note reads
 `indexed up to <asOfBlock>; source starts at <block>`. A note that a source is `not indexed by this
 instance` means this instance does not read that source at all. `no Agent Credit Lines lender registered on
-this chain` means no lender is configured (`packages/reader/src/read.ts`, `rangeNote`, `emptySourceNotes`).
+this chain` means no lender is configured (`packages/reader/src/api/read.ts`, `rangeNote`, `emptySourceNotes`).
 Say "nothing indexed" and give the range. A redemption with no same-transaction Transfer says so:
 `terms.payment` reads `no ERC-20 Transfer from the delegator in this tx; not a payment (R-S189-5)`.
 
 **Feedback grounding (R-D2B-2, R-S191-11, R-S191-16).** When the subject has been the agentWallet or the
 owner of an ERC-8004 agentId, every `NewFeedback` about that agentId becomes an `erc8004:feedback_grounding`
-fact, cited at the feedback log (`packages/reader/src/read.ts`, `groundingFact`). The ERC-8004
+fact, cited at the feedback log (`packages/reader/src/api/read.ts`, `groundingFact`). The ERC-8004
 "Reputation Registry" emits the feedback; the Identity Registry holds the agentWallet and the owner.
 `terms.grounding` is one of:
 
@@ -186,7 +248,7 @@ Native-token transfers are not read for grounding: `terms.nativeTransfers` is `n
 `wallet at feedback: <address>` or `wallet at feedback: cleared`. It is never the grounding test: the
 registry clears the agentWallet when the identity is transferred. The rater's transfers are read with
 `eth_getLogs` (topic1 = the rater, any token) from the Identity Registry's start block, or the instance's
-start, to the feedback block (`packages/reader/src/grounding-rpc.ts`).
+start, to the feedback block (`packages/reader/src/api/grounding-rpc.ts`).
 
 `terms.raterIsSubject` says whether the rater is the subject. `terms.sameController` compares the rater's
 and the subject's controllers when both are NablaZ accounts on the chain, and is not determinable
@@ -206,7 +268,7 @@ the share of value paid to accounts under the same controller and the share paid
 no record, per token. It always carries the sentence "A payee controlled by the same person under another
 key cannot be detected from chain data." `exposure` gives, per grant and token, the least remaining
 allowance across windows, plus the vault balance. It always carries the limit that unsettled
-authorizations are not observable onchain (`packages/reader/src/read.ts`).
+authorizations are not observable onchain (`packages/reader/src/api/read.ts`).
 
 ## What the reader never says
 
@@ -217,7 +279,7 @@ relay a read:
 - no score, verdict or ranking of an address;
 - no "trust", "reputation" or "credit bureau" wording;
 <!-- banned:end -->
-- no label beyond the five shapes, and no shape inferred where the reader wrote (c);
+- no label beyond the six shapes, and no shape inferred where the reader wrote (c);
 - never "an agent" for a payer;
 - never a claim that nothing happened, only "nothing indexed" in the stated range;
 - never a conclusion that two payees are or are not the same person: chain data cannot show it.

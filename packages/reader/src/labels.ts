@@ -9,7 +9,7 @@ import lineageJson from "./generated/account-lineage.json" with { type: "json" }
 
 const BASIS_ORDER: AmountBasis[] = ["total", "per period", "per period, per token", "streamed", "per call", "per execution"];
 
-export type Shape = "a" | "b" | "c" | "d" | "e";
+export type Shape = "a" | "b" | "c" | "d" | "e" | "f";
 
 export const LABEL = {
   a: "(a) allowance",
@@ -20,6 +20,8 @@ export const LABEL = {
   c: "(c) not determinable",
   d: "(d) no limit on amount or call",
   e: "(e) third-party attestation, writer named",
+  /** (f), bytes ruled by the CTO (S248): an entry the subject wrote about itself, where the subject is no NablaZ account. */
+  f: (writer: Address) => `(f) self-statement — written by ${writer} about itself`,
   withinMandate: "(a) within mandate by construction",
 } as const;
 
@@ -86,9 +88,17 @@ function shapeOfFlat(cs: readonly DecodedCaveat[], table: EnforcerTable): ShapeR
   return { shape: "d", label: LABEL.d };
 }
 
-/** LogicalOrWrapperEnforcer takes the weakest group: (d) if any, else (c) if any, else any of {…}. */
-function weakest(results: ShapeResult[]): ShapeResult {
-  if (results.length === 1) return results[0]!;
+/**
+ * Weakest first: (d) no limit, (c) not determinable, (a) an amount bound with any call, (b) one exact call. S251: the
+ * result never depends on the order the wrapper lists its groups.
+ */
+const WEAKNESS: Shape[] = ["d", "c", "a", "b", "e", "f"];
+const byWeakness = (x: ShapeResult, y: ShapeResult) => WEAKNESS.indexOf(x.shape) - WEAKNESS.indexOf(y.shape) || (x.label < y.label ? -1 : x.label > y.label ? 1 : 0);
+
+/** LogicalOrWrapperEnforcer takes the weakest group: (d) if any, else (c) if any, else any of {…} with the weakest shape. */
+function weakest(input: ShapeResult[]): ShapeResult {
+  if (input.length === 1) return input[0]!;
+  const results = [...input].sort(byWeakness);
   const d = results.find((r) => r.shape === "d");
   if (d) return { ...d, anyOf: results };
   const c = results.find((r) => r.shape === "c");
@@ -160,44 +170,6 @@ export const NABLA_ACCOUNT_BOOTSTRAP = lineageJson.bootstrap.address as Address;
 export const PROTOCOL_CONFIG = lineageJson.protocolConfig.address as Address;
 
 /**
- * The sub-label "within mandate by construction" only when the implementation is in the currentAccountImpl
- * lineage per its Upgraded events and dependencies().mandate's code hash is a canonical CAM's: V4's, or V5's
- * (G1-B; NablaAccountV3_2 pins V5 as its mandate, so every V3_2 account carries it).
- */
-export type NablaCanonicalInput = {
-  /** Every implementation the account has had, per Upgraded events, oldest first. */
-  implementations: readonly Address[];
-  /** Implementations ProtocolConfig has published as currentAccountImpl. Default: CURRENT_ACCOUNT_IMPL_LINEAGE. */
-  lineage?: readonly Address[];
-  /** The factory's bootstrap implementation: allowed only as the first Upgraded of an account. Default: NABLA_ACCOUNT_BOOTSTRAP. */
-  bootstrap?: Address;
-  /** extcodehash of dependencies().mandate, or null if it could not be read. */
-  mandateCodeHash: Hex | null;
-  /** extcodehash of each canonical CAM with code at the read block: V4, and V5 from its deployment on. */
-  canonicalMandateCodeHashes: readonly Hex[];
-};
-
-export type NablaLabel = { shape: "a" | "c"; label: string; canonicalImpl: boolean; reason?: string };
-
-export function canonicalLineage(x: Pick<NablaCanonicalInput, "implementations" | "lineage" | "bootstrap">): { ok: boolean; reason?: string } {
-  const lineage = new Set((x.lineage ?? CURRENT_ACCOUNT_IMPL_LINEAGE).map((a) => a.toLowerCase()));
-  const bootstrap = (x.bootstrap ?? NABLA_ACCOUNT_BOOTSTRAP).toLowerCase();
-  if (x.implementations.length === 0) return { ok: false, reason: "no Upgraded event seen for the account" };
-  for (const [i, impl] of x.implementations.entries()) {
-    if (i === 0 && impl.toLowerCase() === bootstrap) continue;
-    if (!lineage.has(impl.toLowerCase())) return { ok: false, reason: `implementation ${impl} is not in the currentAccountImpl lineage` };
-  }
-  if (x.implementations.length === 1 && x.implementations[0]!.toLowerCase() === bootstrap)
-    return { ok: false, reason: "the account never left its bootstrap implementation" };
-  return { ok: true };
-}
-
-/** True when the mandate's code hash is one of the canonical CAMs' (V4, V5). */
-export function isCanonicalMandate(mandateCodeHash: Hex | null, canonical: readonly Hex[]): boolean {
-  return mandateCodeHash !== null && canonical.some((h) => h.toLowerCase() === mandateCodeHash.toLowerCase());
-}
-
-/**
  * The mandate an account was initialized with, from its Upgraded history (oldest first): CAM V5 when the first
  * implementation after the bootstrap is NablaAccountV3_2 (its initializer requires MANDATE_PIN = V5), else CAM V4.
  * An account upgraded from V3_1 to V3_2 keeps the V4 it was initialized with; a DEPENDENCY_SET overrides either.
@@ -209,14 +181,4 @@ export function initialMandateOf(
   const bootstrap = (x.bootstrap ?? NABLA_ACCOUNT_BOOTSTRAP).toLowerCase();
   const first = implementations.find((i) => i.toLowerCase() !== bootstrap);
   return first !== undefined && first.toLowerCase() === x.accountV3_2.toLowerCase() ? x.camV5 : x.camV4;
-}
-
-export function nablaLabel(x: NablaCanonicalInput): NablaLabel {
-  const lin = canonicalLineage(x);
-  if (!lin.ok) return { shape: "c", label: LABEL.c, canonicalImpl: false, reason: lin.reason };
-  if (x.mandateCodeHash === null)
-    return { shape: "c", label: LABEL.c, canonicalImpl: true, reason: "dependencies().mandate could not be read" };
-  if (!isCanonicalMandate(x.mandateCodeHash, x.canonicalMandateCodeHashes))
-    return { shape: "c", label: LABEL.c, canonicalImpl: true, reason: "dependencies().mandate code hash is neither CAM V4's nor CAM V5's" };
-  return { shape: "a", label: LABEL.withinMandate, canonicalImpl: true };
 }

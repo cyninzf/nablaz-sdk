@@ -1,6 +1,7 @@
 // The HTTP front of one instance with two doors (R-S192-1). POST /mcp: Streamable HTTP onto the same read
 // server, stateless, one fresh server and transport per request, the same single read_subject tool. GET
-// /read/:chainId/:address, GET /read/:chainId/tx/:txHash, GET /feed, GET /count and GET /ready: relayed to the reader, so the reader itself need not be public; a
+// /read/:chainId/:address, GET /read/:chainId/tx/:txHash, GET /feed, GET /search (S254, OFF unless NABLAZ_SEARCH=on, then
+// gated strictly as the tx door), GET /count and GET /ready: relayed to the reader, so the reader itself need not be public; a
 // reader-authored answer unchanged (status, content type, cache-control if set (S233), body bytes), a 5xx with a fixed body (relay below). GET /read
 // and GET /feed answer 503 {"ready":false} with nothing read until the reader's readiness is 200 (R-S202-4, the check
 // shared with the MCP tool). GET /feed is OFF unless feedEnabled (NABLAZ_FEED=on, S213-SE7): off, it answers 503
@@ -69,6 +70,8 @@ const READ_PATH = /^\/read\/[^/]+\/[^/]+$/;
 export const TX_PATH = /^\/read\/[^/]+\/tx\/[^/]+$/;
 export const FEED_PATH = "/feed";
 export const COUNT_PATH = "/count";
+/** Record search (S254, packages/reader/src/api/search.ts), with its query. */
+export const SEARCH_PATH = "/search";
 
 export type HttpServerOptions = ReadServerOptions & {
   /** Requests per IP per minute. Default DEFAULT_RATE_LIMIT_PER_MIN. */
@@ -91,12 +94,19 @@ export type HttpServerOptions = ReadServerOptions & {
    * at once and the reader is not asked. main.ts sets it from TX_ENV ("on" only), the variable the reader's own door reads.
    */
   txEnabled?: boolean;
+  /**
+   * GET /search is served (S254). Default false: every such request answers 503 {"ready":false} at once and the reader
+   * is not asked. main.ts sets it from SEARCH_ENV ("on" only), the variable the reader's own door reads.
+   */
+  searchEnabled?: boolean;
 };
 
 /** The variable that turns GET /feed on, here and in the reader (packages/reader/src/api/feed.ts). */
 export const FEED_ENV = "NABLAZ_FEED";
 /** The variable that turns the any-hash door on, here and in the reader (packages/reader/src/api/tx.ts). */
 export const TX_ENV = "NABLAZ_TX";
+/** The variable that turns record search on, here and in the reader (packages/reader/src/api/search.ts). */
+export const SEARCH_ENV = "NABLAZ_SEARCH";
 
 /** The rate-limit key: the named header's value when one is named and present, else the socket peer. */
 export function clientIp(req: IncomingMessage, clientIpHeader?: string): string {
@@ -194,7 +204,7 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
   const allow = rateLimiter(opts.rateLimitPerMin ?? DEFAULT_RATE_LIMIT_PER_MIN);
   return createServer(async (req: IncomingMessage, res: ServerResponse) => {
     // P-GTM-4: header parsing only (no I/O); the line is written when the response closes, 429s included.
-    const door = doorOf(req.method, req.url, READ_PATH, MCP_PATH, FEED_PATH, TX_PATH);
+    const door = doorOf(req.method, req.url, READ_PATH, MCP_PATH, FEED_PATH, TX_PATH, SEARCH_PATH);
     const cls = door ? classify(req.headers) : null;
     if (door && cls) {
       const ua = req.headers["user-agent"];
@@ -214,6 +224,9 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     if (req.method === "GET" && TX_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, tagged(opts.fetch ?? fetch, "tx", cls ?? "unclassified"), false);
     if (req.method === "GET" && path === FEED_PATH && !opts.feedEnabled) return notReady(res);
     if (req.method === "GET" && path === FEED_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "feed", cls ?? "unclassified"), true);
+    // S254: record search, OFF unless searchEnabled; on, gated strictly as the tx door (dated is not ready here).
+    if (req.method === "GET" && path === SEARCH_PATH && !opts.searchEnabled) return notReady(res);
+    if (req.method === "GET" && path === SEARCH_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "search", cls ?? "unclassified"), false);
     if (req.method === "GET" && path === COUNT_PATH && !opts.feedEnabled) return notReady(res);
     // R-S245-1: /count behind the readiness check too (untagged: it is not a counted door), dated when datable.
     if (req.method === "GET" && path === COUNT_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, COUNT_PATH, opts.fetch ?? fetch, true);

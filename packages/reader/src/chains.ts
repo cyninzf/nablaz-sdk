@@ -48,6 +48,13 @@ export type ChainSources = {
     startBlock: number | null;
     /** NablaRecordV2's deployment block (G1 deploy tx 9, S220), where its source starts. */
     recordV2StartBlock: number | null;
+    /**
+     * NablaRecordV3 (record-v3.md §7, S248): the second emitter beside V2, with bytes32 subjects and evidence fields.
+     * Arbitrum only: see RECORD_V3_ARBITRUM.
+     */
+    NablaRecordV3: Address | null;
+    /** Where NablaRecordV3's source starts: a block before any deployment can exist (RECORD_V3_ARBITRUM). */
+    recordV3StartBlock: number | null;
   };
   external: {
     SpendPermissionManager: Address | null;
@@ -131,6 +138,22 @@ const SPM: Address = "0xf85210B21cC50302F477BA56686d2019dC9b67Ad";
  */
 const DM: Address = "0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3";
 
+/**
+ * NablaRecordV3 on Arbitrum One. `address` is the CREATE2 address of nablaz-protocol b537f8b's record (record-v3.md
+ * §9 §R3-2, deploy sheet s249 §3; salt keccak256("NablaZ.NablaRecordV3.v1"), VERIFIER_DELAY 48 h, init-code hash
+ * 0xc51e980f…e1f0e28d), reproduced from a local build (test/fixtures/record-v3/PROVENANCE.md). It moves with any change
+ * to proto src/record.
+ *
+ * S250 Path A (CTO): `startBlock` is the spec's fork pin, 531,718,896, and stays there after the deploy. Only code
+ * whose init code hashes to this address can ever sit at it, so no log can exist there before the deploy, and indexing
+ * from an earlier block is exact. Nothing here depends on the deploy, so the deploy does not move the build id.
+ * Whether the record is deployed at a read's block is read from the chain by the API (src/api/record-v3-deployment.ts).
+ */
+export const RECORD_V3_ARBITRUM = {
+  address: "0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8" as Address,
+  startBlock: 531_718_896,
+} as const;
+
 export const CHAINS: Record<number, ChainSources> = {
   42161: {
     chainId: 42161,
@@ -149,6 +172,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: arb.NablaAccountV3_2.address,
       startBlock: Math.min(arb.NablaRecord.deployBlock, arb.NablaAccountFactoryPermanent.deployBlock, arb.AccountRegistryV6.deployBlock),
       recordV2StartBlock: arb.NablaRecordV2.deployBlock,
+      NablaRecordV3: RECORD_V3_ARBITRUM.address,
+      recordV3StartBlock: RECORD_V3_ARBITRUM.startBlock,
     },
     external: {
       SpendPermissionManager: SPM,
@@ -185,6 +210,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: SPM,
@@ -223,6 +250,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: null,
@@ -261,6 +290,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: SPM,
@@ -299,6 +330,8 @@ export const CHAINS: Record<number, ChainSources> = {
       NablaAccountV3_2: null,
       startBlock: null,
       recordV2StartBlock: null,
+      NablaRecordV3: null,
+      recordV3StartBlock: null,
     },
     external: {
       SpendPermissionManager: null,
@@ -354,6 +387,12 @@ export function recordV2Start(c: ChainSources, env = process.env): number | null
   return env.READER_START_BLOCK ? Number(env.READER_START_BLOCK) : c.nabla.recordV2StartBlock;
 }
 
+/** Where NablaRecordV3 starts indexing: its configured start block, unless READER_START_BLOCK overrides it. */
+export function recordV3Start(c: ChainSources, env = process.env): number | null {
+  if (c.nabla.recordV3StartBlock === null) return null;
+  return env.READER_START_BLOCK ? Number(env.READER_START_BLOCK) : c.nabla.recordV3StartBlock;
+}
+
 /** Where the NablaZ sources start indexing. */
 export function nablaStart(c: ChainSources, env = process.env): number | null {
   if (c.nabla.startBlock === null) return null;
@@ -366,9 +405,10 @@ export function startBlockOf(c: ChainSources): number {
   return Math.min(...xs);
 }
 
-export type NablaContracts = { [K in Exclude<keyof ChainSources["nabla"], "startBlock" | "recordV2StartBlock">]: Address } & {
+export type NablaContracts = { [K in Exclude<keyof ChainSources["nabla"], "startBlock" | "recordV2StartBlock" | "recordV3StartBlock">]: Address } & {
   startBlock: number;
   recordV2StartBlock: number;
+  recordV3StartBlock: number;
 };
 
 export type EnabledChain = ChainSources;

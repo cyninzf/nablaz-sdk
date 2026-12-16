@@ -72,6 +72,7 @@ describe("the any-hash door's filters are index-covered", () => {
     record_entries: s.recordEntries as never,
     vault_payments: s.vaultPayments as never,
     external_permissions: s.externalPermissions as never,
+    external_permission_events: s.externalPermissionEvents as never,
     external_payments: s.externalPayments as never,
     external_redemptions: s.externalRedemptions as never,
     credit_line_events: s.creditLineEvents as never,
@@ -84,4 +85,16 @@ describe("the any-hash door's filters are index-covered", () => {
       const t = TX_TABLES[name]!;
       expect(covered(t, [t.chainId, t.txHash]), `no index on ${name} leads with chain_id, tx_hash`).toBe(true);
     });
+});
+
+// Record V3 (S248): the /read path for a key or set id, and the cite lookup on any read. The cite lookup's equality
+// columns are (chain_id, subject, seq, emitter): the (chain_id, subject, seq) index serves it, leaving one row per
+// emitter to filter, so its leading three columns are what is checked.
+describe("record V3 read filters are index-covered", () => {
+  it("subject_signers (chain_id, subject)", () => {
+    expect(covered(s.subjectSigners as never, [s.subjectSigners.chainId, s.subjectSigners.subject])).toBe(true);
+  });
+  it("record_entries cite lookup (chain_id, subject, seq)", () => {
+    expect(covered(s.recordEntries as never, [s.recordEntries.chainId, s.recordEntries.subject, s.recordEntries.seq])).toBe(true);
+  });
 });

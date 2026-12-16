@@ -1,4 +1,4 @@
-// GET /read assembly (src/read.ts): controller (R-S189-4 AMENDED 2), self-dealing facts, exposure, notes
+// GET /read assembly (src/api/read.ts): controller (R-S189-4 AMENDED 2), self-dealing facts, exposure, notes
 // (R-S189-6), and R-S189-5: the API never labels a payer "an agent".
 
 import { readFileSync } from "node:fs";
@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import type { Address } from "viem";
 import { LABEL } from "../../src/labels";
 import {
+  FUNDING_BASIS,
+  FUNDING_NOT_INDEXED,
   OUTSTANDING_AUTHORIZATIONS,
   SELF_DEALING_SENTENCE,
   controllerAt,
@@ -13,12 +15,13 @@ import {
   exposure,
   notDeterminableNotes,
   paymentFacts,
+  permissionFacts,
   recordFacts,
   redemptionFacts,
   selfDealing,
   vaultPaymentFacts,
   type ControllerInput,
-} from "../../src/read";
+} from "../../src/api/read";
 
 const ACC: Address = "0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c";
 const OTHER: Address = "0x1111111111111111111111111111111111111111";
@@ -153,7 +156,7 @@ describe("notes (R-S189-6, R-S190-5, R-S190-6)", () => {
       { ...ev(5, 2), reproduce: "x", rootDelegator: OTHER, redeemer: OTHER, delegate: OTHER, delegator: OTHER, authority: "0x", hop: "root", delegationHash: "0x", hadTransfer: false, shape: "c", label: LABEL.c, enforcers: [{ enforcer: "0x29fcBBa852439616c4D614A2fa6411E42b760153", name: null }] },
     ]);
     expect(notDeterminableNotes(f)[0]).toMatch(/block 5 .* log 2: \(c\) not determinable \(enforcer not in the table: 0x29fc/);
-    expect((f[0]!.terms as any).payment).toBe("no ERC-20 Transfer from the delegator in this tx; not a payment (R-S189-5)");
+    expect((f[0]!.terms as any).payment).toBe("no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)");
   });
 });
 
@@ -165,6 +168,50 @@ describe("facts", () => {
     expect(f[1]!.label).toBe(`(e) third-party attestation, writer named: ${OTHER}`);
     expect(f[0]!.reproduce).toContain(ACC);
     expect(f[0]!.cite).toEqual({ chainId: 42161, block: "1", tx: `0x${"aa".repeat(32)}`, logIndex: 0 });
+  });
+  describe("(f) self-statement (S248)", () => {
+    const SELF_BYTES = (w: Address) => `(f) self-statement — written by ${w} about itself`;
+    const UNKNOWN_KIND = `0x${"5a".repeat(32)}`;
+    const nabla = { shape: "a" as const, label: LABEL.withinMandate, canonicalImpl: true };
+    it("an EOA writing about itself is (f), with the ruled bytes and the writer named", () => {
+      const f = recordFacts([{ ...ev(1), subject: OTHER, writer: OTHER, kindName: "PAY" }], null);
+      expect(f[0]!.label).toBe(`(f) self-statement — written by ${OTHER} about itself`);
+      expect(f[0]!.shape).toBe("f");
+      expect(f[0]!.label).not.toMatch(/third-party|attestation/);
+    });
+    it("EXTERNAL_ATTESTATION and an unknown bytes32 kind are (f) when self-written: the label is who wrote it, not the kind", () => {
+      const f = recordFacts(
+        [
+          { ...ev(1), subject: OTHER, writer: OTHER, kindName: "EXTERNAL_ATTESTATION" },
+          { ...ev(2), subject: OTHER, writer: OTHER, kind: UNKNOWN_KIND, kindName: null },
+        ],
+        null,
+      );
+      expect(f.map((x) => [x.label, x.shape])).toEqual([
+        [SELF_BYTES(OTHER), "f"],
+        [SELF_BYTES(OTHER), "f"],
+      ]);
+    });
+    it("subject and writer compare case-insensitively; the writer is named as the row holds it", () => {
+      const f = recordFacts([{ ...ev(1), subject: ACC.toLowerCase(), writer: ACC, kindName: "PAY" }], null);
+      expect(f[0]!.label).toBe(SELF_BYTES(ACC));
+    });
+    it("a NablaZ account writing about itself keeps its NablaZ label, (c) included", () => {
+      const c = { shape: "c" as const, label: LABEL.c, canonicalImpl: false, reason: "x" };
+      expect(recordFacts([{ ...ev(1), subject: ACC, writer: ACC, kindName: "EXTERNAL_ATTESTATION" }], nabla).map((x) => [x.label, x.shape])).toEqual([[LABEL.withinMandate, "a"]]);
+      expect(recordFacts([{ ...ev(1), subject: ACC, writer: ACC, kindName: "PAY" }], c).map((x) => [x.label, x.shape])).toEqual([[LABEL.c, "c"]]);
+    });
+    it("another writer's entry stays (e), NablaZ subject or not, whatever the kind", () => {
+      for (const n of [nabla, null])
+        for (const k of [{ kindName: "EXTERNAL_ATTESTATION" }, { kind: UNKNOWN_KIND, kindName: null }]) {
+          const f = recordFacts([{ ...ev(1), subject: ACC, writer: OTHER, ...k }], n);
+          expect([f[0]!.label, f[0]!.shape]).toEqual([`(e) third-party attestation, writer named: ${OTHER}`, "e"]);
+        }
+    });
+    it("LABEL.f is the ruled bytes (em dash U+2014)", () => {
+      expect(LABEL.f(OTHER)).toBe(`(f) self-statement \u2014 written by ${OTHER} about itself`);
+      expect(LABEL.e).toBe("(e) third-party attestation, writer named");
+    });
   });
   it("a vault payment cites both one-liners of the pair", () => {
     const f = vaultPaymentFacts([{ ...ev(3), vault: OTHER, token: USDC, settlements: 1, settlementOrdinalInTx: 0, settlementsInTx: 1, calls: null, callsStatus: "not determinable: x" }], null);
@@ -187,7 +234,7 @@ describe("facts", () => {
 
 describe("R-S189-5: no payer is labelled an agent", () => {
   it("the API modules never use the word outside the Agent Credit Lines name and the agentId field", () => {
-    for (const p of ["../../src/read.ts", "../../src/api/index.ts", "../../src/labels.ts", "../../src/external.ts"]) {
+    for (const p of ["../../src/api/read.ts", "../../src/api/index.ts", "../../src/api/search.ts", "../../src/labels.ts", "../../src/api/nabla-label.ts", "../../src/external.ts"]) {
       const src = readFileSync(new URL(p, import.meta.url), "utf8")
         .replaceAll("Agent Credit Lines", "")
         .replaceAll("AgentCreditLine", "")
@@ -195,5 +242,82 @@ describe("R-S189-5: no payer is labelled an agent", () => {
         .replaceAll("AGENT_ID", "");
       expect(src, p).not.toMatch(/agents?\b/i);
     }
+  });
+});
+
+describe("vault payment funding, envelope reproduce lines and block time (S251)", () => {
+  const ev = { chainId: 42161, blockNumber: 500n, blockTimestamp: 1_765_000_500n, txHash: "0x" + "50".repeat(32), logIndex: 9 };
+  const base = {
+    ...ev,
+    vault: "0x00000000000000000000000000000000000000b1",
+    account: "0x00000000000000000000000000000000000000a1",
+    payee: "0x00000000000000000000000000000000000000c1",
+    value: 5n,
+    token: "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+    nonce: "0x01",
+    submitter: "0x00000000000000000000000000000000000000d1",
+    transferLogIndex: 10,
+    grantIdFromLogs: "0x" + "11".repeat(32),
+    policyHash: "0x" + "22".repeat(32),
+    policyVersion: 1n,
+    envelopeStatus: "determinate",
+    envelopeGrantId: "0x" + "11".repeat(32),
+    envelopeExpiry: 9n,
+    grantMatchesEnvelope: true,
+    settlements: 1,
+    settlementOrdinalInTx: 0,
+    settlementsInTx: 1,
+    calls: null,
+    callsStatus: "x",
+  };
+  const funded = {
+    ...base,
+    fundingEntryId: "42161-0xfund-3",
+    fundingBlockNumber: 400n,
+    fundingBlockTimestamp: 1_765_000_400n,
+    fundingTxHash: "0x" + "40".repeat(32),
+    fundingLogIndex: 3,
+    fundingCount: 2,
+    reproduceEnvelopeAtPrev: "cast call --block 499 0xMANDATE ...",
+    reproduceEnvelopeAtBlock: "cast call --block 500 0xMANDATE ...",
+  };
+
+  it("finding 22: both envelopeOf lines are in reproduce, and the funding entry is cited at its own log", () => {
+    const [f] = vaultPaymentFacts([funded], null);
+    const lines = f!.reproduce.split("\n");
+    expect(lines.slice(-2)).toEqual(["cast call --block 499 0xMANDATE ...", "cast call --block 500 0xMANDATE ..."]);
+    expect(lines).toHaveLength(4);
+    expect((f!.terms.authorization as { funding: { cite: unknown } }).funding.cite).toEqual({
+      chainId: 42161,
+      block: "400",
+      time: "1765000400",
+      tx: "0x" + "40".repeat(32),
+      logIndex: 3,
+    });
+    // No envelope read (grantee key never seen): the two settlement lines only.
+    const [g] = vaultPaymentFacts([{ ...funded, reproduceEnvelopeAtPrev: null, reproduceEnvelopeAtBlock: null }], null);
+    expect(g!.reproduce.split("\n")).toEqual(lines.slice(0, 2));
+  });
+
+  it("finding 4: the funding is named as the latest of this vault+token before the settlement, with its count", () => {
+    const [f] = vaultPaymentFacts([funded], null);
+    expect((f!.terms.authorization as { funding: unknown }).funding).toMatchObject({
+      basis: "latest funding of this vault+token before the settlement",
+      fundingEntryId: "42161-0xfund-3",
+      fundingCount: 2,
+    });
+    expect(FUNDING_BASIS).toBe("latest funding of this vault+token before the settlement");
+    const [none] = vaultPaymentFacts([{ ...base, fundingEntryId: null }], null);
+    expect((none!.terms.authorization as { funding: unknown }).funding).toEqual({ basis: FUNDING_BASIS, status: FUNDING_NOT_INDEXED });
+    expect(JSON.stringify(none)).not.toMatch(/authorized this settlement|its authorization/);
+  });
+
+  it("finding 26: a citation carries its log's block time; a row without one has no time key", () => {
+    const [f] = vaultPaymentFacts([funded], null);
+    expect(f!.cite).toEqual({ chainId: 42161, block: "500", time: "1765000500", tx: "0x" + "50".repeat(32), logIndex: 9 });
+    const [r] = permissionFacts([{ ...ev, id: "x", source: "spm", subject: "0xB", grantee: "0xC", permissionId: "0x01", status: "approved", useCount: 0, terms: {}, label: "l", shape: "a", reproduce: "cast" }]);
+    expect(r!.cite.time).toBe("1765000500");
+    const [u] = vaultPaymentFacts([{ ...funded, blockTimestamp: undefined }], null);
+    expect(u!.cite).not.toHaveProperty("time");
   });
 });

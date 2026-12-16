@@ -25,7 +25,7 @@
 // so a per-chain block-number range could not be an index range scan.
 // In src/api/, which Ponder leaves out of the build id.
 
-import type { FeedKind } from "./feed";
+import { PERMISSION_FEED_KIND, type FeedKind } from "./feed";
 import { HISTORY_SETTLED_SECONDS } from "./feed";
 import { utcOf } from "./utc";
 
@@ -59,9 +59,8 @@ export const DATED_COUNT = {
   source: "docs/measurements/s233-record-size.md",
 } as const;
 
-const KINDS: readonly FeedKind[] = ["account", "grant", "payment"];
-const TABLE_KIND: Record<Exclude<CountTable, "record_entries">, FeedKind> = {
-  external_permissions: "grant",
+const KINDS: readonly FeedKind[] = ["account", "grant", "payment", "grant-seen-at-use", "revocation"];
+const TABLE_KIND: Record<Exclude<CountTable, "record_entries" | "external_permissions">, FeedKind> = {
   vault_payments: "payment",
   external_payments: "payment",
 };
@@ -73,16 +72,25 @@ const RECORD_KIND: Record<string, FeedKind> = { ACCOUNT_OPENED: "account", GRANT
 const q = (schema: string) => `"${schema.replace(/"/g, '""')}"`;
 const ts = (t: bigint) => `${BigInt(t).toString()}::numeric(78)`;
 
+/**
+ * The record_entries rows /count counts: the feed's kinds, never an entry the reader ignored (S248 CTO ruling 3 on #65:
+ * a v1/V2 authority entry after the account's hand-off to NablaRecordV3, record_entries.authority_ignored).
+ */
+export const RECORD_FILTER = "kind_name in ('ACCOUNT_OPENED','GRANT_SET') and not authority_ignored";
+
 /** Items of `table` with from <= block_timestamp < to, per chain (and per kind_name on record_entries). */
 export function countSql(schema: string, table: CountTable, from: bigint, to: bigint): string {
   const range = `block_timestamp >= ${ts(from)} and block_timestamp < ${ts(to)}`;
   if (table === "record_entries")
-    return `select chain_id, kind_name as k, count(*)::bigint as n from ${q(schema)}.record_entries where ${range} and kind_name in ('ACCOUNT_OPENED','GRANT_SET') group by chain_id, kind_name`;
+    return `select chain_id, kind_name as k, count(*)::bigint as n from ${q(schema)}.record_entries where ${range} and ${RECORD_FILTER} group by chain_id, kind_name`;
+  // S251: a permission's feed kind is the log that first named it (PERMISSION_FEED_KIND).
+  if (table === "external_permissions")
+    return `select chain_id, first_seen as k, count(*)::bigint as n from ${q(schema)}.external_permissions where ${range} group by chain_id, first_seen`;
   return `select chain_id, count(*)::bigint as n from ${q(schema)}.${table} where ${range} group by chain_id`;
 }
 /** The oldest item's block timestamp (one probe of the index's first entry), null on an empty table. */
 export const firstSql = (schema: string, table: CountTable) =>
-  `select min(block_timestamp)::text as t from ${q(schema)}.${table}${table === "record_entries" ? ` where kind_name in ('ACCOUNT_OPENED','GRANT_SET')` : ""}`;
+  `select min(block_timestamp)::text as t from ${q(schema)}.${table}${table === "record_entries" ? ` where ${RECORD_FILTER}` : ""}`;
 /**
  * Ponder's is_ready (what its own GET /ready reads) AND the number of the four *_feed indexes present. Both gate every
  * step: crash recovery drops and rebuilds every index (runbook, Resuming a schema), and a range count without its
@@ -115,7 +123,9 @@ export type CountRow = { chain_id: unknown; k?: unknown; n: unknown };
 
 /** Feed kind of a count row of `table`; null for a record_entries kind the feed does not carry. */
 export function kindOf(table: CountTable, row: CountRow): FeedKind | null {
-  return table === "record_entries" ? (RECORD_KIND[String(row.k)] ?? null) : TABLE_KIND[table];
+  if (table === "record_entries") return RECORD_KIND[String(row.k)] ?? null;
+  if (table === "external_permissions") return PERMISSION_FEED_KIND[String(row.k)] ?? null;
+  return TABLE_KIND[table];
 }
 
 // ── The counter ──
@@ -135,7 +145,7 @@ export type CountDeps = {
 };
 
 type Tally = Map<number, Record<FeedKind, number>>;
-const zero = (): Record<FeedKind, number> => ({ account: 0, grant: 0, payment: 0 });
+const zero = (): Record<FeedKind, number> => ({ account: 0, grant: 0, payment: 0, "grant-seen-at-use": 0, revocation: 0 });
 
 export type LiveCount =
   | {

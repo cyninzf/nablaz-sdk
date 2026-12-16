@@ -10,6 +10,11 @@ import { index, onchainTable, type PgColumnsBuilders } from "ponder";
 // tx (R-S226-4): (chain_id, tx_hash) on the six tables GET /read/:chainId/tx/:txHash searches (src/api/tx.ts,
 // TX_SEARCHED); its queries are equality on both. Explicit names, as feed. The door stays off (NABLAZ_TX) until a plain
 // EXPLAIN shows these used (scripts/explain.mjs).
+// search (S254, GET /search, src/api/search.ts): each arm of its statement is equality on chain_id plus a range on one
+// more column, and every such pair has an index leading with it: the block time (the *_feed indexes, or *_time where a
+// table has none), the amount (*_amount: chain_id, token, amount) and each party column a counterparty prefix is
+// matched on (the per-side indexes; a prefix is the half-open range [prefix, prefix + 1)). Explicit names, as feed.
+// The door stays off (NABLAZ_SEARCH) until a plain EXPLAIN on the served schema shows these used.
 
 const evidence = (t: PgColumnsBuilders) => ({
   chainId: t.integer().notNull(),
@@ -23,7 +28,12 @@ const evidence = (t: PgColumnsBuilders) => ({
   reproduceGetLogs: t.text().notNull(),
 });
 
-/** Every RecordEntry, raw: every field of the event. */
+/**
+ * Every RecordEntry (v1, V2) and RecordEntryV3 (record-v3.md §7 R1), raw: every field of the event, decoded per
+ * topic0 into this one row type. subject, writer and counterparty are ids: an address-form id is stored as its 20-byte
+ * address (so v1, V2 and V3 rows about one address share (chain_id, subject)), a V3 key or set id as its 32 bytes
+ * (src/record-v3.ts idRef). seq is per emitter (R3): order across emitters by (block_number, log_index), never seq.
+ */
 export const recordEntries = onchainTable(
   "record_entries",
   (t) => ({
@@ -49,8 +59,29 @@ export const recordEntries = onchainTable(
     seq: t.bigint().notNull(),
     /** tx.from of the transaction that carried the entry. */
     submitter: t.hex().notNull(),
+    // R1: V3's fields. Null (absent) on v1 and V2 entries; on V3, as emitted (0 = not stated).
+    /** Writer-claimed time of the action; `time` stays the anchor (R6). */
+    occurredAt: t.bigint(),
+    /** COSE algorithm id of evidenceDigest, decoded as signed int32 (-16 = SHA-256); 0 = no evidence. */
+    digestAlg: t.integer(),
+    evidenceDigest: t.hex(),
+    /** The cited entry (emitter, subject id, seq); null when the entry cites nothing (R7). */
+    citesRecord: t.hex(),
+    citesSubject: t.hex(),
+    citesSeq: t.bigint(),
+    /**
+     * R4 / F11: a v1 or V2 account-authority entry written after the account handed its authority to NablaRecordV3
+     * (record_handoffs). Kept raw, never counted as the account's authority. False on every other row.
+     */
+    authorityIgnored: t.boolean().notNull(),
   }),
-  (t) => ({ bySubject: index().on(t.chainId, t.subject, t.seq), feed: index("record_entries_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex), tx: index("record_entries_tx").on(t.chainId, t.txHash) }),
+  (t) => ({
+    bySubject: index().on(t.chainId, t.subject, t.seq),
+    feed: index("record_entries_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
+    tx: index("record_entries_tx").on(t.chainId, t.txHash),
+    amount: index("record_entries_amount").on(t.chainId, t.asset, t.amount),
+    byCounterparty: index("record_entries_counterparty").on(t.chainId, t.counterparty),
+  }),
 );
 
 /** OBLIGATION_OPENED / REPAY / OBLIGATION_CLOSED, one row per entry, grouped by obligationRef. */
@@ -78,7 +109,8 @@ export const obligationPairs = onchainTable(
 );
 
 /**
- * NablaRecordV2 ConsentRegistered / ConsentRevoked (G1-A), one row per event. A consent lets `writer` write the
+ * NablaRecordV2 ConsentRegistered / ConsentRevoked (G1-A), and NablaRecordV3's (R8: new topic0s, bytes32 parties, ids in
+ * record_entries' form), one row per event; a consent is honoured only by the emitter that registered it. A consent lets `writer` write the
  * listed kinds about `subject`; the matching CONSENT_GRANTED / CONSENT_REVOKED RecordEntry rows sit in record_entries.
  */
 export const consentEvents = onchainTable(
@@ -103,6 +135,122 @@ export const consentEvents = onchainTable(
   }),
   (t) => ({ bySubject: index().on(t.chainId, t.subject), byConsent: index().on(t.chainId, t.consentId) }),
 );
+
+/**
+ * NablaRecordV3 SubjectGenesis / SignerSetChanged (R5), one row per event. A key or set subject's signers: its
+ * GENESIS preimage (once), then each CHANGED set in order; the current set is the last row.
+ */
+export const subjectSigners = onchainTable(
+  "subject_signers",
+  (t) => ({
+    id: t.text().primaryKey(),
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    event: t.text().notNull(), // GENESIS | CHANGED
+    subject: t.hex().notNull(),
+    /** CHANGED only: the seq of its KEY_SET_CHANGED entry. */
+    seq: t.bigint(),
+    threshold: t.bigint().notNull(),
+    /** Canonical signers: a 20-byte address, or `verifier ‖ key`. */
+    members: t.hex().array().notNull(),
+    /** setHash(threshold, members): what the record stores as the subject's authority. */
+    setHash: t.hex().notNull(),
+    /** GENESIS only: the id recomputed from the preimage equals the subject (R5); a mismatch is never displayed. */
+    idMatches: t.boolean(),
+  }),
+  (t) => ({ bySubject: index().on(t.chainId, t.subject) }),
+);
+
+/** NablaRecordV3 VerifierAdded (§3): the append-only verifier list, one row per listed verifier. */
+export const recordVerifiers = onchainTable("record_verifiers", (t) => ({
+  id: t.text().primaryKey(), // chainId-emitter-verifier
+  ...evidence(t),
+  emitter: t.hex().notNull(),
+  verifier: t.hex().notNull(),
+  keyType: t.hex().notNull(),
+  keyLength: t.integer().notNull(),
+  codehash: t.hex().notNull(),
+}));
+
+/**
+ * S251 A2 (#69 ruling 5): NablaRecordV3's verifier governance before VerifierAdded. One row per VerifierProposed (with
+ * its eta) or VerifierCancelled. A proposal is pending until a VerifierAdded or a VerifierCancelled for the verifier
+ * follows it; the table keeps every event.
+ */
+export const recordVerifierProposals = onchainTable(
+  "record_verifier_proposals",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-tx-logIndex
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    event: t.text().notNull(), // PROPOSED | CANCELLED
+    verifier: t.hex().notNull(),
+    keyType: t.hex().notNull(),
+    /** PROPOSED only. */
+    keyLength: t.integer(),
+    codehash: t.hex(),
+    eta: t.bigint(),
+  }),
+  (t) => ({ byVerifier: index().on(t.chainId, t.emitter, t.verifier) }),
+);
+
+/**
+ * S251 A3 (#69 ruling 5): one row per member of each subject_signers row, so a member, and a passkey by its
+ * webPublicKeyId, can be looked up in reverse. webPublicKeyId only for a key member whose verifier is an indexed
+ * P-256/WebAuthn verifier of the same record (record_verifiers keyType), else null.
+ */
+export const signerMembers = onchainTable(
+  "signer_members",
+  (t) => ({
+    id: t.text().primaryKey(), // the subject_signers row id - member position
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    /** The subject_signers row this member is in. */
+    signersRowId: t.text().notNull(),
+    subject: t.hex().notNull(),
+    position: t.integer().notNull(),
+    member: t.hex().notNull(),
+    /** signerId(member): the address's topic form, or keccak256(verifier ‖ key). */
+    signerId: t.hex().notNull(),
+    verifier: t.hex(),
+    webPublicKeyId: t.hex(),
+  }),
+  (t) => ({
+    byWebPublicKeyId: index().on(t.chainId, t.webPublicKeyId),
+    bySignerId: index().on(t.chainId, t.signerId),
+  }),
+);
+
+/**
+ * NablaRecordV3 AuthorityEpochAdvanced (record-v3.md §7 R5, #381): an address subject advanced its own authority epoch
+ * (advanceEpoch). Not a record entry: no seq moves, nothing on the record changes. A key or set subject's epoch is the
+ * count of its SignerSetChanged rows (subject_signers), never a row here.
+ */
+export const authorityEpochs = onchainTable(
+  "authority_epochs",
+  (t) => ({
+    id: t.text().primaryKey(),
+    ...evidence(t),
+    emitter: t.hex().notNull(),
+    /** The address subject, in the reader's 20-byte form. */
+    subject: t.hex().notNull(),
+    epoch: t.bigint().notNull(),
+  }),
+  (t) => ({ bySubject: index().on(t.chainId, t.subject) }),
+);
+
+/**
+ * R4 hand-off: a v1/V2 IMPLEMENTATION_CHANGED naming an implementation whose RECORD() is the chain's NablaRecordV3 at
+ * that block. From the entry after it, the account's authority entries continue on V3 only.
+ */
+export const recordHandoffs = onchainTable("record_handoffs", (t) => ({
+  id: t.text().primaryKey(), // chainId-account
+  ...evidence(t),
+  account: t.hex().notNull(),
+  implementation: t.hex().notNull(),
+  /** record_entries.id of the IMPLEMENTATION_CHANGED entry. */
+  entryId: t.text().notNull(),
+}));
 
 /** Accounts, from NablaAccountFactoryPermanent and AccountRegistryV6 AccountCreated. */
 export const accounts = onchainTable("accounts", (t) => ({
@@ -180,6 +328,12 @@ export const vaultPayments = onchainTable(
     // Grant, from logs: the latest PAY_AUTHORIZED for this vault and token before the settlement.
     grantIdFromLogs: t.hex(),
     fundingEntryId: t.text(),
+    /** S251: that funding entry's own log, and how many fundings of this vault+token came at or before it. */
+    fundingBlockNumber: t.bigint(),
+    fundingBlockTimestamp: t.bigint(),
+    fundingTxHash: t.hex(),
+    fundingLogIndex: t.integer(),
+    fundingCount: t.integer(),
     policyHash: t.hex(),
     policyVersion: t.bigint(),
 
@@ -206,7 +360,13 @@ export const vaultPayments = onchainTable(
     calls: t.bigint(),
     callsStatus: t.text().notNull(),
   }),
-  (t) => ({ byAccount: index().on(t.chainId, t.account), feed: index("vault_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex), tx: index("vault_payments_tx").on(t.chainId, t.txHash) }),
+  (t) => ({
+    byAccount: index().on(t.chainId, t.account),
+    feed: index("vault_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
+    tx: index("vault_payments_tx").on(t.chainId, t.txHash),
+    amount: index("vault_payments_amount").on(t.chainId, t.token, t.value),
+    byPayee: index("vault_payments_payee").on(t.chainId, t.payee),
+  }),
 );
 
 /** Implementation per account: ERC-1967 Upgraded on the proxy and the record's IMPLEMENTATION_CHANGED. */
@@ -267,6 +427,13 @@ export const externalPermissions = onchainTable(
     label: t.text().notNull(),
     terms: t.json().notNull(),
     status: t.text().notNull(), // "approved" | "revoked" | "observed-by-use-only"
+    /**
+     * Which log first named it, the one the evidence columns cite: "approval" (SpendPermissionApproved), "revocation"
+     * (SpendPermissionRevoked, its approval before the indexed range), "use" (SpendPermissionUsed, likewise) or
+     * "redemption" (RedeemedDelegation: a delegation is signed off chain and seen only when redeemed). Only an
+     * "approval" row is a grant on GET /feed (S251).
+     */
+    firstSeen: t.text().notNull(),
     useCount: t.integer().notNull(),
   }),
   (t) => ({
@@ -274,6 +441,33 @@ export const externalPermissions = onchainTable(
     byGrantee: index().on(t.chainId, t.grantee),
     feed: index("external_permissions_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("external_permissions_tx").on(t.chainId, t.txHash),
+  }),
+);
+
+/**
+ * Every SpendPermissionApproved and SpendPermissionRevoked, one row per log with its own evidence (S251). The
+ * permission row (external_permissions) keeps the first log that named it and the latest status; a revocation or a
+ * later approval is cited here.
+ */
+export const externalPermissionEvents = onchainTable(
+  "external_permission_events",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-txHash-logIndex
+    ...evidence(t),
+    source: t.text().notNull(), // "spm"
+    /** external_permissions.id of the permission it is about. */
+    permissionRowId: t.text().notNull(),
+    permissionId: t.hex().notNull(),
+    subject: t.hex().notNull(),
+    grantee: t.hex().notNull(),
+    event: t.text().notNull(), // "approved" | "revoked"
+    terms: t.json().notNull(),
+  }),
+  (t) => ({
+    bySubject: index().on(t.chainId, t.subject),
+    byGrantee: index().on(t.chainId, t.grantee),
+    byPermission: index().on(t.chainId, t.permissionRowId),
+    tx: index("external_permission_events_tx").on(t.chainId, t.txHash),
   }),
 );
 
@@ -291,13 +485,26 @@ export const externalPayments = onchainTable(
     permissionId: t.hex(),
     /** DelegationManager: the redemption log this Transfer sits beside. Null for SPM. */
     redemptionTx: t.hex(),
+    /** DelegationManager: the RedeemedDelegation log the Transfer is assigned to; null when ambiguous (S251 A1). */
     redemptionLogIndex: t.integer(),
+    /** DelegationManager (S251 A1): "terms" | "possible" | "ambiguous" (src/delegation.ts assignBatchTransfers). Null for SPM. */
+    assignment: t.text(),
+    /** DelegationManager (S251 A1): the RedeemedDelegation log indexes that could have made it. Null for SPM. */
+    candidateRedemptions: t.json(),
+    /** DelegationManager (R15, #65 second re-check): on a "possible" row whose one redemption's terms name the Transfer
+     *  exactly, why attribution is unproven: "unverified-token" | "zero-amount" | "eip3009" | "self-transfer". Null
+     *  otherwise, and for SPM. */
+    unprovenBasis: t.text(),
+    /** DelegationManager (R11, S253): on an "unverified-root" row, why its sender's redemption failed the verified-account
+     *  rule: "unlisted-code" | "code-changed" | "upgraded" | "try-mode" | "incomplete". Null otherwise, and for SPM. */
+    rootCheck: t.text(),
   }),
   (t) => ({
     byPayer: index().on(t.chainId, t.payer),
     byPayee: index().on(t.chainId, t.payee),
     feed: index("external_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("external_payments_tx").on(t.chainId, t.txHash),
+    amount: index("external_payments_amount").on(t.chainId, t.token, t.amount),
   }),
 );
 
@@ -305,7 +512,7 @@ export const externalPayments = onchainTable(
  * The EIP-3009 rail (S243 rulings 1–2): one row per USDC AuthorizationUsed on a chain carrying the rail source. Rail =
  * EIP-3009 authorized transfers; "x402" is never asserted per row. The chain-provable path: authorizer, the
  * authorization's `to` (intake), the final in-tx receiver and the executing identity, each with its log index in the
- * tx (src/derive.ts railSettlement). The reproduce lines are built at serve time from these columns (src/read.ts
+ * tx (src/derive.ts railSettlement). The reproduce lines are built at serve time from these columns (src/api/read.ts
  * railFacts), not stored: at ~17.8k rows a day the stored text would be most of the table.
  */
 export const railSettlements = onchainTable(
@@ -334,6 +541,13 @@ export const railSettlements = onchainTable(
   }),
   (t) => ({
     byAuthorizer: index().on(t.chainId, t.authorizer),
+    // search (S254): the time window, the amount, and the two receiving sides of a counterparty prefix. S255: the
+    // receiving sides carry block_timestamp after the party, so a busy intake's prefix search checks the window in the
+    // index and reads only the window's rows (4M-row synthetic database: 40,000 rows read, 194 ms -> 10,002, 35 ms).
+    time: index("rail_settlements_time").on(t.chainId, t.blockTimestamp),
+    amount: index("rail_settlements_amount").on(t.chainId, t.token, t.amount),
+    byIntake: index("rail_settlements_intake").on(t.chainId, t.intake, t.blockTimestamp),
+    byFinalReceiver: index("rail_settlements_final_receiver").on(t.chainId, t.finalReceiver, t.blockTimestamp),
   }),
 );
 
@@ -353,13 +567,47 @@ export const externalRedemptions = onchainTable(
     enforcers: t.json().notNull(),
     shape: t.text().notNull(),
     label: t.text().notNull(),
+    /** S251 A1: a Transfer from this hop's delegator is assigned to this redemption by its terms (R5: "terms" only). */
     hadTransfer: t.boolean().notNull(),
+    /** S251 A1 R5: a Transfer is stored against this redemption as "possible": no other redemption of the batch is
+     *  left for it, but its terms do not name it. Not a statement that this redemption moved tokens. */
+    possiblyMoved: t.boolean().notNull(),
+    /** S251 A1: ERC-20 Transfers from this hop's delegator inside its batch's window, assigned to it or not. */
+    windowTransfers: t.integer().notNull(),
+    /** S254 relay 5, item 5: of those, the ones stored against this redemption that set no movement flag: paired with
+     *  an EIP-3009 AuthorizationUsed (R12) or a self-transfer (R14). */
+    unflaggedTransfers: t.integer().notNull(),
+    /** R11 (S253): why this redemption's root account failed the verified-account rule (as external_payments.root_check);
+     *  null when it passed. When set, the delegation's terms are not read: enforcers is empty and the label is (c). */
+    rootCheck: t.text(),
   }),
   (t) => ({
     byRoot: index().on(t.chainId, t.rootDelegator),
     byDelegator: index().on(t.chainId, t.delegator),
     byDelegate: index().on(t.chainId, t.delegate),
     tx: index("external_redemptions_tx").on(t.chainId, t.txHash),
+    time: index("external_redemptions_time").on(t.chainId, t.blockTimestamp),
+  }),
+);
+
+/** R11 (S254 relay 2, ruling 4): one row per root whose check could not be completed in a redemption tx, with the read
+ *  that failed. "transport": the read still failed after Ponder's retries and the grounding fallback; "definitive":
+ *  the RPC said the method is not supported, or the data did not decode. The redemption's rows carry
+ *  root_check "incomplete" (closed). Rebuilt with every other table on a reindex, which re-runs each check. */
+export const r11Incomplete = onchainTable(
+  "r11_incomplete",
+  (t) => ({
+    id: t.text().primaryKey(), // chainId-tx-root
+    chainId: t.integer().notNull(),
+    blockNumber: t.bigint().notNull(),
+    txHash: t.hex().notNull(),
+    root: t.hex().notNull(),
+    read: t.text().notNull(),
+    failure: t.text().notNull(), // "transport" | "definitive" | "internal" (a fault in the rule's own code)
+    detail: t.text().notNull(),
+  }),
+  (t) => ({
+    byFailure: index().on(t.chainId, t.failure),
   }),
 );
 

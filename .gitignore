@@ -1,5 +1,5 @@
 # Node
-node_modules/
+node_modules
 npm-debug.log*
 pnpm-debug.log*
 yarn-debug.log*
@@ -21,3 +21,4 @@ generated/schema.graphql
 .DS_Store
 .vscode/
 .idea/
+docs/reader/*.proposed.csv
