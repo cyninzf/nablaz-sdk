@@ -32,10 +32,13 @@ grep -q '"DATABASE_URL"' <<<"$DST_LIST" || fail "$DST has no DATABASE_URL: run t
 unset DST_LIST
 
 # 2. Read the 11 values inside the running -next machine. The machine prints one line: a marker and the
-#    NAME=VALUE lines base64-encoded, so no value appears as text; a missing or multi-line value prints
-#    only its NAME and exits non-zero. The name list here is the same explicit 11, written out.
-RAW=$(fly ssh console -a "$SRC" -C "node -e \"const n=['READER_ARBITRUM_RPC_URL','READER_BASE_RPC_URL','READER_POLYGON_RPC_URL','READER_OPTIMISM_RPC_URL','READER_LINEA_RPC_URL','READER_ARBITRUM_GROUNDING_RPC_URL','READER_BASE_GROUNDING_RPC_URL','READER_POLYGON_GROUNDING_RPC_URL','READER_OPTIMISM_GROUNDING_RPC_URL','READER_LINEA_GROUNDING_RPC_URL','MCP_CLIENT_IP_HEADER']; const bad=n.filter(k=>!process.env[k]||/[\\r\\n]/.test(process.env[k])); if(bad.length){console.log('NZMISSING:'+bad.join(','));process.exit(3)} console.log('NZB64:'+Buffer.from(n.map(k=>k+'='+process.env[k]).join('\\n')+'\\n').toString('base64'))\"") \
-  || { printf '%s\n' "$RAW" | tr -d '\r' | grep '^NZMISSING:' >&2 || true; unset RAW; fail "the read inside $SRC failed (any missing NAMES are on the NZMISSING line above; no value is printed)"; }
+#    NAME=VALUE lines base64-encoded, so no value appears as text; an unset or multi-line value prints
+#    only its NAME (NZMISSING / NZMULTILINE) and exits non-zero. The name list here is the same explicit 11.
+#    The -C string carries NO backslash: flyctl splits it with shell-word rules, under which a backslash
+#    inside double quotes is dropped (S255: /[\r\n]/ arrived as /[rn]/). Newline and CR are
+#    String.fromCharCode(10) and (13).
+RAW=$(fly ssh console -a "$SRC" -C "node -e \"const n=['READER_ARBITRUM_RPC_URL','READER_BASE_RPC_URL','READER_POLYGON_RPC_URL','READER_OPTIMISM_RPC_URL','READER_LINEA_RPC_URL','READER_ARBITRUM_GROUNDING_RPC_URL','READER_BASE_GROUNDING_RPC_URL','READER_POLYGON_GROUNDING_RPC_URL','READER_OPTIMISM_GROUNDING_RPC_URL','READER_LINEA_GROUNDING_RPC_URL','MCP_CLIENT_IP_HEADER']; const nl=String.fromCharCode(10); const cr=String.fromCharCode(13); const unset=n.filter(k=>!process.env[k]); const multi=n.filter(k=>process.env[k]&&(process.env[k].includes(nl)||process.env[k].includes(cr))); if(unset.length||multi.length){console.log('NZMISSING:'+unset.join(','));console.log('NZMULTILINE:'+multi.join(','));process.exit(3)} console.log('NZB64:'+Buffer.from(n.map(k=>k+'='+process.env[k]).join(nl)+nl).toString('base64'))\"") \
+  || { printf '%s\n' "$RAW" | tr -d '\r' | grep -E '^NZ(MISSING|MULTILINE):' >&2 || true; unset RAW; fail "the read inside $SRC failed (names only on the NZMISSING / NZMULTILINE lines above; no value is printed)"; }
 
 B64=$(printf '%s\n' "$RAW" | tr -d '\r' | sed -n 's/^NZB64://p')
 unset RAW
