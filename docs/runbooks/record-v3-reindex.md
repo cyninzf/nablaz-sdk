@@ -163,7 +163,10 @@ never a Codespace (S249 rule: a Codespace idle-stops after 45 min and kills poll
    - **`--timed` (S255), (c) and (d):** (c) the worst cases from the data, through `EXPLAIN (ANALYZE)` under the 3 s
      statement limit, with each statement's time and the rows each arm examined; FAIL at 3 s for a statement or 10 s for
      a case. (d) (S255 round 2) the route itself, `GET /search`'s handler and adapters, read only, on one labelled
-     account, one vault payment, one V3 self-statement, one withheld subject and one empty window; FAIL on any 5xx. (d)
+     account, one vault payment, one V3 self-statement, one withheld subject and one empty window; FAIL on any 5xx, and
+     (S257, the third check) unless each picked fact is in its answer by chain, tx and log index, from its source, with
+     the label its row requires (V3 self-statement exactly (f); an account's fact a NablaZ label (a)-(d)); with no V3
+     self-statement on record it prints `V3 entry: not yet on record — not checked`. (d)
      needs the ten RPC variables of `src/chains.ts` set (the values are never printed). It executes the searches, so it
      runs **only on `nablaz-reader-v3-db` after `/ready`, never on the database serving read.nablaz.io, and only on the
      CTO's word at that time** (CTO ruling on #74). Without that word, run the plain form only.
@@ -176,7 +179,8 @@ never a Codespace (S249 rule: a Codespace idle-stops after 45 min and kills poll
 8. **The cutover gate (T3's two members, on the new app before any DNS act).**
    - G1: `node docs/measurements/s244-soak.mjs https://nablaz-reader-v3.fly.dev/ready <dir>` prints
      `PASS 60 min of 200s`.
-   - G2: `node docs/measurements/s244-per-block-window.mjs nablaz-reader-v3 <log>` inside G1's window: busy ms per
+   - G2: `FLY_API_TOKEN_V3=… node docs/measurements/s244-per-block-window.mjs nablaz-reader-v3 <log>` (S257: V3's token by
+     that name, refused without it, never `FLY_API_TOKEN`; the log from `scripts/fly-log-poll.mjs <dir> nablaz-reader-v3`) inside G1's window: busy ms per
      block under **97 ms**. The databases are separate, so this is a SOLO database measurement by construction; the
      RPC providers are shared.
    - V3 checks (K5, K6 first):

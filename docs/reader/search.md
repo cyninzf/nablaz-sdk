@@ -174,7 +174,12 @@ answer's assembly.
 (`src/api/search-route.ts`, what the reader mounts) on a separate connection whose every transaction is READ ONLY, with
 each chain's provider from its RPC variable (never printed): one indexed account's own entry, one vault payment, one V3
 self-statement, one withheld key or set subject (it must be withheld), and one empty window (it must say nothing was
-found), each picked from the data; FAIL on any 5xx. A case the data has no example of is a NOTE. It needs the ten RPC
+found), each picked from the data; FAIL on any 5xx. S257, the third check: a 200 is not a pass. Each picked fact must be
+in its answer by chain, tx and log index, from its table's source, naming its subject, with the label its row requires: a
+V3 self-statement (the class an off-chain writer's own entry is in) exactly `(f) self-statement — written by <writer>
+about itself` from NablaRecordV3; an account's own entry or vault payment a NablaZ label (a)-(d), never (e), (f) or none
+(`scripts/search-preflight-facts.ts`). With no V3 self-statement on record it prints `V3 entry: not yet on record — not
+checked`. A case the data has no example of is a NOTE. It needs the ten RPC
 variables of `src/chains.ts`.
 
 `--timed` executes the searches, (c) and (d) alike, so (CTO ruling, S255) it runs **only on `nablaz-reader-v3-db`
