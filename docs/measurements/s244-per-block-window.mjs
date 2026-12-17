@@ -6,8 +6,11 @@
 //
 //   node docs/measurements/s244-per-block-window.mjs <app> [<log.txt>]
 //
-// <app>      nablaz-reader or nablaz-reader-next. For an app named *-next the token is FLY_API_TOKEN_NEXT, else
-//            FLY_API_TOKEN (checked by name only; never printed).
+// <app>      nablaz-reader, nablaz-reader-next or nablaz-reader-v3. Each app's token is read by its own name:
+//            FLY_API_TOKEN for nablaz-reader, FLY_API_TOKEN_NEXT for -next, FLY_API_TOKEN_V3 for -v3 (S257). It is
+//            checked by name only, never printed, and the run is refused when it is unset: an app's measurement never
+//            falls back to another app's token. Any other app name is refused.
+//   node docs/measurements/s244-per-block-window.mjs --token-name <app>   prints the variable's NAME only (tests).
 // <log.txt>  optional: the app's log capture (scripts/fly-log-poll.mjs output, or a copy pointed at the app) covering
 //            the window. Without it the decisive reading below is not available and the verdict is NOT MEASURED.
 //
@@ -27,6 +30,12 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+const TOKEN_OF = { "nablaz-reader": "FLY_API_TOKEN", "nablaz-reader-next": "FLY_API_TOKEN_NEXT", "nablaz-reader-v3": "FLY_API_TOKEN_V3" };
+if (process.argv[2] === "--token-name") {
+  const name = TOKEN_OF[process.argv[3]];
+  console.log(name ?? "refused");
+  process.exit(name ? 0 : 2);
+}
 const [app, logPath] = process.argv.slice(2);
 if (!app) {
   console.error("usage: node docs/measurements/s244-per-block-window.mjs <app> [<log.txt>]");
@@ -34,9 +43,13 @@ if (!app) {
 }
 const BUDGET_MS = 97;
 const WINDOW_MS = 120_000;
-const tokenName = app.endsWith("-next") ? "FLY_API_TOKEN_NEXT" : "FLY_API_TOKEN";
+const tokenName = TOKEN_OF[app];
+if (!tokenName) {
+  console.error(`${app}: not an app this measurement knows (${Object.keys(TOKEN_OF).join(", ")})`);
+  process.exit(2);
+}
 if (!process.env[tokenName]) {
-  console.error(`${tokenName} is not set (checked by name)`);
+  console.error(`${tokenName} is not set (checked by name); refused: no other app's token is used`);
   process.exit(2);
 }
 
