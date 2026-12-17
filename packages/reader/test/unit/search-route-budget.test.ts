@@ -14,7 +14,7 @@
 // (scripts/search-preflight.ts --timed).
 
 import { Hono } from "hono";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { Hex } from "viem";
 import * as S from "../../ponder.schema.ts";
 import { enabledChains } from "../../src/chains";
@@ -122,23 +122,37 @@ describe("2. one budget per request, from admission (S255 round 2)", () => {
     expect(gate.running).toBe(0);
   });
 
+  // S257: on fake timers. The route arms two timers at one deadline (the checkpoint read's abort, then the answer's
+  // deadline), each from its own Date.now(): on a slow runner the clock could tick between them, the answer's timer fired
+  // first, and "aborted" was read before the abort ran (CI, 7ab9f74: 411 ms, expected false to be true). With the clock
+  // and timers faked, time moves by exactly the deadline and both fire at it, in the order the route armed them. No
+  // database read happens in this case (the checkpoint read is the stub below), so nothing else depends on real time.
   it("a slow checkpoint read: the slot is taken before it, it is aborted at the deadline, the caller gets the marked deadline", async () => {
-    const gate = searchGate();
-    let aborted = false;
-    let heldDuring = -1;
-    const app = route({
-      gate,
-      status: (_o, signal) => {
-        heldDuring = gate.running;
-        return new Promise((_, rej) => signal.addEventListener("abort", () => ((aborted = true), rej(signal.reason))));
-      },
-    });
-    const r = await ask(app);
-    expect([r.status, r.mark, r.body.reason]).toEqual([503, "deadline", "deadline"]);
-    expect(r.ms).toBeLessThan(DEADLINE_MS + SLACK_MS);
-    expect(heldDuring).toBe(1); // the slot was held while the checkpoint was read
-    expect(aborted).toBe(true); // the read itself was stopped, not left running
-    expect(await until(() => gate.running === 0)).toBe(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const gate = searchGate();
+      let aborted = false;
+      let heldDuring = -1;
+      const app = route({
+        gate,
+        status: (_o, signal) => {
+          heldDuring = gate.running;
+          return new Promise((_, rej) => signal.addEventListener("abort", () => ((aborted = true), rej(signal.reason))));
+        },
+      });
+      const pending = ask(app);
+      await vi.advanceTimersByTimeAsync(DEADLINE_MS - 1);
+      expect([aborted, gate.running]).toEqual([false, 1]); // nothing stopped before the deadline
+      await vi.advanceTimersByTimeAsync(1);
+      const r = await pending;
+      expect([r.status, r.mark, r.body.reason]).toEqual([503, "deadline", "deadline"]);
+      expect(r.ms).toBe(DEADLINE_MS); // answered at the deadline, not after it
+      expect(heldDuring).toBe(1); // the slot was held while the checkpoint was read
+      expect(aborted).toBe(true); // the read itself was stopped, not left running
+      expect(gate.running).toBe(0); // and its slot is free once it stopped
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("a slow enrichment query: it runs under a limit no longer than SEARCH_TIMEOUT_MS; cancelled, it is the marked timeout, never a 200", async () => {
