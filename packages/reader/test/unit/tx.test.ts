@@ -65,7 +65,7 @@ describe("flag", () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync(new URL("../../src/api/index.ts", import.meta.url), "utf8");
     const route = src.slice(src.indexOf('app.get("/read/:chainId/tx/:txHash"'));
-    expect(route.slice(0, route.indexOf("\n});"))).toContain("{ enabled: txEnabled(), chainIds: enabledChains().map((x) => x.chainId), deps }");
+    expect(route.slice(0, route.indexOf("\n});"))).toContain("{ enabled: txEnabled(), chainIds: enabledChains().map((x) => x.chainId), deps, extras }");
     // Registered before the subject route.
     expect(src.indexOf('app.get("/read/:chainId/tx/:txHash"')).toBeLessThan(src.indexOf('app.get("/read/:chainId/:address"'));
   });

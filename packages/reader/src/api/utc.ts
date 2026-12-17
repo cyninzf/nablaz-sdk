@@ -69,7 +69,18 @@ function withUtcFact(f: Record<string, unknown>): Record<string, unknown> {
   return { ...f, terms: outTerms };
 }
 
-/** The facts as served: each fact's terms with a `<field>Utc` sibling beside every epoch-second field. */
+/**
+ * The facts as served: each fact's terms with a `<field>Utc` sibling beside every epoch-second field, and (S256) the
+ * fact's own `timestampUtc`: its cited log's block time (cite.time, the block_timestamp every indexed row carries), as
+ * /feed's items carry theirs, so no client asks an RPC for a date. Added last, after every existing key; null only
+ * when the cite carries no time. A fact nested in terms (a grounding fact's payment) keeps its cite.time only.
+ */
 export function withUtc<T>(facts: T[]): T[] {
-  return facts.map((f) => (f !== null && typeof f === "object" ? (withUtcFact(f as Record<string, unknown>) as T) : f));
+  return facts.map((f) => {
+    if (f === null || typeof f !== "object") return f;
+    const out = withUtcFact(f as Record<string, unknown>);
+    if ("timestampUtc" in out) return out as T;
+    const cite = out.cite as { time?: unknown } | undefined;
+    return { ...out, timestampUtc: utcOf(cite?.time) } as T;
+  });
 }

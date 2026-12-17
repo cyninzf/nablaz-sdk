@@ -35,6 +35,7 @@ import {
   type Fact,
 } from "./read";
 import { withUtc } from "./utc";
+import { READ_TIMEOUT_ERROR, READ_TIMEOUT_HEADER, READ_TIMEOUT_MARK, READ_TOTALS_STOPPED, inPageOrder, parseReadPaging, type PageGroup, type PageRow, type ReadPaging, type ReadTable, type Totals } from "./read-page";
 
 export const TX_ENV = "NABLAZ_TX";
 export const txEnabled = (env: Record<string, string | undefined> = process.env) => env[TX_ENV] === "on";
@@ -117,15 +118,29 @@ function paired(rows: Row[], build: (row: Row) => Fact[], field: string | null):
   });
 }
 
-export type TxAnswer = { status: 200 | 400 | 404 | 503; body: unknown };
+export type TxAnswer = { status: 200 | 400 | 404 | 503; body: unknown; headers?: Record<string, string> };
+
+/** S256: the tx door's totals and, on ?limit, its page (src/api/read-page.ts); null: a page stopped by its time limit. */
+export type TxExtras = { totals: Totals | null; page: { rows: PageRow[]; next: string | null; groups: PageGroup[] | null } | null };
+
+/** Each TxRows list's table (src/api/read-page.ts READ_RANK). */
+const TX_TABLE = {
+  records: "record_entries",
+  vaultPayments: "vault_payments",
+  permissions: "external_permissions",
+  permissionEvents: "external_permission_events",
+  payments: "external_payments",
+  redemptions: "external_redemptions",
+  creditLines: "credit_line_events",
+} as const satisfies Record<keyof typeof TX_SUBJECT_FIELD, ReadTable>;
 
 export const NOT_READY = { ready: false } as const;
 
 const lc = (a: string) => a.toLowerCase() as Hex;
 
 export async function readTx(
-  params: { chainId: string; txHash: string },
-  x: { enabled: boolean; chainIds: number[]; deps: (chainId: number) => TxDeps },
+  params: { chainId: string; txHash: string; query?: Record<string, string[]> },
+  x: { enabled: boolean; chainIds: number[]; deps: (chainId: number) => TxDeps; extras?: (chainId: number, txHash: Hex, paging: ReadPaging | null) => Promise<TxExtras | null> },
 ): Promise<TxAnswer> {
   if (!x.enabled) return { status: 503, body: NOT_READY };
   const chainId = Number(params.chainId);
@@ -135,8 +150,29 @@ export async function readTx(
   const d = x.deps(chainId);
   const asOfBlock = await d.asOfBlock();
   if (asOfBlock === null) return { status: 503, body: { error: "indexer has no checkpoint for this chain yet" } };
+  // S256: ?limit pages the answer (src/api/read-page.ts); totals on every answer with facts.
+  const paging = parseReadPaging(params.query ?? {});
+  if (paging !== null && "error" in paging) return { status: 400, body: { error: paging.error } };
+  if (paging !== null && !x.extras) throw new Error("a paged tx read needs its extras");
+  const ex = x.extras ? await x.extras(chainId, txHash, paging) : { totals: null, page: null };
+  if (ex === null) return { status: 503, body: { error: READ_TIMEOUT_ERROR }, headers: { [READ_TIMEOUT_HEADER]: READ_TIMEOUT_MARK } };
 
-  const r = await d.rows(txHash);
+  const all = await d.rows(txHash);
+  // A page reads, labels and builds only its own rows.
+  const sel = ex.page ? new Set(ex.page.rows.map((p) => `${p.t}:${p.id}`)) : null;
+  const keep = (k: keyof typeof TX_TABLE) => (rows: Row[]) => (sel ? rows.filter((row) => sel.has(`${TX_TABLE[k]}:${row.id}`)) : rows);
+  const r: TxRows = sel
+    ? {
+        ...all,
+        records: keep("records")(all.records),
+        vaultPayments: keep("vaultPayments")(all.vaultPayments),
+        permissions: keep("permissions")(all.permissions),
+        permissionEvents: keep("permissionEvents")(all.permissionEvents),
+        payments: keep("payments")(all.payments),
+        redemptions: keep("redemptions")(all.redemptions),
+        creditLines: keep("creditLines")(all.creditLines),
+      }
+    : all;
   // Labels as on the subject page: an account's own record entries and its vault payments carry its NablaZ label, as
   // it stood at each row's own log (S251 B2).
   const labelled = [...r.records.filter((e) => lc(e.writer) === lc(e.subject)).map((e) => [lc(e.subject), e] as const), ...r.vaultPayments.map((p) => [lc(p.account), p] as const)];
@@ -151,7 +187,28 @@ export async function readTx(
   }
 
   const F = TX_SUBJECT_FIELD;
-  const facts: TxFact[] = [
+  if (ex.page) {
+    const built = new Map<string, TxFact>();
+    const put = (k: keyof typeof TX_TABLE, rows: Row[], fs: TxFact[]) => {
+      if (fs.length !== rows.length) throw new Error(`${k}: ${fs.length} facts from ${rows.length} rows`);
+      rows.forEach((row, i) => built.set(`${TX_TABLE[k]}:${row.id}`, fs[i]!));
+    };
+    put("records", r.records, paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null), F.records));
+    put("vaultPayments", r.vaultPayments, paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(p) ?? null), F.vaultPayments));
+    put("permissions", r.permissions, paired(r.permissions, (p) => permissionFacts([p]), F.permissions));
+    put("permissionEvents", r.permissionEvents, paired(r.permissionEvents, (e) => permissionEventFacts([e], r.eventPermissions), F.permissionEvents));
+    put("payments", r.payments, paired(r.payments, (p) => paymentFacts([p], r.paymentPermissions), F.payments));
+    put("redemptions", r.redemptions, paired(r.redemptions, (dr) => redemptionFacts([dr]), F.redemptions));
+    put("creditLines", r.creditLines, paired(r.creditLines, (cl) => creditLineFacts([cl]), F.creditLines));
+    const facts = inPageOrder(ex.page.rows, built);
+    // The tx anchors facts (totals.facts) though this page holds none past the end: an empty page, never a 404.
+    if (facts.length || (ex.totals?.facts ?? 0) > 0) {
+      notes.push(TX_SCOPE_NOTE, ...notDeterminableNotes(facts));
+      const page = { next: ex.page.next, ...(ex.page.groups ? { groups: ex.page.groups } : {}) };
+      return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), totals: ex.totals, facts: withUtc(facts), ...page, notes } };
+    }
+  }
+  const facts: TxFact[] = ex.page ? [] : [
     ...paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null), F.records),
     ...paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(p) ?? null), F.vaultPayments),
     ...paired(r.permissions, (p) => permissionFacts([p]), F.permissions),
@@ -165,7 +222,9 @@ export async function readTx(
 
   if (facts.length) {
     notes.push(TX_SCOPE_NOTE, ...notDeterminableNotes(facts));
-    return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), facts: withUtc(facts), notes } };
+    if (x.extras && ex.totals === null) notes.push(READ_TOTALS_STOPPED);
+    // No limit: today's answer, unchanged, with totals last (S256).
+    return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), facts: withUtc(facts), notes, ...(x.extras ? { totals: ex.totals } : {}) } };
   }
 
   const base = { txHash, chainId, asOfBlock: asOfBlock.toString(), notes: [TX_SCOPE_NOTE] };

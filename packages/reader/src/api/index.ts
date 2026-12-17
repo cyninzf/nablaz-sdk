@@ -61,6 +61,31 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
+import {
+  READ_STATEMENT_TIMEOUT_MS,
+  READ_TIMEOUT_ERROR,
+  READ_TIMEOUT_HEADER,
+  READ_TIMEOUT_MARK,
+  READ_TOTALS_STOPPED,
+  cut,
+  groupsOf,
+  groupsSql,
+  idsByTable,
+  inPageOrder,
+  isStatementTimeout,
+  pageRowsOf,
+  pageSql,
+  parseReadPaging,
+  timeoutSql,
+  totalsOf,
+  totalsSql,
+  type PageGroup,
+  type PageRow,
+  type ReadPaging,
+  type ReadScope,
+  type ReadTable,
+  type Totals,
+} from "./read-page";
 import { parseSearch, runSearch, searchEnabled, type SearchTable } from "./search";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
@@ -495,6 +520,48 @@ app.get("/count", (c) => {
   return c.body(json(body), 200, { "content-type": "application/json", "cache-control": cacheControl });
 });
 
+// ── S256: totals and pages (src/api/read-page.ts) ───────────────────
+
+/** A paged read stopped by its statement limit: no partial page. */
+class ReadStopped extends Error {}
+
+/** What a read adds to its facts: the totals (null when stopped on a no-limit read), and the page when paged. */
+type ReadExtras = { totals: Totals | null; page: { rows: PageRow[]; next: string | null; groups: PageGroup[] | null } | null };
+
+/**
+ * The totals statement and, when paged, the page's and its groups' statements: one transaction on one connection of
+ * Ponder's read-only pool, every statement under SET LOCAL statement_timeout = READ_STATEMENT_TIMEOUT_MS (as GET
+ * /search, S255). Stopped: a paged read throws ReadStopped (a marked 503); a no-limit read serves its facts with
+ * totals null.
+ */
+async function readExtras(scope: ReadScope, paging: ReadPaging | null): Promise<ReadExtras> {
+  const schema = (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD?.schema;
+  if (schema === undefined) throw new Error("no Ponder schema for the totals statement");
+  // Ponder types its read-only handle without transaction(); at run time it is drizzle's own (as GET /search, S255).
+  const tdb = db as typeof db & { transaction: <T>(f: (tx: typeof db) => Promise<T>) => Promise<T> };
+  try {
+    return await tdb.transaction(async (tx) => {
+      const q = async (s: string) => (await tx.execute(sql.raw(s))).rows as Record<string, unknown>[];
+      await tx.execute(sql.raw(timeoutSql(READ_STATEMENT_TIMEOUT_MS)));
+      const totals = totalsOf(scope.chainId, await q(totalsSql(schema, scope)));
+      if (!paging) return { totals, page: null };
+      const { rows, next } = cut(pageRowsOf(await q(pageSql(schema, scope, paging))), paging);
+      const gs = groupsSql(schema, scope, paging, rows);
+      return { totals, page: { rows, next, groups: gs === null ? null : groupsOf(scope.chainId, paging, rows, await q(gs)) } };
+    });
+  } catch (e) {
+    if (!isStatementTimeout(e)) throw e;
+    if (paging) throw new ReadStopped();
+    return { totals: null, page: null };
+  }
+}
+
+/** The answer to a paged read stopped by its limit: 503, marked for the front (READ_TIMEOUT_HEADER). */
+const readStoppedBody = () => ({ status: 503 as const, body: { error: READ_TIMEOUT_ERROR }, headers: { [READ_TIMEOUT_HEADER]: READ_TIMEOUT_MARK } });
+
+/** A page's own fields: its facts' cursor and, when grouped, its groups. */
+const pageFields = (x: ReadExtras) => (x.page ? { next: x.page.next, ...(x.page.groups ? { groups: x.page.groups } : {}) } : {});
+
 // P-GTM-4 (R-S221-5 pattern): the any-hash door's reads served, counted as /read's and /feed's (src/api/callers.ts).
 app.use("/read/:chainId/tx/:txHash", async (c, next) => {
   await next();
@@ -565,11 +632,20 @@ app.get("/read/:chainId/tx/:txHash", async (c) => {
       },
     };
   };
+  // S256: totals on every answer with facts, and ?limit/?cursor/?group/?permission (src/api/read-page.ts).
+  const extras = async (chainId: number, txHash: Hex, paging: ReadPaging | null) => {
+    try {
+      return await readExtras({ door: "tx", chainId, txHash }, paging);
+    } catch (e) {
+      if (e instanceof ReadStopped) return null;
+      throw e;
+    }
+  };
   const a = await readTx(
-    { chainId: c.req.param("chainId"), txHash: c.req.param("txHash") },
-    { enabled: txEnabled(), chainIds: enabledChains().map((x) => x.chainId), deps },
+    { chainId: c.req.param("chainId"), txHash: c.req.param("txHash"), query: c.req.queries() ?? {} },
+    { enabled: txEnabled(), chainIds: enabledChains().map((x) => x.chainId), deps, extras },
   );
-  return c.body(json(a.body), a.status, { "content-type": "application/json" });
+  return c.body(json(a.body), a.status, { "content-type": "application/json", ...(a.headers ?? {}) });
 });
 
 // GET /search: a fact counted as served at the search door, as /read's (src/api/callers.ts).
@@ -666,8 +742,19 @@ function signerDescriber(verifiers: { verifier: string; keyType: string; keyLeng
   };
 }
 
-/** GET /read/:chainId/:id for a V3 key or set id: its signers (R5) and its entries, labelled (e) or (f) only (R6). */
-async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint) {
+/** S256: the permission row of each approval or revocation on a page (its own, or read by id when not on the page). */
+async function eventPermissionsOf(events: { permissionRowId: string }[], perms: { id: string }[]) {
+  const have = new Map<string, Record<string, unknown>>(perms.map((p) => [p.id, p as Record<string, unknown>]));
+  const missing = [...new Set(events.map((e) => e.permissionRowId))].filter((id) => !have.has(id));
+  if (missing.length) for (const p of await db.select().from(externalPermissions).where(inArray(externalPermissions.id, missing))) have.set(p.id, p as Record<string, unknown>);
+  return have;
+}
+
+/**
+ * GET /read/:chainId/:id for a V3 key or set id: its signers (R5) and its entries, labelled (e) or (f) only (R6). S256:
+ * with totals; paged on ?limit (src/api/read-page.ts), every page with the signers and the notes.
+ */
+async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, paging: ReadPaging | null) {
   const chainId = chain.chainId;
   const [records, signerRows, verifiers] = await Promise.all([
     db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, ref))),
@@ -680,12 +767,27 @@ async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint) 
     notes.push(`signers: ${signers.reason}`);
     if (signerRows.length > 0) return { status: 422 as const, body: { error: signers.reason, subject: ref, chainId } };
   }
+  let x: ReadExtras;
+  try {
+    x = await readExtras({ door: "key", chainId, subject: ref }, paging);
+  } catch (e) {
+    if (e instanceof ReadStopped) return readStoppedBody();
+    throw e;
+  }
   const cites = await resolveCites(chainId, records, checkedCiteEmitters(chain));
+  if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(await rangeNoteV3(chain, asOfBlock));
+  if (x.totals === null) notes.push(READ_TOTALS_STOPPED);
+  if (x.page) {
+    const onPage = new Set(x.page.rows.map((r) => r.id));
+    const mine = records.filter((r) => onPage.has(r.id));
+    const built = new Map(recordFacts(mine, null, cites).map((f, i) => [`record_entries:${mine[i]!.id}`, f] as const));
+    const facts = inPageOrder(x.page.rows, built);
+    return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, totals: x.totals, signers: signers.displayable ? signers : null, facts: withUtc(facts), ...pageFields(x), notes } };
+  }
   const facts = recordFacts(records, null, cites).sort((x, y) =>
     BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1,
   );
-  if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(await rangeNoteV3(chain, asOfBlock));
-  return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(facts), notes } };
+  return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(facts), notes, totals: x.totals } };
 }
 
 /** Whether NablaRecordV3 is deployed at the read's block (S250 Path A: read from the chain, outside the build id). */
@@ -723,13 +825,17 @@ app.get("/read/:chainId/:address", async (c) => {
   // R2: a 20-byte address, or a 32-byte V3 id. An address-form id (top 96 bits zero) is the address it pads.
   const param = subjectParam(raw);
   if (param === null) return c.json({ error: "not an address or a 32-byte subject id" }, 400);
+  // S256: ?limit=1..200 pages the read, with ?cursor, ?group and ?permission (src/api/read-page.ts). No limit: the full
+  // list, as before, with totals.
+  const paging = parseReadPaging(c.req.queries() ?? {});
+  if (paging !== null && "error" in paging) return c.json({ error: paging.error }, 400);
   if (param.form === "key-or-set") {
     const ref = param.id;
     if (!hasNabla(chain)) return c.json({ error: `chain ${chainId} carries no NablaZ record` }, 404);
     const indexedK = await indexedAt(c.req.url, chain);
     if (indexedK === null) return c.json({ error: "indexer has no checkpoint for this chain yet" }, 503);
-    const k = await readKeySubject(chain, ref, BigInt(indexedK.number));
-    if (k.status !== 200 || !datedRequested(c.req.header(SERVE_HEADER))) return c.body(json(k.body), k.status, { "content-type": "application/json" });
+    const k = await readKeySubject(chain, ref, BigInt(indexedK.number), paging);
+    if (k.status !== 200 || !datedRequested(c.req.header(SERVE_HEADER))) return c.body(json(k.body), k.status, { "content-type": "application/json", ...("headers" in k ? k.headers : {}) });
     const whenK = servedAsOf([indexedK]);
     if (whenK === null) return c.json({ ready: false }, 503);
     return c.body(json(datedBody(k.body, whenK)), 200, { "content-type": "application/json", ...datedHeaders(whenK) });
@@ -742,24 +848,77 @@ app.get("/read/:chainId/:address", async (c) => {
   const client = (publicClients as Record<string, PublicClient>)[chain.name]!;
   const notes: string[] = [];
 
-  // Indexed rows.
-  const records = await db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a)));
+  // ERC-8004 (R-S191-16): the agentIds the subject has been the agentWallet or the owner of. Read first (S256): the
+  // totals count one grounding fact per feedback about them, as the facts below hold one.
+  const external = sourcesOn().has("external");
+  const walletRows = external
+    ? await db
+        .selectDistinct({ agentId: agentWallets.agentId })
+        .from(agentWallets)
+        .where(and(eq(agentWallets.chainId, chainId), isNotNull(agentWallets.wallet), eq(agentWallets.wallet, a)))
+    : [];
+  const ownerRows = external
+    ? await db
+        .selectDistinct({ agentId: agentOwners.agentId })
+        .from(agentOwners)
+        .where(and(eq(agentOwners.chainId, chainId), isNotNull(agentOwners.owner), eq(agentOwners.owner, a)))
+    : [];
+  // R-S191-16: an agentId is the subject's when the subject has been its agentWallet or its owner.
+  const agentIds = [...new Set([...walletRows, ...ownerRows].map((w) => w.agentId))];
+  // Feedback rows exist only on a chain carrying the ERC-8004 registries; the null checks narrow the types.
+  const registry = chain.external.IdentityRegistry;
+  const transfersFromBlock = externalStart(chain, "IdentityRegistry");
+
+  // S256: totals (SQL) and, on ?limit, the page's rows (src/api/read-page.ts). `full`: the subject-level blocks
+  // (selfDealing, exposure, cShare, authorityEpoch, the source notes) are computed, on a no-limit read and on a first
+  // page. A later page (`narrow`) reads only its own rows.
+  let x: ReadExtras;
+  try {
+    x = await readExtras({ door: "address", chainId, subject: a, feedbackAgentIds: registry !== null && transfersFromBlock !== null ? agentIds : null }, paging);
+  } catch (e) {
+    if (e instanceof ReadStopped) {
+      const s = readStoppedBody();
+      return c.body(json(s.body), s.status, { "content-type": "application/json", ...s.headers });
+    }
+    throw e;
+  }
+  const page = x.page;
+  const full = page === null || (paging !== null && paging.cursor === null);
+  const narrow = !full;
+  const sel = page ? idsByTable(page.rows) : null;
+  // A later page's own rows of a table ("-" matches no id: a table with none on the page reads nothing).
+  const within = (t: ReadTable, col: Parameters<typeof inArray>[0]) => (narrow ? inArray(col, sel!.get(t) ?? ["-"]) : undefined);
+  /** The rows of a table that are on the page (every row when not paged). */
+  const onPage = <R extends { id: string }>(t: ReadTable, rows: R[]): R[] => (sel ? rows.filter((r) => sel.get(t)?.includes(r.id)) : rows);
+
+  // Indexed rows. A NablaZ account's own records are all read on every page: its label history is in them.
+  const [acct0] = hasNabla(chain) && narrow ? await db.select().from(accounts).where(eq(accounts.id, `${chainId}-${a}`)) : [];
+  const records = await db
+    .select()
+    .from(recordEntries)
+    .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a), acct0 ? undefined : within("record_entries", recordEntries.id)));
   // R5 (#381): NablaRecordV3 AuthorityEpochAdvanced about this address, if any (a V3 chain only).
-  const epochRows = chain.nabla.NablaRecordV3 ? await db.select().from(authorityEpochs).where(and(eq(authorityEpochs.chainId, chainId), eq(authorityEpochs.subject, a))) : [];
-  const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a)));
+  const epochRows = chain.nabla.NablaRecordV3 && full ? await db.select().from(authorityEpochs).where(and(eq(authorityEpochs.chainId, chainId), eq(authorityEpochs.subject, a))) : [];
+  const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a), within("vault_payments", vaultPayments.id)));
   const perms = await db
     .select()
     .from(externalPermissions)
-    .where(and(eq(externalPermissions.chainId, chainId), or(eq(externalPermissions.subject, a), eq(externalPermissions.grantee, a))));
+    .where(and(eq(externalPermissions.chainId, chainId), or(eq(externalPermissions.subject, a), eq(externalPermissions.grantee, a)), within("external_permissions", externalPermissions.id)));
   // S251: approvals and revocations, each with its own log (a revocation of an approved permission is cited here).
   const permEvents = await db
     .select()
     .from(externalPermissionEvents)
-    .where(and(eq(externalPermissionEvents.chainId, chainId), or(eq(externalPermissionEvents.subject, a), eq(externalPermissionEvents.grantee, a))));
+    .where(
+      and(
+        eq(externalPermissionEvents.chainId, chainId),
+        or(eq(externalPermissionEvents.subject, a), eq(externalPermissionEvents.grantee, a)),
+        within("external_permission_events", externalPermissionEvents.id),
+      ),
+    );
   const pays = await db
     .select()
     .from(externalPayments)
-    .where(and(eq(externalPayments.chainId, chainId), or(eq(externalPayments.payer, a), eq(externalPayments.payee, a))));
+    .where(and(eq(externalPayments.chainId, chainId), or(eq(externalPayments.payer, a), eq(externalPayments.payee, a)), within("external_payments", externalPayments.id)));
   const reds = await db
     .select()
     .from(externalRedemptions)
@@ -767,10 +926,11 @@ app.get("/read/:chainId/:address", async (c) => {
       and(
         eq(externalRedemptions.chainId, chainId),
         or(eq(externalRedemptions.rootDelegator, a), eq(externalRedemptions.delegator, a), eq(externalRedemptions.delegate, a)),
+        within("external_redemptions", externalRedemptions.id),
       ),
     );
-  const credit = await db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.party, a)));
-  const rails = await db.select().from(railSettlements).where(and(eq(railSettlements.chainId, chainId), eq(railSettlements.authorizer, a)));
+  const credit = await db.select().from(creditLineEvents).where(and(eq(creditLineEvents.chainId, chainId), eq(creditLineEvents.party, a), within("credit_line_events", creditLineEvents.id)));
+  const rails = await db.select().from(railSettlements).where(and(eq(railSettlements.chainId, chainId), eq(railSettlements.authorizer, a), within("rail_settlements", railSettlements.id)));
   const payPermIds = [...new Set(pays.map((p) => `${chainId}-${p.source === "spm" ? "spm" : "dm"}-${lc(p.permissionId ?? "0x")}`))];
   const payPerms = payPermIds.length ? await db.select().from(externalPermissions).where(inArray(externalPermissions.id, payPermIds)) : [];
   const permById = new Map(payPerms.map((p) => [p.id, p]));
@@ -790,80 +950,84 @@ app.get("/read/:chainId/:address", async (c) => {
     const canonicalMandateCodeHashes = await canonicalMandateHashes(client, chain, asOfBlock);
     const mandateCodeHash = mandate ? await codeHash(client, mandate, asOfBlock) : null;
     nabla = nablaLabel({ implementations, mandateCodeHash, canonicalMandateCodeHashes });
-    if (nabla.shape === "c") notes.push(`NablaZ label for ${subject}: ${nabla.label} (${nabla.reason})`);
+    if (nabla.shape === "c" && full) notes.push(`NablaZ label for ${subject}: ${nabla.label} (${nabla.reason})`);
     // S251: each own entry and vault payment takes the label as it stood at its own log (nablaLabelAt), not this one.
-    nablaAt = await labelHistoryOf(client, chain, a, records, canonicalMandateCodeHashes, [...records.filter((r) => lc(r.writer) === lc(r.subject)), ...vpay]);
+    // S256: on a later page, only the page's own rows are labelled (each label is read at its own row).
+    nablaAt = await labelHistoryOf(client, chain, a, records, canonicalMandateCodeHashes, [...(narrow ? onPage("record_entries", records) : records).filter((r) => lc(r.writer) === lc(r.subject)), ...vpay]);
 
-    // Payments from the account: vault settlements (one per authorization, R-D2B-6) and its own PAY entries.
-    const payments: Payment[] = [
-      ...vpay
-        .filter((p) => p.payee !== null && p.value !== null)
-        .map((p) => ({ payee: p.payee as Address, token: p.token as Address, value: p.value as bigint, block: p.blockNumber, cite: { chainId, block: String(p.blockNumber), tx: p.txHash, logIndex: p.logIndex } })),
-      ...records
-        .filter((r) => r.kindName === "PAY" && lc(r.writer) === a)
-        .map((r) => ({ payee: r.counterparty as Address, token: r.asset as Address, value: r.amount, block: r.blockNumber, cite: { chainId, block: String(r.blockNumber), tx: r.txHash, logIndex: r.logIndex } })),
-    ];
-    const payees = [...new Set(payments.map((p) => lc(p.payee)))];
-    const payeeAccounts = payees.length
-      ? await db.select().from(accounts).where(inArray(accounts.id, payees.map((p) => `${chainId}-${p}`)))
-      : [];
-    const payeeControllers = new Map<string, ControllerInput>();
-    for (const pa of payeeAccounts) {
-      const impls = await implementationsOf(chainId, lc(pa.account));
-      const ok = canonicalLineage({ implementations: impls }).ok;
-      payeeControllers.set(lc(pa.account), await controllerInput(chainId, lc(pa.account), ok));
-    }
-    const withRecord = payees.length
-      ? await db
-          .selectDistinct({ subject: recordEntries.subject })
-          .from(recordEntries)
-          .where(and(eq(recordEntries.chainId, chainId), inArray(recordEntries.subject, payees)))
-      : [];
-    const sd = selfDealing({
-      subject,
-      subjectController: await controllerInput(chainId, a, nabla.canonicalImpl),
-      payments,
-      payeeControllers,
-      payeesWithRecord: new Set(withRecord.map((r) => lc(r.subject))),
-    });
-    selfDealingOut = sd.result;
-    notes.push(...sd.notes);
+    // S256: the subject-level blocks, on a no-limit read and a first page only.
+    if (full) {
+      // Payments from the account: vault settlements (one per authorization, R-D2B-6) and its own PAY entries.
+      const payments: Payment[] = [
+        ...vpay
+          .filter((p) => p.payee !== null && p.value !== null)
+          .map((p) => ({ payee: p.payee as Address, token: p.token as Address, value: p.value as bigint, block: p.blockNumber, cite: { chainId, block: String(p.blockNumber), tx: p.txHash, logIndex: p.logIndex } })),
+        ...records
+          .filter((r) => r.kindName === "PAY" && lc(r.writer) === a)
+          .map((r) => ({ payee: r.counterparty as Address, token: r.asset as Address, value: r.amount, block: r.blockNumber, cite: { chainId, block: String(r.blockNumber), tx: r.txHash, logIndex: r.logIndex } })),
+      ];
+      const payees = [...new Set(payments.map((p) => lc(p.payee)))];
+      const payeeAccounts = payees.length
+        ? await db.select().from(accounts).where(inArray(accounts.id, payees.map((p) => `${chainId}-${p}`)))
+        : [];
+      const payeeControllers = new Map<string, ControllerInput>();
+      for (const pa of payeeAccounts) {
+        const impls = await implementationsOf(chainId, lc(pa.account));
+        const ok = canonicalLineage({ implementations: impls }).ok;
+        payeeControllers.set(lc(pa.account), await controllerInput(chainId, lc(pa.account), ok));
+      }
+      const withRecord = payees.length
+        ? await db
+            .selectDistinct({ subject: recordEntries.subject })
+            .from(recordEntries)
+            .where(and(eq(recordEntries.chainId, chainId), inArray(recordEntries.subject, payees)))
+        : [];
+      const sd = selfDealing({
+        subject,
+        subjectController: await controllerInput(chainId, a, nabla.canonicalImpl),
+        payments,
+        payeeControllers,
+        payeesWithRecord: new Set(withRecord.map((r) => lc(r.subject))),
+      });
+      selfDealingOut = sd.result;
+      notes.push(...sd.notes);
 
-    // Exposure: per grant and token, min remaining over windows + vault balance; only on a canonical CAM (V4 or V5,
-    // ABI-identical, so the V4 ABI reads both).
-    const canonicalMandate = isCanonicalMandate(mandateCodeHash, canonicalMandateCodeHashes);
-    const gs = await db.select().from(grants).where(and(eq(grants.chainId, chainId), eq(grants.subject, a)));
-    const vs = await db.select().from(vaults).where(and(eq(vaults.chainId, chainId), eq(vaults.account, a)));
-    const eg: ExposureGrant[] = [];
-    if (canonicalMandate) {
-      for (const g of gs) {
-        const grant = await client.readContract({
-          address: mandate!,
-          abi: ConsumerAIMandateV4Abi,
-          functionName: "grantOf",
-          args: [subject, g.grantId],
-          blockNumber: asOfBlock,
-        });
-        const vault = vs.find((v) => v.granteeKey !== null && lc(v.granteeKey) === lc(g.granteeKey));
-        const tokens = [...new Set(grant.allowances.map((x) => lc(x.allowance.tokenAddress)))];
-        for (const token of tokens) {
-          const balance = vault
-            ? await client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [vault.vault], blockNumber: asOfBlock })
-            : null;
-          eg.push({
-            grantId: g.grantId,
-            token: getAddress(token),
-            remaining: grant.allowances.filter((x) => lc(x.allowance.tokenAddress) === token).map((x) => BigInt(x.remaining)),
-            vault: vault ? getAddress(vault.vault) : null,
-            vaultBalance: balance,
+      // Exposure: per grant and token, min remaining over windows + vault balance; only on a canonical CAM (V4 or V5,
+      // ABI-identical, so the V4 ABI reads both).
+      const canonicalMandate = isCanonicalMandate(mandateCodeHash, canonicalMandateCodeHashes);
+      const gs = await db.select().from(grants).where(and(eq(grants.chainId, chainId), eq(grants.subject, a)));
+      const vs = await db.select().from(vaults).where(and(eq(vaults.chainId, chainId), eq(vaults.account, a)));
+      const eg: ExposureGrant[] = [];
+      if (canonicalMandate) {
+        for (const g of gs) {
+          const grant = await client.readContract({
+            address: mandate!,
+            abi: ConsumerAIMandateV4Abi,
+            functionName: "grantOf",
+            args: [subject, g.grantId],
+            blockNumber: asOfBlock,
           });
+          const vault = vs.find((v) => v.granteeKey !== null && lc(v.granteeKey) === lc(g.granteeKey));
+          const tokens = [...new Set(grant.allowances.map((x) => lc(x.allowance.tokenAddress)))];
+          for (const token of tokens) {
+            const balance = vault
+              ? await client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [vault.vault], blockNumber: asOfBlock })
+              : null;
+            eg.push({
+              grantId: g.grantId,
+              token: getAddress(token),
+              remaining: grant.allowances.filter((x) => lc(x.allowance.tokenAddress) === token).map((x) => BigInt(x.remaining)),
+              vault: vault ? getAddress(vault.vault) : null,
+              vaultBalance: balance,
+            });
+          }
         }
       }
+      const ex = exposure(canonicalMandate, eg, asOfBlock);
+      exposureOut = ex.result;
+      notes.push(...ex.notes);
     }
-    const ex = exposure(canonicalMandate, eg, asOfBlock);
-    exposureOut = ex.result;
-    notes.push(...ex.notes);
-  } else if (hasNabla(chain)) {
+  } else if (hasNabla(chain) && full) {
     notes.push(`self-dealing and exposure: ${subject} is not a NablaZ account on chain ${chainId}`);
   }
 
@@ -873,29 +1037,15 @@ app.get("/read/:chainId/:address", async (c) => {
   // Identity Registry's start (no agentWallet exists before it) to the feedback block; a settlement from one of
   // the rater's own grantee vaults counts as from the rater. A transfer that is an indexed payment fact keeps its
   // label; any other is (c), "direct transfer, no permission object".
-  const external = sourcesOn().has("external");
-  const walletRows = external
-    ? await db
-        .selectDistinct({ agentId: agentWallets.agentId })
-        .from(agentWallets)
-        .where(and(eq(agentWallets.chainId, chainId), isNotNull(agentWallets.wallet), eq(agentWallets.wallet, a)))
-    : [];
-  const ownerRows = external
-    ? await db
-        .selectDistinct({ agentId: agentOwners.agentId })
-        .from(agentOwners)
-        .where(and(eq(agentOwners.chainId, chainId), isNotNull(agentOwners.owner), eq(agentOwners.owner, a)))
-    : [];
-  // R-S191-16: an agentId is the subject's when the subject has been its agentWallet or its owner.
-  const agentIds = [...new Set([...walletRows, ...ownerRows].map((w) => w.agentId))];
+  // The agentIds (R-S191-16) were read above, before the totals.
   const fbs = agentIds.length
-    ? await db.select().from(feedbacks).where(and(eq(feedbacks.chainId, chainId), inArray(feedbacks.agentId, agentIds)))
+    ? await db.select().from(feedbacks).where(and(eq(feedbacks.chainId, chainId), inArray(feedbacks.agentId, agentIds), within("feedbacks", feedbacks.id)))
     : [];
   const groundingFacts: Fact[] = [];
-  // Feedback rows exist only on a chain carrying the ERC-8004 registries; the null checks narrow the types.
-  const registry = chain.external.IdentityRegistry;
-  const transfersFromBlock = externalStart(chain, "IdentityRegistry");
-  if (fbs.length && registry !== null && transfersFromBlock !== null) {
+  // S256: the feedbacks whose grounding facts are built: every one, or a page's own (by id, beside groundingFacts).
+  const fbsBuilt = onPage("feedbacks", fbs);
+  const groundingIds: string[] = [];
+  if (fbsBuilt.length && registry !== null && transfersFromBlock !== null) {
     const grounding = groundingOf(chain);
     const nablaOn = hasNabla(chain) && sourcesOn().has("nabla");
     const controllerOf = async (who: Hex, block: bigint) => {
@@ -943,11 +1093,11 @@ app.get("/read/:chainId/:address", async (c) => {
     };
     const blockTimes = new Map<bigint, Promise<bigint>>();
     const lastFeedback = new Map<string, bigint>();
-    for (const f of fbs) {
+    for (const f of fbsBuilt) {
       const r = lc(f.client);
       if ((lastFeedback.get(r) ?? 0n) < f.blockNumber) lastFeedback.set(r, f.blockNumber);
     }
-    for (const f of fbs) {
+    for (const f of fbsBuilt) {
       const rater = lc(f.client);
       const data = await raterData(rater, lastFeedback.get(rater)!);
       let payments: ReturnType<typeof groundingTransfers> | { error: string };
@@ -965,6 +1115,7 @@ app.get("/read/:chainId/:address", async (c) => {
         }
       }
       const walletAtFeedback = await walletAt(grounding, registry, f.agentId, f.blockNumber).catch((e) => readFailed(`grounding: identity ${f.agentId} wallet at ${f.blockNumber} on ${chain.name}`, e));
+      groundingIds.push(f.id);
       groundingFacts.push(
         groundingFact({
           subject,
@@ -984,25 +1135,53 @@ app.get("/read/:chainId/:address", async (c) => {
     }
   }
 
-  const facts: Fact[] = [
-    ...recordFacts(records, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
-    ...vaultPaymentFacts(vpay, nablaAt ?? nabla),
-    ...permissionFacts(perms),
-    ...permissionEventFacts(permEvents, new Map(perms.map((p) => [p.id, p]))),
-    ...paymentFacts(pays, permById),
-    ...redemptionFacts(reds),
-    ...creditLineFacts(credit),
-    ...railFacts(rails),
-    ...groundingFacts,
-  ].sort((x, y) => (BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1));
+  let facts: Fact[];
+  if (page) {
+    // S256: the page's facts, by the same builders as the full list, keyed by their row and put in the walk's order.
+    const built = new Map<string, Fact>();
+    const put = (t: ReadTable, rows: { id: string }[], fs: Fact[]) => {
+      if (fs.length !== rows.length) throw new Error(`${t}: ${fs.length} facts from ${rows.length} rows`);
+      rows.forEach((r, i) => built.set(`${t}:${r.id}`, fs[i]!));
+    };
+    const pr = onPage("record_entries", records);
+    put("record_entries", pr, recordFacts(pr, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, pr, checkedCiteEmitters(chain)) : new Map()));
+    const pv = onPage("vault_payments", vpay);
+    put("vault_payments", pv, vaultPaymentFacts(pv, nablaAt ?? nabla));
+    const pp = onPage("external_permissions", perms);
+    put("external_permissions", pp, permissionFacts(pp));
+    const pe = onPage("external_permission_events", permEvents);
+    put("external_permission_events", pe, permissionEventFacts(pe, await eventPermissionsOf(pe, perms)));
+    const py = onPage("external_payments", pays);
+    put("external_payments", py, paymentFacts(py, permById));
+    const pd = onPage("external_redemptions", reds);
+    put("external_redemptions", pd, redemptionFacts(pd));
+    const pc = onPage("credit_line_events", credit);
+    put("credit_line_events", pc, creditLineFacts(pc));
+    const pl = onPage("rail_settlements", rails);
+    put("rail_settlements", pl, railFacts(pl));
+    put("feedbacks", groundingIds.map((id) => ({ id })), groundingFacts);
+    facts = inPageOrder(page.rows, built);
+  } else {
+    facts = [
+      ...recordFacts(records, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
+      ...vaultPaymentFacts(vpay, nablaAt ?? nabla),
+      ...permissionFacts(perms),
+      ...permissionEventFacts(permEvents, new Map(perms.map((p) => [p.id, p]))),
+      ...paymentFacts(pays, permById),
+      ...redemptionFacts(reds),
+      ...creditLineFacts(credit),
+      ...railFacts(rails),
+      ...groundingFacts,
+    ].sort((x, y) => (BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1));
+  }
 
   const range = (from: number | null) => ({ from, to: asOfBlock });
   // S240: the record sources are noted one per source (./record-coverage), so the merged "record" note below is
   // suppressed and the per-source notes take its place, first among the NablaZ notes.
   const nablaIndexed = hasNabla(chain) && sourcesOn().has("nabla");
   // Read only when a V3 note can be written: the subject has no V3 entry (one eth_getCode, cached per bound).
-  const v3Deployment = nablaIndexed && chain.nabla.NablaRecordV3 && !records.some((r) => lc(r.emitter) === lc(chain.nabla.NablaRecordV3!)) ? await v3DeploymentAt(chain, asOfBlock) : undefined;
-  const recordNotes = nablaIndexed
+  const v3Deployment = full && nablaIndexed && chain.nabla.NablaRecordV3 && !records.some((r) => lc(r.emitter) === lc(chain.nabla.NablaRecordV3!)) ? await v3DeploymentAt(chain, asOfBlock) : undefined;
+  const recordNotes = nablaIndexed && full
     ? recordCoverageNotes(
         records,
         recordSources({
@@ -1019,7 +1198,7 @@ app.get("/read/:chainId/:address", async (c) => {
     : [];
   notes.push(
     ...recordNotes,
-    ...emptySourceNotes({
+    ...(!full ? [] : emptySourceNotes({
       chainId,
       hasNabla: hasNabla(chain),
       indexed: sourcesOn(),
@@ -1057,14 +1236,21 @@ app.get("/read/:chainId/:address", async (c) => {
         feedback: range(externalStart(chain, "ReputationRegistry")),
         rail: range(externalStart(chain, "Eip3009Rail")),
       },
-    }),
+    })),
     ...notDeterminableNotes(facts),
   );
+  if (x.totals === null) notes.push(READ_TOTALS_STOPPED);
 
   // R-S190-3: per token, the payment facts in this read labelled (c), over all payment facts.
-  const cShareOut = { chainId, asOfBlock: asOfBlock.toString(), byToken: cShare(facts) };
-  const epochOut = authorityEpochView(epochRows);
-  const out = { subject, chainId, asOfBlock, facts: withUtc(facts), selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, ...(epochOut ? { authorityEpoch: epochOut } : {}), notes };
+  // A first page's cShare is the whole read's: every payment fact, built for it (each later page carries none).
+  const cShareOut = full ? { chainId, asOfBlock: asOfBlock.toString(), byToken: cShare(page ? [...vaultPaymentFacts(vpay, nablaAt ?? nabla), ...paymentFacts(pays, permById)] : facts) } : null;
+  const epochOut = full ? authorityEpochView(epochRows) : null;
+  const subjectLevel = { selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, ...(epochOut ? { authorityEpoch: epochOut } : {}) };
+  // No limit: today's answer, unchanged, with totals last. A page: totals first, then its facts, next and groups, the
+  // subject-level blocks on a first page only, and the notes (the page's own on a later page).
+  const out = page
+    ? { subject, chainId, asOfBlock, totals: x.totals, facts: withUtc(facts), ...pageFields(x), ...(full ? subjectLevel : {}), notes }
+    : { subject, chainId, asOfBlock, facts: withUtc(facts), ...subjectLevel, notes, totals: x.totals };
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated by the indexed block this whole read was taken at (asOfBlock's own timestamp), never the clock.
     const when = servedAsOf([indexed!]);

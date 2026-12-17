@@ -272,7 +272,7 @@ describe("reads only", () => {
     expect(tools[0]!.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tools[0]!.title).toBe("Read indexed facts about an address");
     expect(tools[0]!.annotations?.title).toBe(tools[0]!.title);
-    expect(Object.keys(tools[0]!.inputSchema.properties ?? {}).sort()).toEqual(["address", "chainId"]);
+    expect(Object.keys(tools[0]!.inputSchema.properties ?? {}).sort()).toEqual(["address", "chainId", "cursor", "group", "limit", "permission"]);
     const caps = client.getServerCapabilities()!;
     expect(caps.prompts).toBeUndefined();
     expect(caps.resources).toBeUndefined();
