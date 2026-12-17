@@ -243,7 +243,7 @@ answers 200 with facts and notes (not the off answer).
 Rollback: before (e), nothing served changed (V3 serves no one). After the cut, while -next runs: flip the CNAME back,
 its certificate `Issued` first (G3).
 
-## 3. #74 (`s255/search-hardening`, head `7ab9f74`): superseded by the S257 PR
+## 3. #74 (`s255/search-hardening`, head `7ab9f74`): superseded by #76 (S257)
 
 Rebuilt as `s257/search-hardening` from main `34a4a11` (#75 merged): #74's six own commits (after #65's
 pre-squash head `eadf2e5`, whose tree equals main's #65 squash) cherry-picked, two import-only conflicts resolved
