@@ -44,6 +44,9 @@ import {
   DEFAULT_READER_URL,
   logReaderError,
   NOT_READY_BODY,
+  READ_TIMEOUT_HEADER,
+  READ_TIMEOUT_MARK,
+  READ_TIMEOUT_TEXT,
   READER_READY_PATH,
   readerReadiness,
   readServer,
@@ -194,6 +197,11 @@ async function relay(res: ServerResponse, readerUrl: string, path: string, get: 
     return res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/octet-stream", ...pass }).end(body);
   }
   if (path === READER_READY_PATH && r.status === 503) return notReady(res);
+  // S256: a paged /read or tx read stopped by the reader's time limit (503, marked): the front's own copy of the words,
+  // never the reader's body; not an internal error, and never a partial page.
+  const p = new URL(path, "http://x").pathname;
+  if (r.status === 503 && r.headers.get(READ_TIMEOUT_HEADER) === READ_TIMEOUT_MARK && (READ_PATH.test(p) || TX_PATH.test(p)))
+    return res.writeHead(503, { "content-type": "application/json" }).end(JSON.stringify({ error: READ_TIMEOUT_TEXT, reason: READ_TIMEOUT_MARK }));
   // R-S245-1: asked dated, the reader's {"ready":false} (nothing to date) is the front's own not-ready answer.
   if (dated && r.status === 503 && body.toString("utf8") === NOT_READY_BODY) return notReady(res);
   logReaderError(r.status, path, body.toString("utf8"));
@@ -219,9 +227,10 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     }
     if (req.method === "GET" && path === REGISTRATION_PATH) return res.writeHead(200, { "content-type": "application/json" }).end(REGISTRATION_FILE);
     if (req.method === "GET" && path === FAVICON_PATH) return res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable" }).end(FAVICON_PNG);
-    if (req.method === "GET" && READ_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, tagged(opts.fetch ?? fetch, "read", cls ?? "unclassified"), true);
+    // S256: /read and the tx door are relayed with their query (?limit, ?cursor, ?group, ?permission), as /feed is.
+    if (req.method === "GET" && READ_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "read", cls ?? "unclassified"), true);
     if (req.method === "GET" && TX_PATH.test(path) && !opts.txEnabled) return notReady(res);
-    if (req.method === "GET" && TX_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, tagged(opts.fetch ?? fetch, "tx", cls ?? "unclassified"), false);
+    if (req.method === "GET" && TX_PATH.test(path)) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "tx", cls ?? "unclassified"), false);
     if (req.method === "GET" && path === FEED_PATH && !opts.feedEnabled) return notReady(res);
     if (req.method === "GET" && path === FEED_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, `${path}${url.search}`, tagged(opts.fetch ?? fetch, "feed", cls ?? "unclassified"), true);
     // S254: record search, OFF unless searchEnabled; on, gated strictly as the tx door (dated is not ready here).

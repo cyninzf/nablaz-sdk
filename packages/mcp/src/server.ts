@@ -23,6 +23,25 @@ export const READ_TOOL_DESCRIPTION =
   "Returns every fact the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON: each fact names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
   "A note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain.";
 
+/**
+ * S256: read_subject pages as GET /read does (packages/reader/src/api/read-page.ts): limit 1..READ_MAX_LIMIT gives the
+ * subject's totals first, then that many facts and `next`; cursor, group and permission go with limit. Without limit the
+ * reader's answer is every fact, as before, with totals last. The reader's wire names, held equal by
+ * test/unit/read-paging.test.ts.
+ */
+export const READ_MAX_LIMIT = 200;
+export const READ_TIMEOUT_HEADER = "x-nablaz-read";
+export const READ_TIMEOUT_MARK = "timeout";
+export const READ_TIMEOUT_TEXT = "this read took too long (more than 3 s) and was stopped before it finished, so no page is served: ask again, or a smaller limit";
+
+/** The query of a paged read, in the reader's parameter names; nothing when no paging argument is given. */
+export function readQuery(args: { limit?: number; cursor?: string; group?: string; permission?: string }): string {
+  const q = new URLSearchParams();
+  for (const k of ["limit", "cursor", "group", "permission"] as const) if (args[k] !== undefined) q.set(k, String(args[k]));
+  const s = q.toString();
+  return s ? `?${s}` : "";
+}
+
 export const SEARCH_TOOL = "search_record";
 
 export const SEARCH_TOOL_TITLE = "Search indexed facts by amount, date, token or address prefix";
@@ -124,11 +143,26 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       inputSchema: {
         chainId: z.number().int().positive().describe("EVM chain id, for example 42161 (Arbitrum One), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea)"),
         address: z.string().describe("The subject address, 0x-prefixed"),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(READ_MAX_LIMIT)
+          .optional()
+          .describe(
+            "At most this many facts (1 to 200): the answer starts with totals for the whole subject (facts by kind, source and permission, distinct counterparties, the first and last block, sums per token where there are payments) and gives next for the following page. Omitted: every fact, with totals last",
+          ),
+        cursor: z.string().optional().describe("The next value of the previous page, to read the following one; give with limit"),
+        group: z.enum(["permission", "date"]).optional().describe("permission: the facts permission by permission; date: in time order, each UTC day named with its whole count; give with limit"),
+        permission: z
+          .string()
+          .optional()
+          .describe("Only the facts under this permission, as a fact names it: a delegation or spend permission hash, a grant id, or the policy hash an entry was written under; give with limit"),
       },
       annotations: { title: READ_TOOL_TITLE, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ chainId, address }) => {
-      const url = new URL(`/read/${chainId}/${encodeURIComponent(address)}`, base);
+    async ({ chainId, address, limit, cursor, group, permission }) => {
+      const url = new URL(`/read/${chainId}/${encodeURIComponent(address)}${readQuery({ limit, cursor, group, permission })}`, base);
       const readiness = await readerReadiness(base, get);
       if (readiness === "unreachable") return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
       // R-S202-4: not ready is the same {"ready":false} as /read's 503, never an empty record. The literal is in the
@@ -147,6 +181,9 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       const body = await res.text();
       // R-S245-1: asked dated, a reader with nothing to date answers its own {"ready":false}: the same not-ready result.
       if (dated && res.status === 503 && body === NOT_READY_BODY) return notReady;
+      // S256: a page stopped by the reader's time limit (503, marked): this server's own copy of the words, never the body.
+      if (res.status === 503 && res.headers.get(READ_TIMEOUT_HEADER) === READ_TIMEOUT_MARK)
+        return { isError: true, content: [{ type: "text", text: `GET ${url.pathname}: HTTP 503` }, { type: "text", text: READ_TIMEOUT_TEXT }] };
       if (res.status >= 500) logReaderError(res.status, url.pathname, body);
       if (!res.ok) {
         const text = res.status >= 500 ? `reader error (status ${res.status})` : body;
