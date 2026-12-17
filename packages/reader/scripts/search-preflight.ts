@@ -32,7 +32,12 @@
 //     ONLY (default_transaction_read_only), with each chain's provider from its RPC variable (src/chains.ts rpcEnv; the
 //     URL is never printed): one indexed account's own entry, one vault payment, one V3 self-statement, one withheld key
 //     or set subject, and one empty window, each picked from the data. FAIL on any 5xx (and on a case with no RPC
-//     variable for its chain); a case the data has no example of is a NOTE.
+//     variable for its chain); a case the data has no example of is a NOTE. S257 (the third check): a 200 is not a pass.
+//     Each picked row (chain, tx, log index) must be in its answer, from its table's source, naming its subject, with
+//     the label its row requires (scripts/search-preflight-facts.ts): a V3 self-statement exactly "(f) self-statement —
+//     written by <writer> about itself" from NablaRecordV3; an account's own entry or vault payment a NablaZ label (a)-(d),
+//     never (e), (f) or none. With no V3 self-statement on record the line reads "V3 entry: not yet on record — not
+//     checked", never a silent pass.
 //
 // Usage, from packages/reader:
 //   node --import ./scripts/ts-resolve.mjs --experimental-strip-types scripts/search-preflight.ts [schema] [--timed]
@@ -55,6 +60,7 @@ import { STANDARD_TOKENS } from "../src/standard-tokens.ts";
 import { NOTHING_FOUND, SEARCH_DEADLINE_MS, SEARCH_TABLES, SEARCH_TABLE_NAMES, SEARCH_TIMEOUT_HEADER, SEARCH_TIMEOUT_MS, WINDOW_REQUIRED, parseSearch, searchGate, searchSql, type SearchQuery } from "../src/api/search.ts";
 import { searchHandler } from "../src/api/search-route.ts";
 import { SERVED_CHAINS, refusedCases, searchCases } from "./search-cases.ts";
+import { checkFact, type PickedFact } from "./search-preflight-facts.ts";
 
 const SERVED = [...SERVED_CHAINS];
 
@@ -194,7 +200,7 @@ if (!/^[A-Za-z0-9_-]+$/.test(schema) || args.some((a) => a.startsWith("--") && a
 
 const { q, close, kind, route } = await connect();
 /** (d)'s cases, picked from the data inside the read-only transaction and run through the route after it. */
-const routeCases: [string, Record<string, string>, (body: { facts?: { label?: unknown; labelNote?: unknown }[]; notes?: string[] }) => string][] = [];
+const routeCases: [string, Record<string, string>, (body: { facts?: any[]; notes?: string[] }) => string][] = [];
 const routeStatus = new Map<number, bigint>();
 let fail = false;
 const out = (s: string) => console.log(s);
@@ -431,27 +437,38 @@ try {
     // (d)'s cases, from the data (read here, in the READ ONLY transaction; run through the route after it).
     const dayOf = (ts: unknown) => new Date(Number(ts) * 1000).toISOString().slice(0, 10);
     const facts = (b: { facts?: unknown[] }) => `${b.facts?.length ?? 0} facts`;
-    const labels = (b: { facts?: { label?: unknown; labelNote?: unknown }[] }) =>
-      `${facts(b)}, labels ${[...new Set((b.facts ?? []).map((f) => (f.label === null ? "none (budget)" : String(f.label).slice(0, 3))))].join(" ") || "-"}`;
+    // S257 (the third check): each picked row is looked for in the answer by chain, tx and log index, then its source and
+    // label are checked (scripts/search-preflight-facts.ts); a 200 alone passes nothing.
+    const fact = (p: PickedFact) => (b: { facts?: any[] }) => { const v = checkFact(b, p); return v.startsWith("FAIL") ? v : `${facts(b)}; ${v}`; };
     // An indexed account's own entry: of the 500 newest accounts, the newest entry one wrote about itself (not V3, not
     // authority-ignored), found by the (chain_id, subject, seq) index.
     const [own] = await q(
-      `select a.chain_id::int as c, a.account as a, x.block_timestamp::text as ts from (select chain_id, account from ${t("accounts")} order by block_timestamp desc limit 500) a
-         cross join lateral (select block_timestamp from ${t("record_entries")} r where r.chain_id = a.chain_id and r.subject = a.account and r.writer = a.account
+      `select a.chain_id::int as c, a.account as a, x.block_timestamp::text as ts, x.tx_hash as tx, x.log_index::int as l from (select chain_id, account from ${t("accounts")} order by block_timestamp desc limit 500) a
+         cross join lateral (select block_timestamp, tx_hash, log_index from ${t("record_entries")} r where r.chain_id = a.chain_id and r.subject = a.account and r.writer = a.account
            and r.evidence_digest is null and not r.authority_ignored order by r.seq desc limit 1) x order by x.block_timestamp desc limit 1`,
     );
-    if (own) routeCases.push([`an indexed account's own entry (chain ${own.c}, ${String(own.a).slice(0, 10)}..., ${dayOf(own.ts)})`, { chain: String(own.c), from: dayOf(own.ts), to: dayOf(own.ts), counterparty: String(own.a) }, labels]);
+    if (own) routeCases.push([`an indexed account's own entry (chain ${own.c}, ${String(own.a).slice(0, 10)}..., ${dayOf(own.ts)})`, { chain: String(own.c), from: dayOf(own.ts), to: dayOf(own.ts), counterparty: String(own.a) }, fact({ chainId: Number(own.c), tx: String(own.tx), logIndex: Number(own.l), source: "nablaz:record", subject: String(own.a), expect: "nablaz-label" })]);
     else out("NOTE  (d) no indexed account with an entry about itself among the 500 newest accounts: that case is skipped");
     let vp: Record<string, unknown> | undefined;
-    for (const c of SERVED) if (!vp) [vp] = await q(`select chain_id::int as c, account as a, block_timestamp::text as ts from ${t("vault_payments")} where chain_id = $1 order by block_timestamp desc limit 1`, [c]);
-    if (vp) routeCases.push([`a vault payment (chain ${vp.c}, ${String(vp.a).slice(0, 10)}..., ${dayOf(vp.ts)})`, { chain: String(vp.c), from: dayOf(vp.ts), to: dayOf(vp.ts), counterparty: String(vp.a) }, labels]);
+    for (const c of SERVED) if (!vp) [vp] = await q(`select chain_id::int as c, account as a, block_timestamp::text as ts, tx_hash as tx, log_index::int as l from ${t("vault_payments")} where chain_id = $1 order by block_timestamp desc limit 1`, [c]);
+    if (vp) routeCases.push([`a vault payment (chain ${vp.c}, ${String(vp.a).slice(0, 10)}..., ${dayOf(vp.ts)})`, { chain: String(vp.c), from: dayOf(vp.ts), to: dayOf(vp.ts), counterparty: String(vp.a) }, fact({ chainId: Number(vp.c), tx: String(vp.tx), logIndex: Number(vp.l), source: "nablaz:vault_payment", expect: "nablaz-label" })]);
     else out("NOTE  (d) no vault payment: that case is skipped");
-    const recent = String((latest ?? 0) - 31 * DAY);
+    // A V3 self-statement (writer = subject on NablaRecordV3, the class an off-chain writer's own entry is in): the newest
+    // on record, any age. Until V3 holds one the line says so; it never passes silently.
     let v3: Record<string, unknown> | undefined;
     for (const c of SERVED)
-      if (!v3) [v3] = await q(`select chain_id::int as c, subject as s, block_timestamp::text as ts from ${t("record_entries")} where chain_id = $1 and block_timestamp >= $2 and evidence_digest is not null and writer = subject order by block_timestamp desc limit 1`, [c, recent]);
-    if (v3) routeCases.push([`a V3 self-statement (chain ${v3.c}, ${String(v3.s).slice(0, 10)}..., ${dayOf(v3.ts)})`, { chain: String(v3.c), from: dayOf(v3.ts), to: dayOf(v3.ts), counterparty: String(v3.s) }, labels]);
-    else out("NOTE  (d) no V3 self-statement in the latest 31 days: that case is skipped");
+      if (!v3) [v3] = await q(`select chain_id::int as c, subject as s, writer as w, emitter as e, tx_hash as tx, log_index::int as l, block_timestamp::text as ts from ${t("record_entries")} where chain_id = $1 and evidence_digest is not null and writer = subject order by block_timestamp desc, block_number desc, log_index desc limit 1`, [c]);
+    const v3Emitter = v3 ? enabledChains().find((ch) => ch.chainId === Number(v3!.c))?.nabla.NablaRecordV3 : undefined;
+    if (v3 && v3Emitter)
+      routeCases.push([
+        `a V3 entry, a self-statement (chain ${v3.c}, ${String(v3.s).slice(0, 10)}..., ${dayOf(v3.ts)})`,
+        { chain: String(v3.c), from: dayOf(v3.ts), to: dayOf(v3.ts), counterparty: String(v3.s) },
+        fact({ chainId: Number(v3.c), tx: String(v3.tx), logIndex: Number(v3.l), source: "nablaz:record", subject: String(v3.s), expect: "v3-self-statement", writer: String(v3.w), emitter: v3Emitter }),
+      ]);
+    else if (v3) {
+      fail = true;
+      out(`FAIL  (d) a V3 self-statement on chain ${v3.c}, where this build configures no NablaRecordV3`);
+    } else out("V3 entry: not yet on record — not checked");
     const [bad] = await q(`select chain_id::int as c, subject as s from ${t("subject_signers")} where event = 'GENESIS' and id_matches is distinct from true limit 1`);
     const [badRow] = bad ? await q(`select block_timestamp::text as ts from ${t("record_entries")} where chain_id = $1 and subject = $2 order by seq desc limit 1`, [bad.c, bad.s]) : [];
     if (bad && badRow)
@@ -485,7 +502,7 @@ try {
 // (d) the route
 try {
   if (timed) {
-    out("\n(d) the route: GET /search's own handler and adapters (src/api/search-route.ts), every transaction READ ONLY, providers from the RPC variables; FAIL on any 5xx");
+    out("\n(d) the route: GET /search's own handler and adapters (src/api/search-route.ts), every transaction READ ONLY, providers from the RPC variables; FAIL on any 5xx, and on a picked fact missing from its answer or served with another source or label");
     const chains = enabledChains();
     const noRpc = chains.filter((c) => !process.env[c.rpcEnv]).map((c) => c.rpcEnv);
     if (noRpc.length) out(`NOTE  not set: ${noRpc.join(", ")}; a label read on those chains fails, and its case with it`);
