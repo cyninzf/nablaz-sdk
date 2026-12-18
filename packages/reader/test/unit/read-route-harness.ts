@@ -10,17 +10,38 @@ import { openTestDb, type TestDb } from "./search-db.ts";
 
 export const harness: { t: TestDb | null; failStatement: RegExp | null; statements: string[] } = { t: null, failStatement: null, statements: [] };
 
-/** The fake provider's state: the code of each address, and dependencies()'s mandate. */
-export const provider = { codes: new Map<string, Hex>(), mandate: null as Address | null };
+/**
+ * The fake provider's state: the code of each address, and dependencies()'s mandate. S257 P4: `answer`, when set, answers
+ * any other read (undefined: not answered), and `blockTime` is getBlock's timestamp (1 when unset).
+ */
+export const provider = {
+  codes: new Map<string, Hex>(),
+  mandate: null as Address | null,
+  answer: null as null | ((x: { functionName: string; address: Address; args?: readonly unknown[]; blockNumber?: bigint }) => unknown),
+  blockTime: null as bigint | null,
+};
+
+async function readContract(name: string, x: { functionName: string; address: Address; args?: readonly unknown[]; blockNumber?: bigint }) {
+  if (x.functionName === "dependencies" && provider.mandate) return [provider.mandate];
+  const r = provider.answer?.(x);
+  if (r !== undefined) return r;
+  throw new Error(`fake provider ${name}: ${x.functionName} is not answered`);
+}
 
 function fakeClient(name: string) {
   return {
     getCode: async ({ address }: { address: Address }): Promise<Hex | undefined> => provider.codes.get(address.toLowerCase()) ?? "0x",
-    readContract: async ({ functionName }: { functionName: string }) => {
-      if (functionName === "dependencies" && provider.mandate) return [provider.mandate];
-      throw new Error(`fake provider ${name}: ${functionName} is not answered`);
-    },
-    getBlock: async () => ({ number: 1n, timestamp: 1n }),
+    readContract: async (x: { functionName: string; address: Address; args?: readonly unknown[]; blockNumber?: bigint }) => readContract(name, x),
+    multicall: async ({ contracts, blockNumber }: { contracts: { functionName: string; address: Address; args?: readonly unknown[] }[]; blockNumber?: bigint }) =>
+      Promise.all(
+        contracts.map((c) =>
+          readContract(name, { ...c, blockNumber }).then(
+            (result) => ({ status: "success" as const, result }),
+            (error) => ({ status: "failure" as const, error }),
+          ),
+        ),
+      ),
+    getBlock: async () => ({ number: 1n, timestamp: provider.blockTime ?? 1n }),
     getTransaction: async () => {
       throw new Error(`fake provider ${name}: getTransaction is not answered`);
     },
@@ -51,12 +72,12 @@ export async function ponderApi() {
 }
 
 /** Ponder's /status as the reader's fetch sees it: each chain at `block`. */
-export function statusFetch(block: number) {
+export function statusFetch(block: number, timestamp = 1_800_000_000) {
   const real = globalThis.fetch;
   return async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(typeof url === "string" || url instanceof URL ? url : url.url);
     if (u.pathname !== "/status") return real(url, init);
-    const body = Object.fromEntries(Object.values(CHAINS).map((c) => [c.name, { block: { number: block, timestamp: 1_800_000_000 } }]));
+    const body = Object.fromEntries(Object.values(CHAINS).map((c) => [c.name, { block: { number: block, timestamp } }]));
     return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
   };
 }

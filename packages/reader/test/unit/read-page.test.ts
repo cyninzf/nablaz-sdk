@@ -80,7 +80,7 @@ afterAll(() => {
 
 describe("no limit: today's answer, unchanged", () => {
   for (const k of Object.keys(PATH) as (keyof typeof PATH)[]) {
-    it(`${k}: byte for byte main's once totals and timestampUtc are taken out; totals last, timestampUtc last in each fact`, async () => {
+    it(`${k}: byte for byte main's once totals, timestampUtc and (S257 P4) terms.permissionTerms are taken out; totals last, timestampUtc last in each fact`, async () => {
       const raw = await (await get(PATH[k])).text();
       const b = JSON.parse(raw) as Body;
       // The reader's serializer, applied again, is the identity on its own output: the bytes below are the answer's.
@@ -92,7 +92,14 @@ describe("no limit: today's answer, unchanged", () => {
         expect(f.timestampUtc).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
       }
       const { totals: _t, ...rest } = b;
-      const stripped = { ...rest, facts: b.facts.map(({ timestampUtc: _u, ...f }) => f) };
+      // S257 P4: a permission entry's terms gain permissionTerms, additive and last; everything else is main's.
+      const noTerms = (f: any) => {
+        if (!f.terms || !("permissionTerms" in f.terms)) return f;
+        expect(Object.keys(f.terms).at(-1)).toBe("permissionTerms");
+        const { permissionTerms: _p, ...terms } = f.terms;
+        return { ...f, terms };
+      };
+      const stripped = { ...rest, facts: b.facts.map(({ timestampUtc: _u, ...f }) => noTerms(f)) };
       expect(createHash("sha256").update(JSON.stringify(stripped, null, 2)).digest("hex")).toBe(GOLDEN[k]);
     });
   }
