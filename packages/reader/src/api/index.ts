@@ -28,7 +28,7 @@ import {
   vaults,
 } from "ponder:schema";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
-import { erc20Abi, getAddress, type Address, type Hex, type PublicClient } from "viem";
+import { erc20Abi, getAddress, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
 import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
 import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
@@ -60,6 +60,7 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
+import { GRANT_NO_NABLA, allNotRead, grantTerms as grantTermsOf, type GrantReads, type GrantView, type PermissionTerms, type ReadBlockIn, type TermsContext } from "./permission-terms";
 import {
   READ_STATEMENT_TIMEOUT_MS,
   READ_TIMEOUT_ERROR,
@@ -252,6 +253,57 @@ const dependenciesUnread = (where: string) => (e: unknown) => {
   if (!reverted) readFailed(`dependencies() of ${where}`, e);
   return null;
 };
+
+// P4 (S257): a permission's real terms (src/api/permission-terms.ts). The chain reads a GRANT_SET's terms take, on the
+// indexer's transport: the account's mandate, its code, and grantOf, each at a given block.
+function grantReadsOf(client: PublicClient, chain: EnabledChain): GrantReads {
+  return {
+    mandateOf: async (account, block) => {
+      const d = await client.readContract({ address: account, abi: NablaAccountV3_1Abi, functionName: "dependencies", blockNumber: block });
+      return ((d as readonly Address[] | undefined)?.[0] as Address | undefined) ?? null;
+    },
+    codeHash: (address, block) => codeHash(client, address, block),
+    canonicalMandateHashes: (block) => canonicalMandateHashes(client, chain as never, block),
+    grantOf: (mandate, account, grantId, block) =>
+      client.readContract({ address: mandate, abi: ConsumerAIMandateV4Abi, functionName: "grantOf", args: [account, grantId], blockNumber: block }) as Promise<GrantView>,
+  };
+}
+
+const DisabledDelegationsAbi = parseAbi(["function disabledDelegations(bytes32 delegationHash) view returns (bool)"]);
+
+/**
+ * P4: what the fact builders need to serve terms for these rows: each GRANT_SET's terms (grantOf at its own block and at
+ * the read block) and each delegation's disabledDelegations at the read block. A failed read is a "not read" term, never
+ * a failed answer.
+ */
+async function termsContextOf(chain: EnabledChain, client: PublicClient, readBlock: ReadBlockIn, records: Record<string, any>[], permissions: Record<string, any>[]): Promise<TermsContext> {
+  const reads = hasNabla(chain) ? grantReadsOf(client, chain) : null;
+  const grantRows = records.filter((r) => r.kindName === "GRANT_SET");
+  const grantTerms = new Map<string, PermissionTerms>(
+    await Promise.all(grantRows.map(async (r) => [r.id as string, reads ? await grantTermsOf(r, reads, readBlock) : allNotRead(GRANT_NO_NABLA, readBlock)] as const)),
+  );
+  // One Multicall3 batch for every delegation in the answer (a subject can carry hundreds), never one call each.
+  const dm = chain.external.DelegationManager;
+  const dms = permissions.filter((p) => p.source !== "spm");
+  const disabled = new Map<string, boolean | Error>();
+  if (dms.length && !dm) for (const p of dms) disabled.set(p.id, new Error(`no DelegationManager on chain ${chain.chainId}`));
+  else if (dms.length) {
+    try {
+      const rs = await client.multicall({
+        contracts: dms.map((p) => ({ address: dm!, abi: DisabledDelegationsAbi, functionName: "disabledDelegations" as const, args: [p.permissionId as Hex] as const })),
+        blockNumber: readBlock.number,
+        allowFailure: true,
+      });
+      dms.forEach((p, i) => {
+        const r = rs[i]!;
+        disabled.set(p.id, r.status === "success" ? (r.result as boolean) : (r.error as Error));
+      });
+    } catch (e) {
+      for (const p of dms) disabled.set(p.id, e as Error);
+    }
+  }
+  return { readBlock, grantTerms, disabled };
+}
 
 async function controllerInput(chainId: number, account: Hex, canonicalImpl: boolean): Promise<ControllerInput> {
   const rotations = await db
@@ -589,6 +641,11 @@ app.get("/read/:chainId/tx/:txHash", async (c) => {
       // As the subject page: a label only for an indexed NablaZ account on a chain carrying NablaZ, as it stood at the
       // row's own log (S251 B2).
       labelOf: (a, block, logIndex, asOfBlock) => labelAtLog(chain, a, block, logIndex, asOfBlock),
+      // P4: the terms of the tx's grants and delegations, in force at the read block (its time read from the chain).
+      terms: async (rows, asOf) => {
+        const time = await client.getBlock({ blockNumber: asOf }).then((b) => b.timestamp, () => null);
+        return termsContextOf(chain, client, { number: asOf, time }, rows.records, rows.permissions);
+      },
       txBlock: async (h) => {
         try {
           const t = await client.getTransaction({ hash: h });
@@ -692,7 +749,7 @@ async function eventPermissionsOf(events: { permissionRowId: string }[], perms: 
  * GET /read/:chainId/:id for a V3 key or set id: its signers (R5) and its entries, labelled (e) or (f) only (R6). S256:
  * with totals; paged on ?limit (src/api/read-page.ts), every page with the signers and the notes.
  */
-async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, paging: ReadPaging | null) {
+async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, paging: ReadPaging | null, readTime: bigint | null = null) {
   const chainId = chain.chainId;
   const [records, signerRows, verifiers] = await Promise.all([
     db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, ref))),
@@ -713,16 +770,18 @@ async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, 
     throw e;
   }
   const cites = await resolveCites(chainId, records, checkedCiteEmitters(chain));
+  // P4: a key or set subject's GRANT_SET has no account mandate to read: its terms are "not read", with the reason.
+  const keyTerms = (rows: typeof records) => termsContextOf(chain, (publicClients as Record<string, PublicClient>)[chain.name]!, { number: asOfBlock, time: readTime }, rows, []);
   if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(await rangeNoteV3(chain, asOfBlock));
   if (x.totals === null) notes.push(READ_TOTALS_STOPPED);
   if (x.page) {
     const onPage = new Set(x.page.rows.map((r) => r.id));
     const mine = records.filter((r) => onPage.has(r.id));
-    const built = new Map(recordFacts(mine, null, cites).map((f, i) => [`record_entries:${mine[i]!.id}`, f] as const));
+    const built = new Map(recordFacts(mine, null, cites, await keyTerms(mine)).map((f, i) => [`record_entries:${mine[i]!.id}`, f] as const));
     const facts = inPageOrder(x.page.rows, built);
     return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, totals: x.totals, signers: signers.displayable ? signers : null, facts: withUtc(facts), ...pageFields(x), notes } };
   }
-  const facts = recordFacts(records, null, cites).sort((x, y) =>
+  const facts = recordFacts(records, null, cites, await keyTerms(records)).sort((x, y) =>
     BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1,
   );
   return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(facts), notes, totals: x.totals } };
@@ -772,7 +831,7 @@ app.get("/read/:chainId/:address", async (c) => {
     if (!hasNabla(chain)) return c.json({ error: `chain ${chainId} carries no NablaZ record` }, 404);
     const indexedK = await indexedAt(c.req.url, chain);
     if (indexedK === null) return c.json({ error: "indexer has no checkpoint for this chain yet" }, 503);
-    const k = await readKeySubject(chain, ref, BigInt(indexedK.number), paging);
+    const k = await readKeySubject(chain, ref, BigInt(indexedK.number), paging, BigInt(indexedK.timestamp));
     if (k.status !== 200 || !datedRequested(c.req.header(SERVE_HEADER))) return c.body(json(k.body), k.status, { "content-type": "application/json", ...("headers" in k ? k.headers : {}) });
     const whenK = servedAsOf([indexedK]);
     if (whenK === null) return c.json({ ready: false }, 503);
@@ -1073,6 +1132,14 @@ app.get("/read/:chainId/:address", async (c) => {
     }
   }
 
+  // P4 (S257): the terms of the grants and delegations this answer builds, in force at the read block (src/api/permission-terms.ts).
+  const termsCtx = await termsContextOf(
+    chain,
+    client,
+    { number: asOfBlock, time: BigInt(indexed!.timestamp) },
+    page ? onPage("record_entries", records) : records,
+    page ? onPage("external_permissions", perms) : perms,
+  );
   let facts: Fact[];
   if (page) {
     // S256: the page's facts, by the same builders as the full list, keyed by their row and put in the walk's order.
@@ -1082,13 +1149,13 @@ app.get("/read/:chainId/:address", async (c) => {
       rows.forEach((r, i) => built.set(`${t}:${r.id}`, fs[i]!));
     };
     const pr = onPage("record_entries", records);
-    put("record_entries", pr, recordFacts(pr, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, pr, checkedCiteEmitters(chain)) : new Map()));
+    put("record_entries", pr, recordFacts(pr, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, pr, checkedCiteEmitters(chain)) : new Map(), termsCtx));
     const pv = onPage("vault_payments", vpay);
     put("vault_payments", pv, vaultPaymentFacts(pv, nablaAt ?? nabla));
     const pp = onPage("external_permissions", perms);
-    put("external_permissions", pp, permissionFacts(pp));
+    put("external_permissions", pp, permissionFacts(pp, termsCtx));
     const pe = onPage("external_permission_events", permEvents);
-    put("external_permission_events", pe, permissionEventFacts(pe, await eventPermissionsOf(pe, perms)));
+    put("external_permission_events", pe, permissionEventFacts(pe, await eventPermissionsOf(pe, perms), termsCtx));
     const py = onPage("external_payments", pays);
     put("external_payments", py, paymentFacts(py, permById));
     const pd = onPage("external_redemptions", reds);
@@ -1101,10 +1168,10 @@ app.get("/read/:chainId/:address", async (c) => {
     facts = inPageOrder(page.rows, built);
   } else {
     facts = [
-      ...recordFacts(records, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map()),
+      ...recordFacts(records, nablaAt ?? nabla, hasNabla(chain) ? await resolveCites(chainId, records, checkedCiteEmitters(chain)) : new Map(), termsCtx),
       ...vaultPaymentFacts(vpay, nablaAt ?? nabla),
-      ...permissionFacts(perms),
-      ...permissionEventFacts(permEvents, new Map(perms.map((p) => [p.id, p]))),
+      ...permissionFacts(perms, termsCtx),
+      ...permissionEventFacts(permEvents, new Map(perms.map((p) => [p.id, p])), termsCtx),
       ...paymentFacts(pays, permById),
       ...redemptionFacts(reds),
       ...creditLineFacts(credit),

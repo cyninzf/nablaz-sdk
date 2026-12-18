@@ -1,0 +1,389 @@
+{
+  "_about": "S257 P4: live values captured 2026-12-18 from read.nablaz.io and from Arbitrum One (grantOf at each GRANT_SET's block and at read block 534321107). Used by test/unit/permission-terms*.test.ts. Block times of the permission logs from GET /feed's timestamp.",
+  "readBlock": {
+    "chainId": 42161,
+    "number": "534321107",
+    "time": "1797556245"
+  },
+  "mandate": "0x6aFD79571c641B8c5293C8A9613CA851F6Dc5EBd",
+  "grants": {
+    "dec4": {
+      "subject": "0x27978DACf9627BbfDC3d536Aae52FeCC750E5fc0",
+      "grantId": "0x3547fd89f55b9531684296614f70657396bba02e8c64408b0a109b0a03b94c56",
+      "policyHash": "0xdbb5b9df7d451f05fcec1a53bb939e407822f45d6abd137d02c4b463f241f802",
+      "block": "530209052",
+      "tx": "0x0ee06553c6331d2fcaecec7cf4720503f341ec63ed8fd60706c6cb8419a162c5",
+      "logIndex": 116,
+      "seq": "2",
+      "atEntry": {
+        "grantee": "0x0000000000000000000000000000000000000000",
+        "agentId": "1650",
+        "chainId": "42161",
+        "granteeKey": "0xc67cee7950bf8818c04e150ca331edf24d27bd0329d63a053676e8ee4d41afa6",
+        "expiry": "1797019335",
+        "version": 1,
+        "revoked": false,
+        "killed": false,
+        "policyHash": "0xdbb5b9df7d451f05fcec1a53bb939e407822f45d6abd137d02c4b463f241f802",
+        "allowances": [
+          {
+            "allowance": {
+              "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "periodAmount": "25000000",
+              "periodDuration": 0,
+              "startTime": "1796414535",
+              "perTx": "25000000",
+              "secondWindow": {
+                "periodAmount": "0",
+                "periodDuration": 0
+              }
+            },
+            "spent": "0",
+            "secondSpent": "0",
+            "remaining": "25000000"
+          }
+        ],
+        "counterparties": [
+          "0xCc885831ef9B284E7D5F199A6f4f72D290CC0243"
+        ],
+        "scope": [
+          "0x1ced0621fad0788f49e11efdfd1231c949cb61b4c53b8f39463b60d5f1c418db"
+        ],
+        "descriptors": []
+      },
+      "atRead": {
+        "grantee": "0x0000000000000000000000000000000000000000",
+        "agentId": "1650",
+        "chainId": "42161",
+        "granteeKey": "0xc67cee7950bf8818c04e150ca331edf24d27bd0329d63a053676e8ee4d41afa6",
+        "expiry": "1797019335",
+        "version": 1,
+        "revoked": false,
+        "killed": false,
+        "policyHash": "0xdbb5b9df7d451f05fcec1a53bb939e407822f45d6abd137d02c4b463f241f802",
+        "allowances": [
+          {
+            "allowance": {
+              "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "periodAmount": "25000000",
+              "periodDuration": 0,
+              "startTime": "1796414535",
+              "perTx": "25000000",
+              "secondWindow": {
+                "periodAmount": "0",
+                "periodDuration": 0
+              }
+            },
+            "spent": "11810000",
+            "secondSpent": "11810000",
+            "remaining": "13190000"
+          }
+        ],
+        "counterparties": [
+          "0xCc885831ef9B284E7D5F199A6f4f72D290CC0243"
+        ],
+        "scope": [
+          "0x1ced0621fad0788f49e11efdfd1231c949cb61b4c53b8f39463b60d5f1c418db"
+        ],
+        "descriptors": []
+      }
+    },
+    "dec12": {
+      "subject": "0x27978DACf9627BbfDC3d536Aae52FeCC750E5fc0",
+      "grantId": "0x39aa82de4c55cffa203df728e91dec0801ad84513a63458cec979cc239598f14",
+      "policyHash": "0x6c60e3141389b700ab3897c0644c9652fab3fbe32d50f65ac428ae04a34fdd46",
+      "block": "532766846",
+      "tx": "0x876c5126f2604eb049fe609ca4188ae4bd23afea0e81aef8f2be1570bce6630a",
+      "logIndex": 1,
+      "seq": "4",
+      "atEntry": {
+        "grantee": "0x0000000000000000000000000000000000000000",
+        "agentId": "1650",
+        "chainId": "42161",
+        "granteeKey": "0xc67cee7950bf8818c04e150ca331edf24d27bd0329d63a053676e8ee4d41afa6",
+        "expiry": "1799700541",
+        "version": 1,
+        "revoked": false,
+        "killed": false,
+        "policyHash": "0x6c60e3141389b700ab3897c0644c9652fab3fbe32d50f65ac428ae04a34fdd46",
+        "allowances": [
+          {
+            "allowance": {
+              "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "periodAmount": "1000000",
+              "periodDuration": 0,
+              "startTime": "1797108541",
+              "perTx": "1000000",
+              "secondWindow": {
+                "periodAmount": "0",
+                "periodDuration": 0
+              }
+            },
+            "spent": "0",
+            "secondSpent": "0",
+            "remaining": "1000000"
+          }
+        ],
+        "counterparties": [
+          "0xCc885831ef9B284E7D5F199A6f4f72D290CC0243"
+        ],
+        "scope": [
+          "0x1ced0621fad0788f49e11efdfd1231c949cb61b4c53b8f39463b60d5f1c418db"
+        ],
+        "descriptors": []
+      },
+      "atRead": {
+        "grantee": "0x0000000000000000000000000000000000000000",
+        "agentId": "1650",
+        "chainId": "42161",
+        "granteeKey": "0xc67cee7950bf8818c04e150ca331edf24d27bd0329d63a053676e8ee4d41afa6",
+        "expiry": "1799700541",
+        "version": 1,
+        "revoked": false,
+        "killed": false,
+        "policyHash": "0x6c60e3141389b700ab3897c0644c9652fab3fbe32d50f65ac428ae04a34fdd46",
+        "allowances": [
+          {
+            "allowance": {
+              "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "periodAmount": "1000000",
+              "periodDuration": 0,
+              "startTime": "1797108541",
+              "perTx": "1000000",
+              "secondWindow": {
+                "periodAmount": "0",
+                "periodDuration": 0
+              }
+            },
+            "spent": "10000",
+            "secondSpent": "10000",
+            "remaining": "990000"
+          }
+        ],
+        "counterparties": [
+          "0xCc885831ef9B284E7D5F199A6f4f72D290CC0243"
+        ],
+        "scope": [
+          "0x1ced0621fad0788f49e11efdfd1231c949cb61b4c53b8f39463b60d5f1c418db"
+        ],
+        "descriptors": []
+      }
+    },
+    "test": {
+      "subject": "0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c",
+      "grantId": "0xefc5e61448596750c570eac19e80354a2671c1ae063b963ed1db28fa3ab4be8f",
+      "policyHash": "0xc7aee531f26e452e6fad63955c709b98b7bb42d3dea6b93beab3e83d9cc0b352",
+      "block": "518233095",
+      "tx": "0xadb3b33420ece48b4c53705d8e468ecdd9c6e01446aed92ef87434bd7cb68a4c",
+      "logIndex": 1,
+      "seq": "1",
+      "mandate": "0x02D9bEfE43A9E375d5a8D2111a593A0c3d664DB2",
+      "atEntry": {
+        "grantee": "0xCc885831ef9B284E7D5F199A6f4f72D290CC0243",
+        "agentId": "0",
+        "chainId": "42161",
+        "granteeKey": "0x2c2ed5dd86fb43ad5766dcfa4e33aaf46c79270badcd0d3a429c08741b69c8fa",
+        "expiry": "1793491200",
+        "version": 1,
+        "revoked": false,
+        "killed": false,
+        "policyHash": "0xc7aee531f26e452e6fad63955c709b98b7bb42d3dea6b93beab3e83d9cc0b352",
+        "allowances": [
+          {
+            "allowance": {
+              "tokenAddress": "0xaf88d065e77c8cC2239327C5EDb3A432268e5831",
+              "periodAmount": "2000000",
+              "periodDuration": 0,
+              "startTime": "1792800000",
+              "perTx": "1000000",
+              "secondWindow": {
+                "periodAmount": "0",
+                "periodDuration": 0
+              }
+            },
+            "spent": "0",
+            "secondSpent": "0",
+            "remaining": "2000000"
+          }
+        ],
+        "counterparties": [
+          "0x1633647e98534880807A4ea19862b9bb47a00645"
+        ],
+        "scope": [
+          "0x1ced0621fad0788f49e11efdfd1231c949cb61b4c53b8f39463b60d5f1c418db"
+        ],
+        "descriptors": []
+      }
+    }
+  },
+  "spm": {
+    "chainId": 8453,
+    "subject": "0x65ab18a88f54c511a3836b80bc7683e0d568de2f",
+    "grantee": "0xbd867306c3edd1ceb92eaa0fb67da1a9ba69f9d4",
+    "permissionId": "0x2f2a7be13dc0e433206f6d0f998519c068a0dd219fe996e8322fea94c426a546",
+    "block": "71825048",
+    "time": "1797555385",
+    "tx": "0x22b585f8c413c8822ef8f434b8dd32d1f5c04f3b6dd54dbfeb91fffc433efb6e",
+    "logIndex": 5,
+    "terms": {
+      "allowance": "29990000",
+      "period": 86400,
+      "start": 1797555325,
+      "end": 1797560725,
+      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
+    }
+  },
+  "dmPolygon": {
+    "chainId": 137,
+    "subject": "0x846b662d6cbc93c424defe83671c21a6fb1ec447",
+    "grantee": "0x0000000000000000000000000000000000000a11",
+    "permissionId": "0x0ae3fb0f7b0e7d114e0ba299acd76b980975be1ffa77dad5c1dbca6af78bb1ff",
+    "block": "99233858",
+    "time": "1797556309",
+    "tx": "0xcb878f9ed1dfccec64afd404ddc5b228d25e7886f1013bac3c2834116ac710a6",
+    "logIndex": 221,
+    "shape": "b",
+    "label": "(b) exact execution, once",
+    "terms": {
+      "shape": "b",
+      "label": "(b) exact execution, once",
+      "count": "1",
+      "enforcers": [
+        {
+          "enforcer": "0x04658B29F6b82ed55274221a06Fc97D318E25416",
+          "name": "LimitedCallsEnforcer",
+          "class": "call-term",
+          "mode": null,
+          "terms": {
+            "limit": "1"
+          }
+        },
+        {
+          "enforcer": "0x1046bb45C8d673d4ea75321280DB34899413c069",
+          "name": "TimestampEnforcer",
+          "class": "scope-only",
+          "mode": null,
+          "terms": {
+            "afterTimestamp": "0",
+            "beforeTimestamp": "1797558106"
+          }
+        },
+        {
+          "enforcer": "0xE144b0b2618071B4E56f746313528a669c7E65c5",
+          "name": "RedeemerEnforcer",
+          "class": "scope-only",
+          "mode": null,
+          "terms": {
+            "redeemers": [
+              "0xB01caEa8c6C47bbf4F4b4c5080Ca642043359C2E",
+              "0xB42F812A44c22cc6b861478900401ee759EbEAD6",
+              "0xC066ac5D385419B1A8c43A0E146fA439837a8B8c"
+            ]
+          }
+        },
+        {
+          "enforcer": "0x1e141e455d08721Dd5BCDA1BaA6Ea5633Afd5017",
+          "name": "ExactExecutionBatchEnforcer",
+          "class": "exact-call",
+          "mode": null,
+          "terms": {
+            "executions": [
+              {
+                "target": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F",
+                "value": "0",
+                "callData": "0xa9059cbb000000000000000000000000ab8fc91c91dc8bb4eb6044cc0ecd134cc5d66f950000000000000000000000000000000000000000000000000000000001e561d0",
+                "erc20Transfer": {
+                  "token": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F",
+                  "to": "0xaB8fC91c91DC8bB4eb6044cC0ECd134cC5d66f95",
+                  "amount": "31810000"
+                }
+              },
+              {
+                "target": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F",
+                "value": "0",
+                "callData": "0xa9059cbb000000000000000000000000e3478b0bb1a5084567c319096437924948be19640000000000000000000000000000000000000000000000000000000000002d7e",
+                "erc20Transfer": {
+                  "token": "0xc2132D05D31c914a87C6611C10748AEb04B58e8F",
+                  "to": "0xe3478b0BB1A5084567C319096437924948Be1964",
+                  "amount": "11646"
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "authority": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "rootDelegator": "0x846b662d6cbc93c424defe83671c21a6fb1ec447"
+    }
+  },
+  "dmBase": {
+    "chainId": 8453,
+    "subject": "0xe2153a8fac373037d41a6cd741591d4fc21c5f8c",
+    "grantee": "0x0000000000000000000000000000000000000a11",
+    "permissionId": "0xf2e1c7f7cef204b440a0ec7c7bb7c59ba8d77b5d5c1d0cbc360934fae1927353",
+    "block": "71829466",
+    "time": "1797556268",
+    "tx": "0xa82e0add24643f616ef2dc390fbe90179c426ca6d1f758588a3eb6e07d010a88",
+    "logIndex": 62,
+    "shape": "d",
+    "label": "(d) no limit on amount or call",
+    "terms": {
+      "shape": "d",
+      "label": "(d) no limit on amount or call",
+      "enforcers": [
+        {
+          "enforcer": "0x04658B29F6b82ed55274221a06Fc97D318E25416",
+          "name": "LimitedCallsEnforcer",
+          "class": "call-term",
+          "mode": null,
+          "terms": {
+            "limit": "1"
+          }
+        },
+        {
+          "enforcer": "0x1046bb45C8d673d4ea75321280DB34899413c069",
+          "name": "TimestampEnforcer",
+          "class": "scope-only",
+          "mode": null,
+          "terms": {
+            "afterTimestamp": "0",
+            "beforeTimestamp": "1797558065"
+          }
+        },
+        {
+          "enforcer": "0x7F20f61b1f09b08D970938F6fa563634d65c4EeB",
+          "name": "AllowedTargetsEnforcer",
+          "class": "call-term",
+          "mode": null,
+          "terms": {
+            "targets": [
+              "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"
+            ]
+          }
+        },
+        {
+          "enforcer": "0xc2b0d624c1c4319760C96503BA27C347F3260f55",
+          "name": "AllowedCalldataEnforcer",
+          "class": "call-term",
+          "mode": null,
+          "terms": {
+            "dataStart": "0",
+            "value": "0xa9059cbb"
+          }
+        },
+        {
+          "enforcer": "0xc2b0d624c1c4319760C96503BA27C347F3260f55",
+          "name": "AllowedCalldataEnforcer",
+          "class": "call-term",
+          "mode": null,
+          "terms": {
+            "dataStart": "4",
+            "value": "0x0000000000000000000000004cd00e387622c35bddb9b4c962c136462338bc3100000000000000000000000000000000000000000000000000000000093d1cc0"
+          }
+        }
+      ],
+      "authority": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "rootDelegator": "0xe2153a8fac373037d41a6cd741591d4fc21c5f8c"
+    }
+  }
+}

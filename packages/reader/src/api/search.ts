@@ -35,6 +35,7 @@ import { isV3Row, notDeterminableNotes, paymentFacts, railFacts, recordFacts, re
 import { permissionIdOf as permissionIdOfRow } from "./feed";
 import { subjectOf, type TxSubject } from "./tx";
 import { withUtc } from "./utc";
+import { GRANT_NOT_IN_SEARCH, emptyTermsContext, type TermsContext } from "./permission-terms";
 
 export const SEARCH_ENV = "NABLAZ_SEARCH";
 export const searchEnabled = (env: Record<string, string | undefined> = process.env) => env[SEARCH_ENV] === "on";
@@ -412,6 +413,9 @@ export type SearchContext = {
   paymentPermissions: Map<string, Row>;
   /** Rows of an indexed NablaZ account whose label was past SEARCH_PROVIDER_CALLS: served with no label (S255). */
   unlabelled?: Set<Row>;
+  /** P4 (S257): each chain's GRANT_SET terms. GET /search gives none (its provider-call budget is for labels): absent, a
+   *  grant's terms are "not read" with GRANT_NOT_IN_SEARCH. */
+  terms?: Map<number, TermsContext>;
 };
 
 /**
@@ -439,7 +443,7 @@ export function factOf(table: SearchTable, row: Row, x: SearchContext): SearchFa
   const label = x.labels.get(row) ?? null;
   const fs =
     table === "record_entries"
-      ? recordFacts([row], label, x.cites)
+      ? recordFacts([row], label, x.cites, x.terms?.get(Number(row.chainId)) ?? { ...emptyTermsContext(), grantReason: GRANT_NOT_IN_SEARCH })
       : table === "vault_payments"
         ? vaultPaymentFacts([row], label)
         : table === "external_payments"

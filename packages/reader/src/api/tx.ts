@@ -35,6 +35,7 @@ import {
   type Fact,
 } from "./read";
 import { withUtc } from "./utc";
+import { emptyTermsContext, type TermsContext } from "./permission-terms";
 import { READ_TIMEOUT_ERROR, READ_TIMEOUT_HEADER, READ_TIMEOUT_MARK, READ_TOTALS_STOPPED, inPageOrder, parseReadPaging, type PageGroup, type PageRow, type ReadPaging, type ReadTable, type Totals } from "./read-page";
 
 export const TX_ENV = "NABLAZ_TX";
@@ -79,6 +80,8 @@ export type TxDeps = {
   labelOf: (account: Hex, block: bigint, logIndex: number, asOfBlock: bigint) => Promise<NablaLabel | null>;
   /** The transaction's block; "pending" when it is in no block yet; null when the chain has no such transaction. Throws when the lookup fails. */
   txBlock: (txHash: Hex) => Promise<bigint | "pending" | null>;
+  /** P4 (S257): the terms of these rows' grants and delegations, in force at the read block. Absent: every such term "not read". */
+  terms?: (rows: TxRows, asOfBlock: bigint) => Promise<TermsContext>;
 };
 
 /**
@@ -187,16 +190,17 @@ export async function readTx(
   }
 
   const F = TX_SUBJECT_FIELD;
+  const tc = d.terms ? await d.terms(r, asOfBlock) : emptyTermsContext();
   if (ex.page) {
     const built = new Map<string, TxFact>();
     const put = (k: keyof typeof TX_TABLE, rows: Row[], fs: TxFact[]) => {
       if (fs.length !== rows.length) throw new Error(`${k}: ${fs.length} facts from ${rows.length} rows`);
       rows.forEach((row, i) => built.set(`${TX_TABLE[k]}:${row.id}`, fs[i]!));
     };
-    put("records", r.records, paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null), F.records));
+    put("records", r.records, paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null, undefined, tc), F.records));
     put("vaultPayments", r.vaultPayments, paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(p) ?? null), F.vaultPayments));
-    put("permissions", r.permissions, paired(r.permissions, (p) => permissionFacts([p]), F.permissions));
-    put("permissionEvents", r.permissionEvents, paired(r.permissionEvents, (e) => permissionEventFacts([e], r.eventPermissions), F.permissionEvents));
+    put("permissions", r.permissions, paired(r.permissions, (p) => permissionFacts([p], tc), F.permissions));
+    put("permissionEvents", r.permissionEvents, paired(r.permissionEvents, (e) => permissionEventFacts([e], r.eventPermissions, tc), F.permissionEvents));
     put("payments", r.payments, paired(r.payments, (p) => paymentFacts([p], r.paymentPermissions), F.payments));
     put("redemptions", r.redemptions, paired(r.redemptions, (dr) => redemptionFacts([dr]), F.redemptions));
     put("creditLines", r.creditLines, paired(r.creditLines, (cl) => creditLineFacts([cl]), F.creditLines));
@@ -209,12 +213,12 @@ export async function readTx(
     }
   }
   const facts: TxFact[] = ex.page ? [] : [
-    ...paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null), F.records),
+    ...paired(r.records, (e) => recordFacts([e], labels.get(e) ?? null, undefined, tc), F.records),
     ...paired(r.vaultPayments, (p) => vaultPaymentFacts([p], labels.get(p) ?? null), F.vaultPayments),
-    ...paired(r.permissions, (p) => permissionFacts([p]), F.permissions),
+    ...paired(r.permissions, (p) => permissionFacts([p], tc), F.permissions),
     // S251 B7: an approval or revocation is its own fact unless it is the log its permission row cites (then the
     // permission fact above, or on its own tx, is that log's fact): zero or one fact per row.
-    ...r.permissionEvents.flatMap((e) => permissionEventFacts([e], r.eventPermissions).map((f) => ({ ...f, ...subjectOf(e, F.permissionEvents) }))),
+    ...r.permissionEvents.flatMap((e) => permissionEventFacts([e], r.eventPermissions, tc).map((f) => ({ ...f, ...subjectOf(e, F.permissionEvents) }))),
     ...paired(r.payments, (p) => paymentFacts([p], r.paymentPermissions), F.payments),
     ...paired(r.redemptions, (d) => redemptionFacts([d]), F.redemptions),
     ...paired(r.creditLines, (c) => creditLineFacts([c]), F.creditLines),

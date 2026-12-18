@@ -10,6 +10,7 @@ import { selfStatementLabel, type NablaLabel } from "./nabla-label.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "../derive.ts";
 import { RPC_VAR, render } from "../oneliners.ts";
 import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "../record-v3.ts";
+import { GRANT_NOT_IN_ANSWER, allNotRead, delegationTerms, emptyTermsContext, spmTerms, type LogSource, type TermsContext } from "./permission-terms.ts";
 
 /** R-S189-4: the fixed sentence, verbatim (s3 §6.4a). */
 export const SELF_DEALING_SENTENCE = "A payee controlled by the same person under another key cannot be detected from chain data.";
@@ -301,7 +302,7 @@ export function v3Terms(r: Row, cite_: CiteResolution | undefined): Record<strin
 export type LabelFor = NablaLabel | null | ((r: Row) => NablaLabel);
 const labelAt = (nabla: LabelFor, r: Row): NablaLabel | null => (typeof nabla === "function" ? nabla(r) : nabla);
 
-export function recordFacts(rows: Row[], nablaFor: LabelFor, cites: Map<string, CiteResolution> = new Map()): Fact[] {
+export function recordFacts(rows: Row[], nablaFor: LabelFor, cites: Map<string, CiteResolution> = new Map(), terms: TermsContext = emptyTermsContext()): Fact[] {
   return rows.map((r) => {
     const self = same(r.writer, r.subject);
     const v3 = isV3Row(r);
@@ -323,6 +324,8 @@ export function recordFacts(rows: Row[], nablaFor: LabelFor, cites: Map<string, 
         ...plain(r, ["emitter", "kindName", "kind", "writer", "writerAuth", "counterparty", "counterpartyAuth", "policyHash", "policyVersion", "asset", "amount", "obligationRef", "seq"]),
         ...(v3 ? v3Terms(r, cites.get(r.id)) : {}),
         ...(r.authorityIgnored ? { authority: AUTHORITY_IGNORED } : {}),
+        // P4 (S257): a grant's real terms, read from its mandate (src/api/permission-terms.ts), beside the entry's fields.
+        ...(r.kindName === "GRANT_SET" ? { permissionTerms: terms.grantTerms.get(r.id) ?? allNotRead(terms.grantReason ?? GRANT_NOT_IN_ANSWER, terms.readBlock) } : {}),
       },
       cite: cite(r),
       reproduce: render("1-record-entries", { chainId: r.chainId, subject: r.subject, record: r.emitter }),
@@ -467,6 +470,17 @@ export function vaultPaymentFacts(rows: Row[], nablaFor: LabelFor): Fact[] {
   }));
 }
 
+/** P4: the log a permission's terms come from. */
+const logSource = (r: Row, event: string, field: string): LogSource => ({ log: { chainId: r.chainId as number, block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: r.logIndex as number }, event, field });
+/** The event of the log a permission row cites (its firstSeen). */
+const FIRST_SEEN_EVENT: Record<string, string> = { approval: "SpendPermissionApproved", revocation: "SpendPermissionRevoked", use: "SpendPermissionUsed", redemption: "RedeemedDelegation" };
+
+/** P4 (S257): a spend permission's or a delegation's terms (src/api/permission-terms.ts). */
+function permissionTermsOf(r: Row, t: Row | null, event: string, status: string, ctx: TermsContext) {
+  if (r.source === "spm") return spmTerms(Number(r.chainId), t, logSource(r, event, "spendPermission"), String(r.grantee), status, ctx.readBlock);
+  return delegationTerms(Number(r.chainId), t, logSource(r, event, "caveats"), ctx.disabled.get(String(r.id)), ctx.readBlock, t?.rootCheck ? unverifiedPermission(t.rootCheck) : undefined);
+}
+
 /** S251 B1: the status the log a permission row cites shows (its firstSeen), not the permission's latest status. */
 const STATUS_AT_FIRST_SEEN: Record<string, string> = { approval: "approved", revocation: "revoked", use: "observed-by-use-only", redemption: "observed-by-use-only" };
 
@@ -474,7 +488,7 @@ const STATUS_AT_FIRST_SEEN: Record<string, string> = { approval: "approved", rev
  * A permission, citing the first log that named it. `status` is what that log shows; `currentStatus` is the latest
  * approval or revocation indexed up to the read block (each of those is its own fact, permissionEventFacts).
  */
-export function permissionFacts(rows: Row[]): Fact[] {
+export function permissionFacts(rows: Row[], terms: TermsContext = emptyTermsContext()): Fact[] {
   return rows.map((r) => ({
     source: r.source === "spm" ? "coinbase:spend_permission" : "metamask:delegation",
     label: r.label,
@@ -488,6 +502,7 @@ export function permissionFacts(rows: Row[]): Fact[] {
       useCount: r.useCount,
       ...(r.terms as object),
       ...((r.terms as { rootCheck?: string } | null)?.rootCheck ? { reason: unverifiedPermission((r.terms as { rootCheck: string }).rootCheck) } : {}),
+      permissionTerms: permissionTermsOf(r, r.terms as Row | null, FIRST_SEEN_EVENT[String(r.firstSeen)] ?? "RedeemedDelegation", r.status, terms),
     },
     cite: cite(r),
     reproduce: r.reproduce,
@@ -498,7 +513,7 @@ export function permissionFacts(rows: Row[]): Fact[] {
  * S251: an approval or revocation that is not the log its permission row cites (a revocation of an approved
  * permission, or a later approval) is its own fact, citing its own log. The permission's label and shape apply.
  */
-export function permissionEventFacts(events: Row[], permissions: Map<string, Row>): Fact[] {
+export function permissionEventFacts(events: Row[], permissions: Map<string, Row>, terms: TermsContext = emptyTermsContext()): Fact[] {
   return events.flatMap((e) => {
     const p = permissions.get(String(e.permissionRowId));
     if (p && lc(p.txHash as string) === lc(e.txHash as string) && Number(p.logIndex) === Number(e.logIndex)) return [];
@@ -507,7 +522,15 @@ export function permissionEventFacts(events: Row[], permissions: Map<string, Row
         source: e.event === "revoked" ? "coinbase:spend_permission_revocation" : "coinbase:spend_permission_approval",
         label: p?.label ?? SPM_LABEL,
         shape: p?.shape ?? "a",
-        terms: { subject: e.subject, grantee: e.grantee, permissionId: e.permissionId, event: e.event, ...(e.terms as object) },
+        terms: {
+          subject: e.subject,
+          grantee: e.grantee,
+          permissionId: e.permissionId,
+          event: e.event,
+          ...(e.terms as object),
+          // P4: the terms this log carries; in force by the permission's latest status up to the read block.
+          permissionTerms: spmTerms(Number(e.chainId), e.terms as Row | null, logSource(e, e.event === "revoked" ? "SpendPermissionRevoked" : "SpendPermissionApproved", "spendPermission"), String(e.grantee), String(p?.status ?? e.event), terms.readBlock),
+        },
         cite: cite(e),
         reproduce: e.reproduce,
       },
