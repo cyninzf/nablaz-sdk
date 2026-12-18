@@ -67,7 +67,7 @@ build predates #65), so `/read` on `read.nablaz.io` says nothing about V3 until 
 | # | Fact | Where it comes from | Gate |
 |---|---|---|---|
 | K1 | The commit to deploy | main after #64 and #65 merge (each on its own word), or #65's head on the word | its checks green |
-| K2 | Its build id | `node scripts/bid.mjs <commit>` in `packages/reader`, the ten RPC names set to any URL | equals that commit's `build-id.test.ts` pin (`a4cc8900d3` with #73's record-search indexes, S255; `b5c52f303f` at #65's head without them, S254 relay 6). With #73's indexes, `NABLAZ_SEARCH` stays unset at deploy; it is set to `on` only after step 7b's search preflight passes on the new cluster |
+| K2 | Its build id | `node scripts/bid.mjs <commit>` in `packages/reader`, the ten RPC names set to any URL | equals that commit's `build-id.test.ts` pin (`a4cc8900d3` with #73's record-search indexes, S255; `b5c52f303f` at #65's head without them, S254 relay 6). With #73's indexes, `NABLAZ_SEARCH` stays unset at deploy; it is set to `on` only after step 7b's search preflight passes on the new cluster. #74 (S255 hardening) touches only `src/api/**`, the front and scripts: the id stays `a4cc8900d3` |
 | K3 | The V3 address and start block | `src/chains.ts` `RECORD_V3_ARBITRUM` at K1 | `0xCB8ffDC44140fDc22557729f9905f5D0E8e97fF8`, 531,718,896; else STOP |
 | K4 | The seed for the RPC cache | step 3, S-a or S-b | the source named and its time recorded; else STOP |
 | K7 | R11's Sentry report (`SENTRY_DSN` for the reader) | not provisioned, and not now (S254 relay 3); the sender is off without it | the CTO's word at the deploy: deploy with the sender off, or a key provisioned first (not by the SE); else STOP |
@@ -146,26 +146,41 @@ never a Codespace (S249 rule: a Codespace idle-stops after 45 min and kills poll
      id and so reindexes.
    - The Sentry report of a `transport` row is off: no `SENTRY_DSN` for the reader (S254 relay 3, a deploy-gate item
      for #65). This table is the record.
-7b. **Search preflight, the gate before `NABLAZ_SEARCH=on` (S254, #73; K2).** Only when the deployed commit carries
-   #73. After step 7, on the NEW cluster's `reader` views, read-only (one READ ONLY transaction, plain EXPLAIN, never
-   ANALYZE, no write), from a throwaway console with the new app's `DATABASE_URL`, never the serving one's:
+7b. **Search preflight, the gate before `NABLAZ_SEARCH=on` (S254, #73, hardened S255 #74; K2).** Only when the
+   deployed commit carries #73. After step 7, on the NEW cluster's `reader` views, read-only (one READ ONLY
+   transaction, plain EXPLAIN, no write), from a throwaway console with the new app's `DATABASE_URL`, never the serving
+   one's:
    ```
    node --import ./scripts/ts-resolve.mjs --experimental-strip-types scripts/search-preflight.ts reader
    ```
-   in `packages/reader`. It (a) plans each search `scripts/search-measure.ts` timed (`scripts/search-cases.ts`), as
-   `src/api/search.ts` writes it, and fails on any sequential scan of a searched table; (b) reads the party columns'
-   collation and checks that lowercase hex sorts byte by byte under it and that the prefix range equals starts-with.
+   in `packages/reader`. It (0) checks that the undated amount and prefix searches are refused (an amount or a prefix
+   needs a window of at most 31 days); (a) plans each search `scripts/search-measure.ts` timed
+   (`scripts/search-cases.ts`, a 31-day window alone on every served chain among them), as `src/api/search.ts` writes
+   it, and fails on any sequential scan of a searched table and on any index scan bounded by chain_id alone on a table
+   that has rows on that chain (S255: was a WARN; on a chain with no rows in the table it is a `NOTE`), printing the
+   rows each case's scans read, as estimated; (b) reads the party columns' collation and checks that lowercase hex
+   sorts byte by byte under it and that the prefix range equals starts-with.
+   - **`--timed` (S255), (c) and (d):** (c) the worst cases from the data, through `EXPLAIN (ANALYZE)` under the 3 s
+     statement limit, with each statement's time and the rows each arm examined; FAIL at 3 s for a statement or 10 s for
+     a case. (d) (S255 round 2) the route itself, `GET /search`'s handler and adapters, read only, on one labelled
+     account, one vault payment, one V3 self-statement, one withheld subject and one empty window; FAIL on any 5xx, and
+     (S257, the third check) unless each picked fact is in its answer by chain, tx and log index, from its source, with
+     the label its row requires (V3 self-statement exactly (f); an account's fact a NablaZ label (a)-(d)); with no V3
+     self-statement on record it prints `V3 entry: not yet on record — not checked`. (d)
+     needs the ten RPC variables of `src/chains.ts` set (the values are never printed). It executes the searches, so it
+     runs **only on `nablaz-reader-v3-db` after `/ready`, never on the database serving read.nablaz.io, and only on the
+     CTO's word at that time** (CTO ruling on #74). Without that word, run the plain form only.
    - Exit 0, `search-preflight: PASS`: `NABLAZ_SEARCH=on` may be set on the new app (reader and front read the same
-     variable), on the CTO's word. Record the output, with every `WARN` line: an index scan bounded by chain_id alone.
-     That is a chain with no rows in the table, or a `*_feed` walk the planner chose for a common amount, or a chain-wide
-     read under an index's name. The Seq Scan rule cannot tell them apart. The CTO rules on each WARN before the flag.
+     variable; the front's `search_record` tool is offered only then), on the CTO's word. Record the output, with every
+     `NOTE` line and, if run, the `--timed` times and rows.
    - Exit 1, any FAIL: `NABLAZ_SEARCH` stays unset. STOP and report the output; the fix is an index or a collation,
      then its own reindex.
    - Exit 2: no database or no connection. Nothing was checked; `NABLAZ_SEARCH` stays unset.
 8. **The cutover gate (T3's two members, on the new app before any DNS act).**
    - G1: `node docs/measurements/s244-soak.mjs https://nablaz-reader-v3.fly.dev/ready <dir>` prints
      `PASS 60 min of 200s`.
-   - G2: `node docs/measurements/s244-per-block-window.mjs nablaz-reader-v3 <log>` inside G1's window: busy ms per
+   - G2: `FLY_API_TOKEN_V3=… node docs/measurements/s244-per-block-window.mjs nablaz-reader-v3 <log>` (S257: V3's token by
+     that name, refused without it, never `FLY_API_TOKEN`; the log from `scripts/fly-log-poll.mjs <dir> nablaz-reader-v3`) inside G1's window: busy ms per
      block under **97 ms**. The databases are separate, so this is a SOLO database measurement by construction; the
      RPC providers are shared.
    - V3 checks (K5, K6 first):

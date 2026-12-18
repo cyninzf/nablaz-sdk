@@ -32,11 +32,20 @@ id returns HTTP 404 with `{"error":"chain <id> is not read here"}`.
 
 When someone has no address or hash, only an amount, a date or part of an address ("about $12 last Tuesday", a
 screenshot), call `search_record` (`GET /search`, `docs/reader/search.md`). It matches amounts, dates, tokens and
-address prefixes, never names: the reader holds addresses, not company names. Give at least one of `from` and `to`
-(UTC, at most 31 days), `amountMin` and `amountMax` (dollars for USDC on Arbitrum One and Base; `amountMax` at most
-1.25 times `amountMin`), or `counterparty` (`0x` and at least 6 hex characters, matched on either party). Each fact it
-returns is the fact `read_subject` serves for the same entry, newest first, at most 20, with `"more": true` when there
-were others; an empty `facts` list with `asOfBlock` means nothing matched at those blocks. Do not guess a match.
+address prefixes, never names: the reader holds addresses, not company names. Always give `from` and `to` (UTC, at
+most 31 days apart); within that window, optionally `amountMin` and `amountMax` as decimal strings such as `"12"` or
+`"0.01"`, never numbers (dollars for USDC on Arbitrum One and Base; `amountMax` at most 1.25 times `amountMin`), and
+`counterparty` (`0x` and at least 6 hex characters, matched on either party). An amount or a prefix without a window
+is refused. Each fact it returns is the fact `read_subject` serves for the same entry, newest first, at most 20, with
+`"more": true` when there were others, and `subjectForm` (`address`, or `key-or-set` for a 32-byte V3 id); an empty
+`facts` list with `asOfBlock` means nothing matched at those blocks. Do not guess a match.
+
+A search can be refused, and a refusal is not "nothing found": too many searches (10 a minute per caller, `HTTP 429`
+with the seconds to wait), a search that took too long (`HTTP 503 (timeout)` or `(deadline)`: narrow the dates and try
+again), or too many at once (`HTTP 503 (busy)`: try again in a few seconds). Relay the reason. Facts past the label
+budget carry `"label": null` and a `labelNote`: do not supply a label; `read_subject` on that subject gives it. A note
+starting `withheld:` means a fact about a key or set id was not served because `read_subject` refuses that id; say so.
+The tool is listed only while search is on.
 
 ## How to call it
 
