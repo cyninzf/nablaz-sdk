@@ -64,15 +64,15 @@ T6a and T6b have not run: all four T6a schemas are still present.
 2. **D0, the staged `DATABASE_URL` (B1, CTO ruling).** Before the V3 restart, while V3 is up: compare the running
    env's `DATABASE_URL` with the staged one, read-only over `flyctl ssh console` (no HTTP, no wake: the machine is
    already started). They differ: STOP and report; no deploy.
-   - **Method: open (Q1).** The ruling compares digests. Fly's secret digest cannot be recomputed from the value: S260
-     tested the known value of `NABLAZ_FEED`/`NABLAZ_TX` (`on`, digest `20fc1a8f6e9b1c21`, the same on both apps)
-     against sha256, sha1, md5, sha512, sha3-256, blake2b, sha224, sha384, an empty-key HMAC, FNV-1/1a-64, CRC-64
-     and xxh64, of `on`, `on\n`, `"on"`, `NAME=on` and base64. None matched. So the machine cannot print a figure
-     comparable to `01ff60a19c85425a`.
-   - **Proposed substitute, for the CTO to accept or replace (not a self-relaxed gate).** Inside V3, booleans only,
-     never a value: host = `direct.nvwq9oz34g4r3kl1.flympg.net`; port unset or 5432; the user and database equal those
-     of the attach (the fix changed only the host prefix). Plus, from the Codespace: `flyctl machine status
-     8e0e0ea7496e28 -a nablaz-reader-v3 -d` and `flyctl secrets list -a nablaz-reader-v3`, kept. Any false: STOP.
+   - **Method (CTO ruling Q1, 2026-12-19): accepted as written.** Fly's secret digest cannot be recomputed from a value
+     (S260 tested it), so D0 compares what the fix set instead. Inside V3, over `flyctl ssh console`, true/false only,
+     never a value:
+     - the host is `direct.nvwq9oz34g4r3kl1.flympg.net`;
+     - the port is unset or 5432;
+     - the user and the database equal those of the attach (the fix changed only the host prefix).
+   - Records, read and kept: `flyctl machine status 8e0e0ea7496e28 -a nablaz-reader-v3 -d` and `flyctl secrets list -a
+     nablaz-reader-v3`.
+   - **D0 passes when every check is true.** Any false: STOP and report; no deploy.
 3. **D1, the one code-only deploy of main to V3 (B2, CTO ruling).** It replaces S256 §2's (a) and (c). After V3
    `/ready` is 200 and before §2's live-traffic check. Conditions, all of them:
    - `bid.mjs` on the main commit to deploy equals V3's running build `a4cc8900d3`. S260 read: main `6b61de8` (#75,
@@ -277,11 +277,9 @@ Evidence bar (the ruling): -next on #78 `/ready` 200 with all five chains curren
 
 Resolved by the CTO's rulings (2026-12-19): B1 (the staged `DATABASE_URL` is the Dec 16 direct-host fix; D0 added),
 B2 (one code-only deploy of main, D1), B3 (rollback restores pre-V3 behaviour), the TTL (Fang lowers it ≥ 1 h before the
-cut), cache seeding (no), separate Chainstack nodes (deferred to after the first switch), C3's facts.
+cut), cache seeding (no), separate Chainstack nodes (deferred to after the first switch), C3's facts, and Q1 (D0's
+substitute check, accepted as written). Q2–Q8 stay open until the day of the switch.
 
-- **Q1 (D0's method).** Fly's secret digest cannot be recomputed from a value (§1.0 item 2). Does the CTO accept the
-  substitute check (host, port, user and database booleans inside V3, plus the kept `machine status -d` and
-  `secrets list`), or name another? Until ruled, D0 cannot pass and D1 does not run.
 - **Q2.** The list of `/count` kinds each build counts, for C2.
 - **Q3.** Does `fly mpg attach` restart the machine or stage the secret?
 - **Q4.** Owners of `ponder_rpc_cache_1` and `public` tables on `nablaz-reader-db`: can a new `schema_admin` user write them?
