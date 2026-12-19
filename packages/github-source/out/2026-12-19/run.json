@@ -1,0 +1,26 @@
+{
+  "startedAt": "2026-12-19T23:23:42.734Z",
+  "endedAt": "2026-12-19T23:24:48.171Z",
+  "ghArchive": {
+    "hoursRequested": 720,
+    "hoursRead": 720,
+    "first": "2026-11-19-23",
+    "last": "2026-12-19-22",
+    "missing": [],
+    "linesRead": 4708684
+  },
+  "githubApi": {
+    "calls": 0,
+    "repoCalls": 0,
+    "pullCalls": 0,
+    "notModified": 0,
+    "distinctRepos": 657,
+    "prsEnriched": 59,
+    "servedFromCache": {
+      "repos": 657,
+      "pulls": 59
+    },
+    "stoppedEarly": null,
+    "minStars": 100
+  }
+}
