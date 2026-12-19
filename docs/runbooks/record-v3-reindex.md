@@ -377,6 +377,15 @@ extrapolate.
 What that means for tonight: on Path A the build does not wait for the deploy. If F1–F4 and step 4 run today, the
 reader can serve V3 one to two days from now, without regard to when tonight's deploy lands.
 
+## Operational state in `public` (S259, CTO ruling S259 #1)
+
+- `public.nablaz_stall_restarts` (`id`, `app`, `checkpoints`, `at`): one row per stall exit of the reader's stall
+  watch (`packages/reader/src/api/stall-watch.ts`). The watch reads it to cap restarts at 3 per checkpoint set in 6 h.
+  It is created by the reader on the first stall (`create table if not exists`), not by Ponder and not by a migration.
+- `public` is never dropped. No script in this repository drops a schema. Ponder's `ponder db prune` skips
+  `public` by name and drops only the tables its own `_ponder_meta` lists, so it never touches this table. F2's list
+  above, and `hosted-read.md`'s replaced-schema drops, keep `public`.
+
 ## 5. What this runbook does not decide
 
 - The date of F7.
