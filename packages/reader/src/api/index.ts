@@ -90,7 +90,10 @@ import { searchEnabled, searchGate } from "./search";
 import { checkedCiteEmitters, searchHandler } from "./search-route";
 import { accountHistory, canonicalMandateHashes, codeHash, codeHashNeed, labelsFrom } from "./label-history";
 import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
-import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
+import { checkpointSql, checkpointTimestamp, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
+import pg from "pg";
+import { sentryTarget } from "../r11-report";
+import { STALL_COUNT_SQL, STALL_INSERT_SQL, STALL_TABLE_SQL, STALL_WINDOW_MS, caughtUp, checkinEnvelope, monitorSlug, stallEventEnvelope, startStallWatch } from "./stall-watch";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt, withPaymentTimes } from "./grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
 import {
@@ -202,6 +205,61 @@ const heads = headCache(
 // S246: refresh every chain's head on a timer, so the gate's answer does not depend on who calls /ready/head or how
 // often (src/api/head.ts, "Background refresh"). A bounded index reads no head, so none is started for it.
 if (endBlockOf() === undefined) heads.start(enabledChains().map((ch) => ch.name));
+
+// S259 B2: the stall alarm on the committed checkpoint, and the Sentry cron check-ins (src/api/stall-watch.ts). Postgres
+// only (the hosted reader), and not for a bounded index (READER_END_BLOCK), which is meant to stop. Sentry is off unless
+// SENTRY_DSN is set; the alarm's log line and the exit do not depend on it.
+if (process.env.DATABASE_URL && endBlockOf() === undefined) {
+  const stallSchema = (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD!.schema;
+  const app = process.env.FLY_APP_NAME ?? "nablaz-reader";
+  const chains = enabledChains();
+  const sentry = sentryTarget(process.env.SENTRY_DSN);
+  const post = async (body: string) => {
+    if (!sentry) return;
+    await fetch(sentry.url, {
+      method: "POST",
+      headers: { "content-type": "application/x-sentry-envelope", "x-sentry-auth": `Sentry sentry_version=7, sentry_client=nablaz-reader/1, sentry_key=${sentry.key}` },
+      body,
+      signal: AbortSignal.timeout(3_000),
+    });
+  };
+  const uuid = () => crypto.randomUUID().replace(/-/g, "");
+  // The restart record is the one write this layer makes: its own short-lived connection (the API pool is read-only),
+  // opened only when a stall fires.
+  const ops = async <T,>(f: (c: pg.Client) => Promise<T>): Promise<T> => {
+    const c = new pg.Client({ connectionString: process.env.DATABASE_URL, application_name: "nablaz_stall_watch", connectionTimeoutMillis: 10_000 });
+    await c.connect();
+    try {
+      await c.query(STALL_TABLE_SQL);
+      return await f(c);
+    } finally {
+      await c.end().catch(() => {});
+    }
+  };
+  const isReadySql = `select (value->>'is_ready')::int as r from "${stallSchema.replace(/"/g, '""')}"._ponder_meta where key = 'app'`;
+  startStallWatch({
+    sample: async () => {
+      const ready = Number((await rowsOf(isReadySql))[0]?.r) === 1;
+      const byId = new Map((await rowsOf(checkpointSql(stallSchema))).map((r) => [Number(r.chain_id), String(r.latest_checkpoint)]));
+      const checkpoints: Record<string, string | null> = {};
+      const lags: { checkpointTs: bigint | null; headTs: bigint | null }[] = [];
+      for (const ch of chains) {
+        const cp = byId.get(ch.chainId);
+        // A checkpoint is timestamp (10 digits), chain id (16), block number (16), ... (ponder/src/utils/checkpoint.ts).
+        checkpoints[ch.name] = cp ? BigInt(cp.slice(26, 42)).toString() : null;
+        const h = await heads.head(ch.name);
+        lags.push({ checkpointTs: cp ? checkpointTimestamp(cp) : null, headTs: h ? h.block.timestamp : null });
+      }
+      return { checkpoints, caughtUp: caughtUp(ready, lags) };
+    },
+    restartsFor: (key) => ops(async (c) => Number((await c.query(STALL_COUNT_SQL, [app, key, STALL_WINDOW_MS])).rows[0]?.n ?? 0)),
+    recordRestart: (key) => ops(async (c) => void (await c.query(STALL_INSERT_SQL, [app, key]))),
+    report: (message, checkpoints) => post(stallEventEnvelope(message, checkpoints, app, uuid())),
+    checkin: (status) => post(checkinEnvelope(monitorSlug(app), status, uuid(), app)),
+    exit: (code) => process.exit(code),
+    log: (m) => console.error(m),
+  });
+}
 
 // S247 option 1: the held-position gate (src/api/head.ts, "Held position"). It keeps state between reads, so it is also
 // evaluated on its own every HEAD_REFRESH_MS (result discarded, nothing logged): the hold's anchor then stays at most

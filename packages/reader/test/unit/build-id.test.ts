@@ -59,14 +59,17 @@
 // search (#73, stacked on #65; same vehicle, still its one reindex): b5c52f303f to 5f5be4d5d6, ponder.schema.ts only
 // (the ten indexes GET /search reads, docs/reader/search.md); the indexing hash is unchanged. S255 (#73): 5f5be4d5d6
 // to a4cc8900d3, ponder.schema.ts only (rail_settlements_intake and rail_settlements_final_receiver gain
-// block_timestamp after the party column); the indexing hash is unchanged. The pin always equals scripts/bid.mjs at
+// block_timestamp after the party column); the indexing hash is unchanged. S259 (reader liveness): a4cc8900d3 to
+// 94a9e64d0f, src/rpc.ts only (a range eth_getLogs falls back to Chainstack, at most 10,000 blocks, when the
+// grounding leg fails; CTO ruling S259 #5); the schema and every handler are unchanged, and a replay of Base
+// 47,432,230-47,437,230 writes the same rows on this head as on main. The pin always equals scripts/bid.mjs at
 // the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "a4cc8900d3";
+const PINNED = "94a9e64d0f";
 
 describe("Ponder build id", () => {
   it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {

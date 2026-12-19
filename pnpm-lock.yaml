@@ -12,8 +12,11 @@ overrides:
   ip-address: 10.7.4
 
 patchedDependencies:
+  drizzle-orm@0.41.0:
+    hash: 79c832e9803e281a8e124512857c9b2aeaf1f3300d56d818f2d3147524199046
+    path: patches/drizzle-orm@0.41.0.patch
   ponder@0.18.6:
-    hash: 0c79a750a9517fa44f45fd135018757a6e490fe6d830afea9cbe5a71c4a99e8c
+    hash: caf1cdf9f1162b97fefd9fa5fd3a52a0ea2f0fde36da2a449836a5a55180c0c1
     path: patches/ponder@0.18.6.patch
 
 importers:
@@ -47,9 +50,12 @@ importers:
       hono:
         specifier: 4.13.13
         version: 4.13.13
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       ponder:
         specifier: 0.18.6
-        version: 0.18.6(patch_hash=0c79a750a9517fa44f45fd135018757a6e490fe6d830afea9cbe5a71c4a99e8c)(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(hono@4.13.13)(typescript@5.9.3)(viem@2.57.4(typescript@5.9.3)(zod@3.25.76))(zod@3.25.76)
+        version: 0.18.6(patch_hash=caf1cdf9f1162b97fefd9fa5fd3a52a0ea2f0fde36da2a449836a5a55180c0c1)(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@types/pg@8.23.1)(hono@4.13.13)(typescript@5.9.3)(viem@2.57.4(typescript@5.9.3)(zod@3.25.76))(zod@3.25.76)
       viem:
         specifier: 2.57.4
         version: 2.57.4(typescript@5.9.3)(zod@3.25.76)
@@ -60,6 +66,9 @@ importers:
       '@types/node':
         specifier: 22.20.5
         version: 22.20.5
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
       typescript:
         specifier: 5.9.3
         version: 5.9.3
@@ -1062,6 +1071,9 @@ packages:
   '@types/node@22.20.5':
     resolution: {integrity: sha512-U2+DNr+wSjpsTS/wZGYHq7GcwfuSmKiKvoPvK22zwTlRhU91yOniN4qRR5KhIjvif7ysw/dz/hKmfDH0Ris4aA==}
 
+  '@types/pg@8.23.1':
+    resolution: {integrity: sha512-fKVHpikPdg4GKks3JuLEhvwSyvwzF23hnabPy6DD8ljVbC7+6J5dQzdv4arV6jqq57djnMgs1HKBxX4P8aBI3A==}
+
   '@vitest/mocker@5.0.3':
     resolution: {integrity: sha512-T8sWAIbkSyAjkwTcaEc3Iu0o9A27X1/kdXrizhZkGuSKScRQtRzclfAMpOTcGdXCsqxeWlpGy3XjqaW8CpLORg==}
     peerDependencies:
@@ -1213,6 +1225,7 @@ packages:
 
   axios-retry@4.5.0:
     resolution: {integrity: sha512-aR99oXhpEDGo0UuAlYcn2iGRds30k366Zfa05XWScR9QaQD4JYiP3/1Qt1u7YlefUOK+cn0CcwoL1oefavQUlQ==}
+    deprecated: axios-retry is no longer maintained. See https://github.com/softonic/axios-retry for alternatives.
     peerDependencies:
       axios: 0.x || 1.x
 
@@ -3389,6 +3402,12 @@ snapshots:
     dependencies:
       undici-types: 6.21.0
 
+  '@types/pg@8.23.1':
+    dependencies:
+      '@types/node': 22.20.5
+      pg-protocol: 1.16.1
+      pg-types: 2.2.0
+
   '@vitest/mocker@5.0.3(vite@8.3.1(@types/node@22.20.5))':
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
@@ -3676,10 +3695,11 @@ snapshots:
 
   dotenv@16.6.1: {}
 
-  drizzle-orm@0.41.0(@electric-sql/pglite@0.2.13)(@opentelemetry/api@1.10.0)(pg@8.23.1):
+  drizzle-orm@0.41.0(patch_hash=79c832e9803e281a8e124512857c9b2aeaf1f3300d56d818f2d3147524199046)(@electric-sql/pglite@0.2.13)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1):
     optionalDependencies:
       '@electric-sql/pglite': 0.2.13
       '@opentelemetry/api': 1.10.0
+      '@types/pg': 8.23.1
       pg: 8.23.1
 
   dunder-proto@1.0.1:
@@ -4150,7 +4170,7 @@ snapshots:
 
   pkce-challenge@5.0.1: {}
 
-  ponder@0.18.6(patch_hash=0c79a750a9517fa44f45fd135018757a6e490fe6d830afea9cbe5a71c4a99e8c)(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(hono@4.13.13)(typescript@5.9.3)(viem@2.57.4(typescript@5.9.3)(zod@3.25.76))(zod@3.25.76):
+  ponder@0.18.6(patch_hash=caf1cdf9f1162b97fefd9fa5fd3a52a0ea2f0fde36da2a449836a5a55180c0c1)(@opentelemetry/api@1.10.0)(@types/node@22.20.5)(@types/pg@8.23.1)(hono@4.13.13)(typescript@5.9.3)(viem@2.57.4(typescript@5.9.3)(zod@3.25.76))(zod@3.25.76):
     dependencies:
       '@babel/code-frame': 7.29.7
       '@commander-js/extra-typings': 12.1.0(commander@12.1.0)
@@ -4165,7 +4185,7 @@ snapshots:
       commander: 12.1.0
       dataloader: 2.2.3
       dotenv: 16.6.1
-      drizzle-orm: 0.41.0(@electric-sql/pglite@0.2.13)(@opentelemetry/api@1.10.0)(pg@8.23.1)
+      drizzle-orm: 0.41.0(patch_hash=79c832e9803e281a8e124512857c9b2aeaf1f3300d56d818f2d3147524199046)(@electric-sql/pglite@0.2.13)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(pg@8.23.1)
       glob: 10.5.0
       graphql: 16.8.2
       graphql-yoga: 5.17.1(graphql@16.8.2)

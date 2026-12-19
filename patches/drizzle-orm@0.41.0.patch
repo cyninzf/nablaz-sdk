@@ -1,0 +1,88 @@
+diff --git a/node-postgres/session.cjs b/node-postgres/session.cjs
+index 863d5762b3cd48b2045952c370d1217f84481fdb..0c900994fbf75f67292d8edd70b0c8092c24ea23 100644
+--- a/node-postgres/session.cjs
++++ b/node-postgres/session.cjs
+@@ -202,17 +202,36 @@ class NodePgSession extends import_session.PgSession {
+   async transaction(transaction, config) {
+     const session = this.client instanceof Pool ? new NodePgSession(await this.client.connect(), this.dialect, this.schema, this.options) : this;
+     const tx = new NodePgTransaction(this.dialect, session, this.schema);
+-    await tx.execute(import_sql.sql`begin${config ? import_sql.sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);
++    // NablaZ patch (S259 B1, patches/drizzle-orm@0.41.0.patch). Upstream runs BEGIN before its try, so a failed BEGIN
++    // never released the pool client (the slot leaked), and a failed ROLLBACK replaced the error that caused it. Here
++    // BEGIN is inside the try, the FIRST error is always the one thrown (a ROLLBACK failure rides on it as
++    // nablazRollbackError), the backend PID rides on it as nablazPid, and a client whose BEGIN or ROLLBACK failed is
++    // released with the error, so the pool destroys it instead of handing it out again.
++    const client = session.client;
++    let begun = false;
++    let broken;
+     try {
++      await tx.execute(import_sql.sql`begin${config ? import_sql.sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);
++      begun = true;
+       const result = await transaction(tx);
+       await tx.execute(import_sql.sql`commit`);
+       return result;
+     } catch (error) {
+-      await tx.execute(import_sql.sql`rollback`);
++      if (begun) {
++        try {
++          await tx.execute(import_sql.sql`rollback`);
++        } catch (rollbackError) {
++          broken = rollbackError;
++          if (error !== null && typeof error === "object" && !("nablazRollbackError" in error)) error.nablazRollbackError = rollbackError;
++        }
++      } else {
++        broken = error;
++      }
++      if (error !== null && typeof error === "object" && !("nablazPid" in error)) error.nablazPid = client?.processID;
+       throw error;
+     } finally {
+       if (this.client instanceof Pool) {
+-        session.client.release();
++        session.client.release(broken === undefined ? undefined : broken instanceof Error ? broken : new Error(String(broken)));
+       }
+     }
+   }
+diff --git a/node-postgres/session.js b/node-postgres/session.js
+index 00ee9729c375f0ab2483321033391beed6397bf7..27dfdfacbcf9b98314bfdcb8c33eadc1572b16a1 100644
+--- a/node-postgres/session.js
++++ b/node-postgres/session.js
+@@ -167,17 +167,36 @@ class NodePgSession extends PgSession {
+   async transaction(transaction, config) {
+     const session = this.client instanceof Pool ? new NodePgSession(await this.client.connect(), this.dialect, this.schema, this.options) : this;
+     const tx = new NodePgTransaction(this.dialect, session, this.schema);
+-    await tx.execute(sql`begin${config ? sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);
++    // NablaZ patch (S259 B1, patches/drizzle-orm@0.41.0.patch). Upstream runs BEGIN before its try, so a failed BEGIN
++    // never released the pool client (the slot leaked), and a failed ROLLBACK replaced the error that caused it. Here
++    // BEGIN is inside the try, the FIRST error is always the one thrown (a ROLLBACK failure rides on it as
++    // nablazRollbackError), the backend PID rides on it as nablazPid, and a client whose BEGIN or ROLLBACK failed is
++    // released with the error, so the pool destroys it instead of handing it out again.
++    const client = session.client;
++    let begun = false;
++    let broken;
+     try {
++      await tx.execute(sql`begin${config ? sql` ${tx.getTransactionConfigSQL(config)}` : void 0}`);
++      begun = true;
+       const result = await transaction(tx);
+       await tx.execute(sql`commit`);
+       return result;
+     } catch (error) {
+-      await tx.execute(sql`rollback`);
++      if (begun) {
++        try {
++          await tx.execute(sql`rollback`);
++        } catch (rollbackError) {
++          broken = rollbackError;
++          if (error !== null && typeof error === "object" && !("nablazRollbackError" in error)) error.nablazRollbackError = rollbackError;
++        }
++      } else {
++        broken = error;
++      }
++      if (error !== null && typeof error === "object" && !("nablazPid" in error)) error.nablazPid = client?.processID;
+       throw error;
+     } finally {
+       if (this.client instanceof Pool) {
+-        session.client.release();
++        session.client.release(broken === undefined ? undefined : broken instanceof Error ? broken : new Error(String(broken)));
+       }
+     }
+   }

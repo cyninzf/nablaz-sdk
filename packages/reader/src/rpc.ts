@@ -3,7 +3,13 @@
 //   groundingRpcEnv (Alchemy): backfill eth_getLogs and the grounding reads, both over unlimited block ranges.
 // The indexer's transport routes by request. A range eth_getLogs (fromBlock/toBlock) is backfill: Ponder's
 // realtime sync asks for logs by blockHash only, so a range call never comes from head tracking. It goes to the
-// grounding URL alone. Every other call is head tracking and goes to fallback([indexer, grounding]): the
+// grounding URL first. S259 (A7, CTO ruling 5): when the grounding leg fails it (after viem's retries), a range of at
+// most CHAINSTACK_LOGS_RANGE blocks is asked once of the indexer leg; a wider range, or an indexer failure too,
+// surfaces the grounding leg's own error, as before, so Ponder's range splitting reads the same error it always did.
+// Logs of a block range are the chain's, whichever provider returns them, so what is indexed is identical. Before S259
+// one provider's failure (Alchemy's monthly cap, 2026-12-18 23:47Z) stopped every chain's backfill: every range
+// eth_getLogs of every chain went to it alone. The indexer leg is used for ranges only while the grounding leg fails.
+// Every other call is head tracking and goes to fallback([indexer, grounding]): the
 // grounding URL is used only when the indexer URL fails. The Chainstack leg refuses a range eth_getLogs over
 // CHAINSTACK_LOGS_RANGE blocks before sending it. Ponder's ethGetLogsBlockRange is per chain, so setting it
 // would cap the Alchemy leg too; the cap is held here instead.
@@ -186,7 +192,8 @@ export function cappedLogs(inner: Transport, maxRange: number): Transport {
 export type IndexerTransports = { indexer?: Transport; grounding?: Transport };
 
 /**
- * The indexer's transport for one chain: range eth_getLogs to the grounding URL, everything else to
+ * The indexer's transport for one chain: range eth_getLogs to the grounding URL (then, S259, to the indexer leg if
+ * the grounding leg fails and the range is at most CHAINSTACK_LOGS_RANGE blocks), everything else to
  * fallback([indexer capped at CHAINSTACK_LOGS_RANGE, grounding]). `legs` replaces the two http transports (tests);
  * the URL redaction wraps injected legs too.
  */
@@ -197,8 +204,22 @@ export function indexerTransport(urls: RpcUrls, legs: IndexerTransports = {}, ch
   return (config) => {
     const h = head(config);
     const g = grounding(config);
+    const ix = indexer(config);
+    const rangeLogs = async (method: string, params: unknown) => {
+      try {
+        return await g.request({ method, params } as never);
+      } catch (groundingError) {
+        const s = span(((params as Filter[] | undefined) ?? [])[0] ?? {});
+        if (s === undefined || s > BigInt(CHAINSTACK_LOGS_RANGE)) throw groundingError;
+        try {
+          return await ix.request({ method, params } as never);
+        } catch {
+          throw groundingError;
+        }
+      }
+    };
     const t = custom({
-      request: ({ method, params }) => (isRangeGetLogs(method, params) ? g.request({ method, params } as never) : h.request({ method, params } as never)),
+      request: ({ method, params }) => (isRangeGetLogs(method, params) ? rangeLogs(method, params) : h.request({ method, params } as never)),
     })(config);
     // viem's custom transport rebuilds the error it surfaces (the leg's error becomes its cause); carry the leg's
     // tag up to it, so the error Ponder logs says which leg failed.

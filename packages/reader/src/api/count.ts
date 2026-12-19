@@ -199,6 +199,7 @@ export function liveCounter(deps: CountDeps) {
       try {
         for (const t of COUNT_TABLES) rows.push([t, await deps.count(t, through, to)]);
       } catch (e) {
+        if (poolEnded(e)) return stopped();
         span = span / 2n < COUNT_MIN_CHUNK_SECONDS ? COUNT_MIN_CHUNK_SECONDS : span / 2n;
         log(`count: chunk [${through}, ${to}) failed, span now ${span} s: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
         return COUNT_RETRY_MS;
@@ -217,9 +218,15 @@ export function liveCounter(deps: CountDeps) {
       if (through >= target!) return reached();
       return COUNT_CHUNK_GAP_MS;
     } catch (e) {
+      if (poolEnded(e)) return stopped();
       log(`count: step failed: ${String((e as Error)?.message ?? e).split("\n")[0]}`);
       return COUNT_RETRY_MS;
     }
+  }
+
+  function stopped(): number {
+    log("count: stopped, the database pool has ended (the reader is shutting down)");
+    return COUNT_STOPPED;
   }
 
   function reached(): number {
@@ -270,7 +277,16 @@ export function countBody(live: LiveCount): { body: { live: LiveCount; dated: ty
 }
 
 /** Runs `step` forever, each next step after the pause the last one asked for. Timers are unref'd. */
+/**
+ * S259 (CTO ruling 5): what step() returns once the database pool has ended, which Ponder does on shutdown. The loop
+ * stops there instead of retrying every COUNT_RETRY_MS against a closed pool until the process exits ("count: step
+ * failed: Cannot use a pool after calling end on the pool", V3, 2026-12-19 00:08:25Z).
+ */
+export const COUNT_STOPPED = -1;
+/** node-postgres's error once Pool.end() has been called (pg-pool). */
+export const poolEnded = (e: unknown) => /Cannot use a pool after calling end on the pool/.test(String((e as Error)?.message ?? e));
+
 export function runCounter(step: () => Promise<number>, setTimer: (f: () => void, ms: number) => void = (f, ms) => setTimeout(f, ms).unref()) {
-  const loop = () => void step().then((ms) => setTimer(loop, ms));
+  const loop = () => void step().then((ms) => (ms === COUNT_STOPPED ? undefined : setTimer(loop, ms)));
   setTimer(loop, 0);
 }

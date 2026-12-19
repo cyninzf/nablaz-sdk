@@ -1,8 +1,123 @@
+diff --git a/dist/esm/database/queryBuilder.js b/dist/esm/database/queryBuilder.js
+index aaf1f6c..bd480a8 100644
+--- a/dist/esm/database/queryBuilder.js
++++ b/dist/esm/database/queryBuilder.js
+@@ -5,6 +5,32 @@ import { startClock } from '../utils/timer.js';
+ import { wait } from '../utils/wait.js';
+ const RETRY_COUNT = 9;
+ const BASE_DURATION = 125;
++// NablaZ patch (S259 B1, patches/ponder@0.18.6.patch): one line per failed transaction attempt, carrying the FIRST error
++// (patches/drizzle-orm@0.41.0.patch keeps it; a failed ROLLBACK rides on it), the backend PID of the connection it ran
++// on, the attempt number, and, when the error came out of an indexing function, that event's chain, block, tx hash and
++// log index (recorded by indexing/index.js under the same symbol, matched by the error object's identity).
++const NABLAZ_FAILED_EVENT = Symbol.for("nablaz.ponder.failedEvent");
++const nablazText = (x) => x === undefined || x === null ? "none" : JSON.stringify(String(x?.message ?? x).split("\n")[0]);
++export const nablazTransactionFailed = (logger, raw, attempt) => {
++    const slot = globalThis[NABLAZ_FAILED_EVENT];
++    const ev = slot !== undefined && slot.error === raw ? slot : undefined;
++    if (ev !== undefined)
++        globalThis[NABLAZ_FAILED_EVENT] = undefined;
++    logger.warn({
++        msg: "NablaZ transaction failed",
++        attempt: `${attempt + 1}/${RETRY_COUNT + 1}`,
++        pid: raw?.nablazPid ?? "unknown",
++        first_error: nablazText(ev?.firstError ?? raw),
++        rollback_error: nablazText(raw?.nablazRollbackError),
++        event: ev?.event ?? "none",
++        chain: ev?.chain ?? "none",
++        block: ev?.block ?? "none",
++        tx: ev?.tx ?? "none",
++        log_index: ev?.logIndex ?? "none",
++        // chain id:[first block,last block]:events, per chain in the batch; "none" outside a historical batch.
++        batch: globalThis[Symbol.for("nablaz.ponder.batch")] ?? "none",
++    });
++};
+ export const parseDbError = (error) => {
+     const stack = error.stack;
+     if (error instanceof BaseError) {
+@@ -106,6 +132,8 @@ export const createQB = (db, { common, isAdmin }) => {
+                     hasError = true;
+                     firstError = error;
+                 }
++                if (isTransaction)
++                    nablazTransactionFailed(logger, e, i);
+                 // Two types of transaction environments
+                 // 1. Inside callback (running user statements or control flow statements): Throw error, retry
+                 // later. We want the error bubbled up out of the callback, so the transaction is properly rolled back.
+diff --git a/dist/esm/indexing/index.js b/dist/esm/indexing/index.js
+index a50c10d..b3072d5 100644
+--- a/dist/esm/indexing/index.js
++++ b/dist/esm/indexing/index.js
+@@ -156,9 +156,31 @@ export const createIndexing = ({ common, indexingBuild: { eventCallbacks, setupC
+                 error,
+             });
+             common.metrics.hasError = true;
++            // NablaZ patch (S259 B1): the handler's own error, with the tx hash and log index Ponder's line leaves out.
++            const nablazFirst = error;
++            const nablazTx = event.event?.transaction?.hash ?? event.event?.log?.transactionHash ?? "none";
++            const nablazLogIndex = event.event?.log?.logIndex ?? "none";
++            common.logger.warn({
++                msg: "NablaZ handler error",
++                event: event.eventCallback.name,
++                chain: event.chain.name,
++                block: String(decodedCheckpoint.blockNumber),
++                tx: nablazTx,
++                log_index: nablazLogIndex,
++                first_error: JSON.stringify(String(nablazFirst?.message ?? nablazFirst).split("\n")[0]),
++            });
+             if (error instanceof BaseError === false) {
+                 error = new IndexingFunctionError(error.message);
+             }
++            globalThis[Symbol.for("nablaz.ponder.failedEvent")] = {
++                error,
++                firstError: nablazFirst,
++                event: event.eventCallback.name,
++                chain: event.chain.name,
++                block: String(decodedCheckpoint.blockNumber),
++                tx: nablazTx,
++                logIndex: nablazLogIndex,
++            };
+             throw error;
+         }
+     };
+diff --git a/dist/esm/runtime/omnichain.js b/dist/esm/runtime/omnichain.js
+index 0616ce3..8ddd026 100644
+--- a/dist/esm/runtime/omnichain.js
++++ b/dist/esm/runtime/omnichain.js
+@@ -198,6 +198,10 @@ export async function runOmnichain({ common, preBuild, namespaceBuild, schemaBui
+         ]);
+         common.metrics.ponder_historical_transform_duration.inc({ step: "prefetch" }, indexStartClock());
+         let endClock = startClock();
++        // NablaZ patch (S259 B1, patches/ponder@0.18.6.patch): the batch this transaction indexes (chain id and block
++        // range per chain), for the "NablaZ transaction failed" line when the failure is not in a handler (a flush, a
++        // commit). Cleared once the transaction has committed.
++        globalThis[Symbol.for("nablaz.ponder.batch")] = result.result.map(({ chainId, events, blockRange }) => `${chainId}:${JSON.stringify(blockRange)}:${events.length}`).join(" ");
+         await database.userQB.transaction(async (tx) => {
+             const initialCompletedEvents = structuredClone(await common.metrics.ponder_indexing_completed_events.get());
+             try {
+@@ -277,6 +281,7 @@ export async function runOmnichain({ common, preBuild, namespaceBuild, schemaBui
+                 throw error;
+             }
+         }, undefined, context);
++        globalThis[Symbol.for("nablaz.ponder.batch")] = undefined;
+         cachedViemClient.clear();
+         common.metrics.ponder_historical_transform_duration.inc({ step: "commit" }, endClock());
+         await new Promise(setImmediate);
 diff --git a/dist/esm/utils/pg.js b/dist/esm/utils/pg.js
-index 56264be4809ac48b142b30980d494c127fd63171..c1afc58908221d9c0745f726a51641867c05412b 100644
+index 56264be..425eec5 100644
 --- a/dist/esm/utils/pg.js
 +++ b/dist/esm/utils/pg.js
-@@ -108,6 +108,10 @@ export function createPool(config, logger) {
+@@ -86,7 +86,8 @@ export function createPool(config, logger) {
+         // if the underlying problem persists, the process will crash due to downstream effects.
+     }
+     function onClientError(error) {
+-        logger.warn({ msg: "Postgres client error", error });
++        // NablaZ patch (S259 B1): the backend PID of the client that errored (the listener's this is the client).
++        logger.warn({ msg: "Postgres client error", pid: this?.processID ?? "unknown", error });
+         // NOTE: Errors thrown here cause an uncaughtException. It's better to just log and ignore -
+         // if the underlying problem persists, the process will crash due to downstream effects.
+     }
+@@ -108,6 +109,10 @@ export function createPool(config, logger) {
      });
      return pool;
  }
@@ -13,7 +128,7 @@ index 56264be4809ac48b142b30980d494c127fd63171..c1afc58908221d9c0745f726a5164186
  export function createReadonlyPool(config, logger, namespace) {
      class ReadonlyClient extends pg.Client {
          // @ts-expect-error
-@@ -119,7 +123,7 @@ export function createReadonlyPool(config, logger, namespace) {
+@@ -119,7 +124,7 @@ export function createReadonlyPool(config, logger, namespace) {
                      this.query(`
            SET search_path = "${namespace}";
            SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;
@@ -22,7 +137,7 @@ index 56264be4809ac48b142b30980d494c127fd63171..c1afc58908221d9c0745f726a5164186
            SET lock_timeout = '500ms';`, callback);
                  });
              }
-@@ -127,7 +131,7 @@ export function createReadonlyPool(config, logger, namespace) {
+@@ -127,7 +132,7 @@ export function createReadonlyPool(config, logger, namespace) {
                  return super.connect().then(() => this.query(`
            SET search_path = "${namespace}";
            SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;
@@ -31,8 +146,18 @@ index 56264be4809ac48b142b30980d494c127fd63171..c1afc58908221d9c0745f726a5164186
            SET lock_timeout = '500ms';`).then(() => { }));
              }
          }
+@@ -154,7 +159,8 @@ export function createReadonlyPool(config, logger, namespace) {
+         // if the underlying problem persists, the process will crash due to downstream effects.
+     }
+     function onClientError(error) {
+-        logger.warn({ msg: "Postgres client error", error });
++        // NablaZ patch (S259 B1): the backend PID of the client that errored (the listener's this is the client).
++        logger.warn({ msg: "Postgres client error", pid: this?.processID ?? "unknown", error });
+         // NOTE: Errors thrown here cause an uncaughtException. It's better to just log and ignore -
+         // if the underlying problem persists, the process will crash due to downstream effects.
+     }
 diff --git a/src/utils/pg.ts b/src/utils/pg.ts
-index 1995677fc789dbde4dbd38b48f00c8f79cbbf512..3d9f92e348ad420bacc228cc62f3124033f77abe 100644
+index 1995677..3d9f92e 100644
 --- a/src/utils/pg.ts
 +++ b/src/utils/pg.ts
 @@ -140,6 +140,10 @@ export function createPool(config: PoolConfig, logger: Logger) {

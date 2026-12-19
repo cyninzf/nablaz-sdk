@@ -223,3 +223,42 @@ describe("transport URL redaction (R-S197-8)", () => {
     expect(err.message).toContain("[redacted:grounding]");
   });
 });
+
+// S259 A7 (CTO ruling 5): a range eth_getLogs falls back to the Chainstack leg when the grounding (Alchemy) leg fails,
+// for a range of at most CHAINSTACK_LOGS_RANGE blocks; Alchemy is still asked first, every time.
+describe("range eth_getLogs when the grounding leg fails (S259 A7)", () => {
+  const range = (from: number, to: number) => client().request({ method: "eth_getLogs", params: [{ fromBlock: hex(from), toBlock: hex(to) } as never] });
+
+  it("grounding up: Chainstack is never asked (Alchemy-first, unchanged)", async () => {
+    expect(await range(1, 26)).toEqual([]);
+    expect(alchemy.calls).toEqual(["eth_getLogs"]);
+    expect(chainstack.calls).toEqual([]);
+  }, 30_000);
+
+  it("grounding down, a 26-block range (the 2026-12-19 00:08Z Base call): Alchemy first, then Chainstack answers", async () => {
+    alchemy.down = true;
+    expect(await range(0x44b8a23, 0x44b8a3c)).toEqual([]);
+    expect(alchemy.calls.length).toBeGreaterThan(0);
+    expect(new Set(alchemy.calls)).toEqual(new Set(["eth_getLogs"]));
+    expect(chainstack.calls).toEqual(["eth_getLogs"]);
+  }, 30_000);
+
+  it(`grounding down, exactly ${CHAINSTACK_LOGS_RANGE} blocks: Chainstack answers`, async () => {
+    alchemy.down = true;
+    expect(await range(1, CHAINSTACK_LOGS_RANGE)).toEqual([]);
+    expect(chainstack.calls).toEqual(["eth_getLogs"]);
+  }, 30_000);
+
+  it(`grounding down, ${CHAINSTACK_LOGS_RANGE + 1} blocks: no fallback, the grounding leg's error surfaces`, async () => {
+    alchemy.down = true;
+    await expect(range(1, CHAINSTACK_LOGS_RANGE + 1)).rejects.toThrow(/\[rpc (\S+ )?grounding\]/);
+    expect(chainstack.calls).toEqual([]);
+  }, 30_000);
+
+  it("both legs down: the grounding leg's error surfaces, not the indexer's", async () => {
+    alchemy.down = true;
+    chainstack.down = true;
+    await expect(range(1, 26)).rejects.toThrow(/\[rpc (\S+ )?grounding\]/);
+    expect(chainstack.calls.length).toBeGreaterThan(0);
+  }, 30_000);
+});
