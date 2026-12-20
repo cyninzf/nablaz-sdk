@@ -1,0 +1,63 @@
+{
+  "_about": "S261 saved read: an off-chain writer's entries, as the door (nablaz.write/1) places them on NablaRecordV3. The writer, record, kind and evidence digest are the protocol repo's writer reference (cyninzf/nablaz-protocol@54d50820, scripts/writer-reference/fixtures/s256-writer-reference.json: rehearsal.subject, record, plain.entry.kind, receiptCommitment) and the policy is its receipt's permission (policy:refunds-up-to-50-usd v3, termsSha256). The entries' times, blocks and transactions are made up for the test: a support agent's refunds in November 2026, as their writer would place them.",
+  "chainId": 42161,
+  "record": "0xcb8ffdc44140fdc22557729f9905f5d0e8e97ff8",
+  "writer": "0x03ce0b43cd33035288b2cc81f994537c89039b6590e26b853a80673f635d274e",
+  "kind": "0x363b1d2c1058f78600920847a71504b5923bfb465d93fb5e9c938b925c63335b",
+  "evidenceDigest": "0x18a93638bbada0634e57e8c90432006ff264ed658ae37aeaf674dc9c1606546c",
+  "policy": {
+    "id": "policy:refunds-up-to-50-usd",
+    "version": "3",
+    "termsSha256": "0x5a0f3e7d2c9b18a64f2e0d7c3b9a8e1f6d5c4b2a19807f6e5d4c3b2a1908f7e6"
+  },
+  "entries": [
+    {
+      "name": "oct-event-recorded-nov-1",
+      "recorded": "2026-11-01T00:00:30Z",
+      "occurredAt": "2026-10-31T23:59:59Z",
+      "policy": true
+    },
+    {
+      "name": "refund-stated-time",
+      "recorded": "2026-11-03T10:05:00Z",
+      "occurredAt": "2026-11-03T10:00:00Z",
+      "policy": true
+    },
+    {
+      "name": "refund-no-stated-time",
+      "recorded": "2026-11-10T12:00:00Z",
+      "occurredAt": null,
+      "policy": true
+    },
+    {
+      "name": "unlinked-same-block",
+      "recorded": "2026-11-10T12:00:00Z",
+      "occurredAt": null,
+      "policy": false
+    },
+    {
+      "name": "tie-a",
+      "recorded": "2026-11-20T09:00:05Z",
+      "occurredAt": "2026-11-20T09:00:00Z",
+      "policy": true
+    },
+    {
+      "name": "tie-b",
+      "recorded": "2026-11-20T09:00:10Z",
+      "occurredAt": "2026-11-20T09:00:00Z",
+      "policy": true
+    },
+    {
+      "name": "nov-30-recorded-dec-1",
+      "recorded": "2026-12-01T00:01:00Z",
+      "occurredAt": "2026-11-30T23:59:59Z",
+      "policy": true
+    },
+    {
+      "name": "december",
+      "recorded": "2026-12-05T08:00:00Z",
+      "occurredAt": "2026-12-05T07:59:00Z",
+      "policy": true
+    }
+  ]
+}
