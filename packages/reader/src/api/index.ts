@@ -60,6 +60,8 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
+import { nablaGrantExposure } from "./permission-exposure";
+import { RPC_VAR } from "../oneliners";
 import { GRANT_NO_NABLA, allNotRead, grantTerms as grantTermsOf, type GrantReads, type GrantView, type PermissionTerms, type ReadBlockIn, type TermsContext } from "./permission-terms";
 import {
   READ_STATEMENT_TIMEOUT_MS,
@@ -977,8 +979,9 @@ app.get("/read/:chainId/:address", async (c) => {
       selfDealingOut = sd.result;
       notes.push(...sd.notes);
 
-      // Exposure: per grant and token, min remaining over windows + vault balance; only on a canonical CAM (V4 or V5,
-      // ABI-identical, so the V4 ABI reads both).
+      // Exposure: per grant and token, its used, status and remaining as of the read block (S261,
+      // src/api/permission-exposure.ts) + vault balance; only on a canonical CAM (V4 or V5, ABI-identical, so the V4 ABI
+      // reads both).
       const canonicalMandate = isCanonicalMandate(mandateCodeHash, canonicalMandateCodeHashes);
       const gs = await db.select().from(grants).where(and(eq(grants.chainId, chainId), eq(grants.subject, a)));
       const vs = await db.select().from(vaults).where(and(eq(vaults.chainId, chainId), eq(vaults.account, a)));
@@ -1001,7 +1004,22 @@ app.get("/read/:chainId/:address", async (c) => {
             eg.push({
               grantId: g.grantId,
               token: getAddress(token),
-              remaining: grant.allowances.filter((x) => lc(x.allowance.tokenAddress) === token).map((x) => BigInt(x.remaining)),
+              facts: nablaGrantExposure({
+                chainId,
+                account: subject,
+                grantId: g.grantId,
+                setBy: { chainId, block: String(g.blockNumber), tx: g.txHash, logIndex: g.logIndex },
+                token: getAddress(token),
+                grant,
+                from: {
+                  contract: getAddress(mandate!),
+                  read: `grantOf(${subject}, ${g.grantId})`,
+                  block: asOfBlock.toString(),
+                  reproduce: `cast call --rpc-url ${RPC_VAR[chainId] ?? '"$RPC_URL"'} --block ${asOfBlock} ${getAddress(mandate!)} "grantOf(address,bytes32)" ${subject} ${g.grantId}`,
+                },
+                records,
+                asOf: { block: asOfBlock, time: BigInt(indexed!.timestamp) },
+              }),
               vault: vault ? getAddress(vault.vault) : null,
               vaultBalance: balance,
             });
