@@ -1,0 +1,36 @@
+{
+  "_source": "railFacts on test/fixtures/s243-pay-tx-receipt.json as served by sdk main 6b61de83 (S261, before G18): the Dec 4 PAY, 11.81 USDC, authorizer 0xcc88…0243",
+  "fact": {
+    "source": "eip3009:authorized_transfer",
+    "label": "EIP-3009 authorized transfer",
+    "shape": "rail",
+    "terms": {
+      "rail": "EIP-3009",
+      "token": "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913",
+      "authorizer": "0xcc885831ef9b284e7d5f199a6f4f72d290cc0243",
+      "nonce": "0x2d47b91664119dd638a950959e4afa39ac01e48beb49d3f1373dff27ab77e233",
+      "amount": "11810000",
+      "intake": "0x8612dfdc421f80336cd14E8EF9cb1E765dB5ab88",
+      "finalReceiver": "0x62104e875D79B93cB0270E70DE82c686B1fA8635",
+      "forwardHops": 1,
+      "executor": {
+        "address": "0x00f8D7a519c70bF71D411E4bd89bF6d7e3065835",
+        "kind": "userop-sender",
+        "logIndex": 151
+      },
+      "logIndexes": {
+        "authorizationUsed": 147,
+        "intakeTransfer": 148,
+        "finalTransfer": 149
+      }
+    },
+    "cite": {
+      "chainId": 8453,
+      "block": "66159019",
+      "time": "1",
+      "tx": "0x762c71ff2c9befa18a5b9f298469fbc59bc013e1c79ed3e863c3ffb6ec139635",
+      "logIndex": 147
+    },
+    "reproduce": "cast logs --from-block 66159019 --to-block 66159019 --address 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 0x98de503528ee59b575ef0c0a2576a82497bfc029a5685b209e9ec333479b10a5 0x000000000000000000000000cc885831ef9b284e7d5f199a6f4f72d290cc0243 0x2d47b91664119dd638a950959e4afa39ac01e48beb49d3f1373dff27ab77e233 --rpc-url \"$RPC_URL\"\ncast receipt 0x762c71ff2c9befa18a5b9f298469fbc59bc013e1c79ed3e863c3ffb6ec139635 --rpc-url \"$BASE_RPC_URL\""
+  }
+}

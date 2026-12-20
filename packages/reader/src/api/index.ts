@@ -31,7 +31,7 @@ import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "ponder";
 import { erc20Abi, getAddress, parseAbi, type Address, type Hex, type PublicClient } from "viem";
 import { ConsumerAIMandateV4Abi, NablaAccountV3_1Abi } from "@nablaz/sdk/abis";
 import { enabledChains, externalStart, hasExternal, hasNabla, nablaStart, recordV2Start, recordV3Start, sourcesOn, type EnabledChain } from "../chains";
-import { P256_WEBAUTHN_KEY_TYPE, subjectParam, verifierOf, webPublicKeyId } from "../record-v3";
+import { subjectParam } from "../record-v3";
 import { recordCoverageNotes, recordSources } from "./record-coverage";
 import { recordV3Deployment, type RecordV3Deployment } from "./record-v3-deployment";
 import { canonicalLineage, isCanonicalMandate, nablaLabel, type NablaLabel } from "./nabla-label";
@@ -116,9 +116,9 @@ import {
   recordFacts,
   redemptionFacts,
   selfDealing,
+  signerDescriber,
   signersView,
   type CiteResolution,
-  type SignerMember,
   vaultPaymentFacts,
   type ControllerInput,
   type ExposureGrant,
@@ -723,18 +723,6 @@ async function resolveCites(chainId: number, rows: { id: string; citesRecord: st
     out.set(r.id, { checkedAtWrite: ok, entry: entry ?? null });
   }
   return out;
-}
-
-/** A signer member described for display (R5), with the web sign-in's passkey id for a P-256 WebAuthn key. */
-function signerDescriber(verifiers: { verifier: string; keyType: string; keyLength: number }[]) {
-  const byVerifier = new Map(verifiers.map((v) => [lc(v.verifier), v]));
-  return (member: Hex): SignerMember => {
-    const verifier = verifierOf(member);
-    if (verifier === null) return { member, form: "address" };
-    const v = byVerifier.get(verifier);
-    const webId = v && lc(v.keyType) === lc(P256_WEBAUTHN_KEY_TYPE) ? webPublicKeyId(member) : null;
-    return { member, form: "key", verifier, keyType: (v?.keyType as Hex) ?? null, ...(webId ? { webPublicKeyId: webId } : {}) };
-  };
 }
 
 /** S256: the permission row of each approval or revocation on a page (its own, or read by id when not on the page). */

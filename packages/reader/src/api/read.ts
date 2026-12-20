@@ -9,7 +9,7 @@ import { LABEL, SPM_LABEL, attestationLabel } from "../labels.ts";
 import { selfStatementLabel, type NablaLabel } from "./nabla-label.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "../derive.ts";
 import { RPC_VAR, render } from "../oneliners.ts";
-import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "../record-v3.ts";
+import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, P256_WEBAUTHN_KEY_TYPE, authorityEpochFromLogs, isOpenerCloseMarker, verifierOf, webPublicKeyId } from "../record-v3.ts";
 import { GRANT_NOT_IN_ANSWER, allNotRead, delegationTerms, emptyTermsContext, spmTerms, type LogSource, type TermsContext } from "./permission-terms.ts";
 
 /** R-S189-4: the fixed sentence, verbatim (s3 §6.4a). */
@@ -133,7 +133,8 @@ export function controllerAt(account: Address, block: bigint, x: ControllerInput
   const own = x.rotations
     .filter((r) => same(r.subject, account) && same(r.writer, account) && BigInt(r.blockNumber) <= block)
     .sort((a, b) => (BigInt(a.blockNumber) === BigInt(b.blockNumber) ? a.logIndex - b.logIndex : BigInt(a.blockNumber) < BigInt(b.blockNumber) ? -1 : 1));
-  const last = own.at(-1);
+  // G18: a V3 rotation naming a key or set id (32 bytes) names no address controller; it is not read as one.
+  const last = own.filter((r) => String(r.counterparty).length === 42).at(-1);
   if (last) return { controller: getAddress(last.counterparty), from: "CONTROLLER_ROTATED", cite: cite(last) };
   if (x.factoryOwner) return { controller: getAddress(x.factoryOwner), from: "AccountCreated" };
   return { controller: null, reason: `${NOT_DETERMINABLE}: no AccountCreated from the permanent factory` };
@@ -268,6 +269,9 @@ export function v3Terms(r: Row, cite_: CiteResolution | undefined): Record<strin
   const alg = Number(r.digestAlg);
   const occurred = BigInt(r.occurredAt);
   const out: Record<string, unknown> = {
+    // G18 (S261): which form `counterparty` is served in (src/derive.ts v3CounterpartyIsAddressKind): "address" (20
+    // bytes, a left-padded id of a kind whose counterparty is an account) or "bytes32" (the id as written, whole).
+    counterpartyForm: String(r.counterparty).length === 42 ? "address" : "bytes32",
     evidence:
       alg === 0
         ? { status: NO_EVIDENCE }
@@ -363,12 +367,39 @@ export function authorityEpochView(rows: Row[]): AuthorityEpochView | null {
 export type SignerMember = {
   member: Hex;
   form: "address" | "key";
-  /** Key members: the verifier named in the first 20 bytes, and its keyType if the verifier is listed. */
+  /**
+   * Key members: the verifier named in the first 20 bytes, and its keyType from the record's VerifierAdded for that
+   * verifier; "unknown verifier" when no VerifierAdded for it is indexed (G18: never null).
+   */
   verifier?: Hex;
-  keyType?: Hex | null;
+  keyType?: Hex | typeof UNKNOWN_VERIFIER;
+  /** The key type's name, for the one keyType the reader knows (P-256/WebAuthn). */
+  keyTypeName?: string;
   /** P-256 WebAuthn key members only: the web sign-in's id for the same passkey, keccak256(0x04 ‖ qx ‖ qy). */
   webPublicKeyId?: Hex;
 };
+
+/** G18 (S261): what a key member's keyType reads when its verifier is not listed (no VerifierAdded indexed). */
+export const UNKNOWN_VERIFIER = "unknown verifier" as const;
+
+/**
+ * A signer member described for display (R5): an address member is itself; a key member (verifier ‖ key) carries its
+ * verifier, the listed verifier's keyType (VerifierAdded) or UNKNOWN_VERIFIER, and, for a P-256 WebAuthn key, the web
+ * sign-in's passkey id.
+ */
+export function signerDescriber(verifiers: { verifier: string; keyType: string }[]) {
+  const byVerifier = new Map(verifiers.map((v) => [v.verifier.toLowerCase(), v]));
+  return (member: Hex): SignerMember => {
+    const verifier = verifierOf(member);
+    if (verifier === null) return { member, form: "address" };
+    const v = byVerifier.get(verifier);
+    if (!v) return { member, form: "key", verifier, keyType: UNKNOWN_VERIFIER };
+    const keyType = v.keyType.toLowerCase() as Hex;
+    const p256 = keyType === P256_WEBAUTHN_KEY_TYPE.toLowerCase();
+    const webId = p256 ? webPublicKeyId(member) : null;
+    return { member, form: "key", verifier, keyType, ...(p256 ? { keyTypeName: "P-256/WebAuthn" } : {}), ...(webId ? { webPublicKeyId: webId } : {}) };
+  };
+}
 
 export type SignersView =
   | { displayable: false; reason: string }
