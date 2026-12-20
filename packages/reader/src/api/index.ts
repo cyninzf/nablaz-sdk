@@ -89,9 +89,10 @@ import {
   type Totals,
 } from "./read-page";
 import { searchEnabled, searchGate } from "./search";
+import { SAVED_READ_ID, SAVED_READ_URL, STORAGE_MISSING, buildSavedRead, epochOfUtc, isMissingRelation, jcs, parseSavedReadRequest, savedReadEnabled, savedReadId, type NetworkRead } from "./saved-read";
 import { checkedCiteEmitters, searchHandler } from "./search-route";
 import { accountHistory, canonicalMandateHashes, codeHash, codeHashNeed, labelsFrom } from "./label-history";
-import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
+import { GATE_DATED, GATE_HEADER, SERVE_DATED, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt, withPaymentTimes } from "./grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
@@ -1271,6 +1272,76 @@ app.get("/read/:chainId/:address", async (c) => {
   return c.body(json(out), 200, {
     "content-type": "application/json",
   });
+});
+
+// S261: SAVED READ v0 (src/api/saved-read.ts): POST /saved-read freezes one read from this app's own GET /read answers
+// (full, dated, per network); GET /saved-read/<id> serves the frozen bytes. Off unless NABLAZ_SAVED_READ=on.
+app.post("/saved-read", async (c) => {
+  if (!savedReadEnabled()) return c.json({ ready: false }, 503);
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    return c.json({ error: "the body must be JSON" }, 400);
+  }
+  const q = parseSavedReadRequest(raw);
+  if ("error" in q) return c.json({ error: q.error }, 400);
+  const param = subjectParam(q.subject);
+  if (param === null) return c.json({ error: "not an address or a 32-byte subject id" }, 400);
+  const subject = param.form === "key-or-set" ? lc(param.id) : lc(param.address);
+  const chains = enabledChains().filter((ch) => (param.form === "key-or-set" ? hasNabla(ch) : true));
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const networks: NetworkRead[] = await Promise.all(
+    chains.map(async (ch): Promise<NetworkRead> => {
+      const r = await app.request(new URL(`/read/${ch.chainId}/${subject}`, c.req.url).toString(), { headers: { [SERVE_HEADER]: SERVE_DATED } });
+      const text = await r.text();
+      if (r.status !== 200) return { chainId: ch.chainId, name: ch.name, ok: false, reason: `GET /read answered ${r.status}: ${text.slice(0, 300)}` };
+      const b = JSON.parse(text) as { asOf?: string; asOfBlock: string; facts: Fact[]; exposure?: unknown; notes?: string[] };
+      const time = typeof b.asOf === "string" ? epochOfUtc(b.asOf) : null;
+      if (time === null) return { chainId: ch.chainId, name: ch.name, ok: false, reason: "GET /read gave no checkpoint time" };
+      return { chainId: ch.chainId, name: ch.name, ok: true, checkpoint: { block: String(b.asOfBlock), time: time.toString() }, body: { facts: b.facts, exposure: b.exposure, notes: b.notes } };
+    }),
+  );
+  const writerLast = async (chainId: number, record: string, writer: string) => {
+    const [r] = await db
+      .select()
+      .from(recordEntries)
+      .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.emitter, record as Hex), eq(recordEntries.writer, writer as Hex)))
+      .orderBy(desc(recordEntries.blockNumber), desc(recordEntries.logIndex))
+      .limit(1);
+    if (!r) return null;
+    return { cite: { chainId, block: String(r.blockNumber), time: String(r.blockTimestamp), tx: r.txHash, logIndex: r.logIndex }, seq: String(r.seq), subject: lc(r.subject) };
+  };
+  const built = await buildSavedRead({ request: { ...q, subject }, now, networks, writerLast });
+  if ("error" in built) return c.json({ error: built.error }, built.status);
+  const bytes = jcs(built.doc);
+  const id = savedReadId(bytes);
+  try {
+    await db.execute(sql`insert into public.nablaz_saved_reads (id, body) values (${id}, ${bytes}) on conflict (id) do nothing`);
+    const back = (await db.execute(sql`select body from public.nablaz_saved_reads where id = ${id}`)).rows as { body: string }[];
+    if (back[0]?.body !== bytes) return c.json({ error: "saved read: the stored bytes differ from the frozen bytes" }, 500);
+  } catch (e) {
+    if (isMissingRelation(e)) return c.json({ error: STORAGE_MISSING }, 503);
+    throw e;
+  }
+  return c.json({ id, url: `${SAVED_READ_URL}${id}` }, 201);
+});
+
+app.get("/saved-read/:id", async (c) => {
+  if (!savedReadEnabled()) return c.json({ ready: false }, 503);
+  const id = c.req.param("id");
+  if (!SAVED_READ_ID.test(id)) return c.json({ error: "not a saved read id (64 lowercase hex)" }, 400);
+  let rows: { body: string }[];
+  try {
+    rows = (await db.execute(sql`select body from public.nablaz_saved_reads where id = ${id}`)).rows as { body: string }[];
+  } catch (e) {
+    if (isMissingRelation(e)) return c.json({ error: STORAGE_MISSING }, 503);
+    throw e;
+  }
+  if (!rows[0]) return c.json({ error: "no saved read with this id" }, 404);
+  // Content-addressed: the bytes served hash to the id, or nothing is served.
+  if (savedReadId(rows[0].body) !== id) return c.json({ error: "saved read: the stored bytes do not hash to the id" }, 500);
+  return c.body(rows[0].body, 200, { "content-type": "application/json", "cache-control": "public, max-age=31536000, immutable" });
 });
 
 export default app;

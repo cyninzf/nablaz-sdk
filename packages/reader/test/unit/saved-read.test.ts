@@ -1,0 +1,346 @@
+// S261: SAVED READ v0 (src/api/saved-read.ts) through the reader's own app (test/unit/read-route-harness.ts): POST
+// /saved-read freezes a read from GET /read's own answers; GET /saved-read/<id> serves the frozen bytes, whose SHA-256 is
+// the id. Cases (the CTO's S261 list): an entry read, a month statement, an empty period, an incomplete source, an
+// unlinked action, the Dec 4 grant (used 11.81 · expired · remaining 0, cited) and an off-chain writer (the door's
+// nablaz.write/1 entries on NablaRecordV3, test/fixtures/s261-offchain-writer.json). And no cap: 2,501 actions, 2,501 ids.
+
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("ponder:schema", async () => await import("../../ponder.schema.ts"));
+vi.mock("ponder:api", async () => (await import("./read-route-harness.ts")).ponderApi());
+
+import { getAddress, type Hex } from "viem";
+import fx from "../fixtures/s257-permission-terms.json";
+import ux from "../fixtures/s261-permission-exposure.json";
+import ow from "../fixtures/s261-offchain-writer.json";
+import * as s from "../../ponder.schema.ts";
+import { CHAINS } from "../../src/chains.ts";
+import { NOT_DETERMINABLE } from "../../src/api/read.ts";
+import {
+  EVENT_TIME_LOG,
+  EVENT_TIME_RECORDING,
+  EVENT_TIME_STATED,
+  NO_PERMISSION,
+  SAVED_READ_ENV,
+  SET_BEFORE_PERIOD,
+  STORAGE_MISSING,
+  epochOfUtc,
+  jcs,
+  parseSavedReadRequest,
+  previousMonth,
+} from "../../src/api/saved-read.ts";
+import { SCHEMA, hash, insert, recordRow } from "./search-db";
+import { harness, provider } from "./read-route-harness";
+
+const READ = Number(fx.readBlock.number);
+const READ_TIME = Number(fx.readBlock.time); // 2026-12-18T01:10:45Z
+const ARB = Object.values(CHAINS).find((c) => c.chainId === 42161)!;
+const BASE = Object.values(CHAINS).find((c) => c.chainId === 8453)!;
+const AG = fx.grants.dec4.subject.toLowerCase();
+const GRANT_SET = "0xc3614105222c21f89722bcfd686df1b0f5e6e8dc0a5b015244577d91e7a4e897";
+const PAY = "0x8b21758feaef617b6cd3aee4f30364f0287b0431b340f76fb21150ccbd700c66";
+const MIGRATION = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../migrations/s261-0001-saved-reads.sql"), "utf8");
+const BULK = `0x${"b0".repeat(32)}`; // a writer with 2,501 entries
+const sec = (utc: string) => epochOfUtc(utc)!;
+
+/** Ponder's /status per chain name: { number, timestamp }; a chain left out has no checkpoint. */
+const status: Record<string, { number: number; timestamp: number }> = {};
+const realFetch = globalThis.fetch;
+const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
+  const u = new URL(typeof url === "string" || url instanceof URL ? url : url.url);
+  if (u.pathname !== "/status") return realFetch(url, init);
+  return new Response(JSON.stringify(Object.fromEntries(Object.entries(status).map(([k, b]) => [k, { block: b }]))), { status: 200, headers: { "content-type": "application/json" } });
+};
+
+let app: { request: (url: string, init?: RequestInit) => Response | Promise<Response> };
+const saved = { end: process.env.READER_END_BLOCK, chains: process.env.READER_CHAINS, flag: process.env[SAVED_READ_ENV] };
+
+const post = async (body: unknown) => {
+  const r = await app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  return { status: r.status, body: (await r.json()) as any };
+};
+/** POST, then GET the id: the frozen bytes, checked against the id, and the document. */
+const freeze = async (body: unknown) => {
+  const p = await post(body);
+  expect(p.status, JSON.stringify(p.body).slice(0, 1500)).toBe(201);
+  expect(p.body.url).toBe(`https://nablaz.io/r/${p.body.id}`);
+  const g = await app.request(`http://localhost/saved-read/${p.body.id}`);
+  expect(g.status).toBe(200);
+  const bytes = await g.text();
+  expect(createHash("sha256").update(bytes, "utf8").digest("hex")).toBe(p.body.id);
+  const doc = JSON.parse(bytes);
+  expect(jcs(doc)).toBe(bytes);
+  // Count of actions = count of ids, always.
+  expect(doc.counts.actions).toBe(doc.actions.length);
+  expect(new Set(doc.actions.map((a: any) => a.id)).size).toBe(doc.actions.length);
+  expect(doc.counts.ids).toBe(doc.actions.length);
+  return { id: p.body.id as string, doc, bytes };
+};
+const onArbitrumOnly = (time = READ_TIME) => {
+  process.env.READER_CHAINS = "42161";
+  for (const k of Object.keys(status)) delete status[k];
+  status[ARB.name] = { number: READ, timestamp: time };
+};
+
+beforeAll(async () => {
+  process.env.READER_END_BLOCK = String(READ);
+  process.env[SAVED_READ_ENV] = "on";
+  onArbitrumOnly();
+  (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD = { schema: SCHEMA };
+  vi.stubGlobal("fetch", fakeFetch);
+  app = (await import("../../src/api/index.ts")).default;
+  provider.codes.set(ARB.nabla.ConsumerAIMandateV4!.toLowerCase(), "0x6004");
+  provider.codes.set(ARB.nabla.ConsumerAIMandateV5!.toLowerCase(), "0x6005");
+  provider.mandate = getAddress(fx.mandate);
+  provider.blockTime = BigInt(READ_TIME);
+  provider.answer = ({ functionName, args, blockNumber }) => {
+    if (functionName !== "grantOf") return undefined;
+    const g = Object.values(fx.grants).find((x) => x.grantId.toLowerCase() === String(args?.[1]).toLowerCase());
+    if (!g) return undefined;
+    return blockNumber === BigInt(READ) && "atRead" in g ? g.atRead : g.atEntry;
+  };
+  const t = harness.t!;
+  await t.pg.exec(MIGRATION);
+
+  // NablaZ's own agent account: the Dec 4 and Dec 12 grants and the PAY citing each (as test/unit/s261-exposure-route.test.ts).
+  const ev = (block: string, ts: string, tx: string, log: number) => ({ chainId: 42161, block: BigInt(block), ts: BigInt(ts), tx: tx as Hex, log });
+  await t.db.insert(s.accounts).values({ id: `42161-${AG}`, chainId: 42161, blockNumber: 1n, blockTimestamp: 1n, txHash: `0x${"00".repeat(32)}`, logIndex: 0, reproduce: "x", reproduceGetLogs: "x", account: AG, accountId: `0x${"00".repeat(32)}`, owner: AG, viaFactory: true, viaRegistry: false } as never);
+  for (const k of ["dec4", "dec12"] as const) {
+    const g = fx.grants[k];
+    await t.db.insert(s.recordEntries).values(
+      recordRow(ev(g.block, ux.grantSetTimes[k], g.tx, g.logIndex) as never, { subject: AG, writer: AG, kindName: "GRANT_SET", kind: GRANT_SET, writerAuth: g.grantId, counterparty: "0x0000000000000000000000000000000000000000", policyHash: g.policyHash, policyVersion: 1n, asset: "0x0000000000000000000000000000000000000000", amount: 0n, seq: BigInt(g.seq) }) as never,
+    );
+    await t.db.insert(s.grants).values({ id: `42161-${AG}-${g.grantId.toLowerCase()}`, chainId: 42161, blockNumber: BigInt(g.block), blockTimestamp: BigInt(ux.grantSetTimes[k]), txHash: g.tx, logIndex: g.logIndex, reproduce: "x", reproduceGetLogs: "x", subject: AG, grantId: g.grantId, grantee: "0x0000000000000000000000000000000000000000", agentId: 1650n, granteeKey: g.atEntry.granteeKey, policyHash: g.policyHash, policyVersion: 1n } as never);
+    const u = ux.uses[k];
+    await t.db.insert(s.recordEntries).values(
+      recordRow(ev(u.block, u.time, u.tx, u.logIndex) as never, { subject: AG, writer: AG, kindName: "PAY", kind: PAY, writerAuth: u.writerAuth, counterparty: u.counterparty, policyHash: u.policyHash, policyVersion: 1n, asset: u.asset, amount: BigInt(u.amount), seq: BigInt(u.seq) }) as never,
+    );
+  }
+
+  // The off-chain writer: its entries on NablaRecordV3, written about itself through the door.
+  const v3 = (i: number, e: (typeof ow.entries)[number], subject: string, writer: string, blockBase: number) =>
+    recordRow({ chainId: 42161, block: BigInt(blockBase + i), ts: sec(e.recorded), tx: hash(0x70000 + blockBase + i) as Hex, log: 0 } as never, {
+      emitter: ow.record,
+      subject,
+      writer,
+      kind: ow.kind,
+      kindName: null,
+      writerAuth: hash(0),
+      counterparty: hash(0),
+      counterpartyAuth: hash(0),
+      policyHash: e.policy ? ow.policy.termsSha256 : hash(0),
+      policyVersion: e.policy ? BigInt(ow.policy.version) : 0n,
+      asset: "0x0000000000000000000000000000000000000000",
+      amount: 0n,
+      seq: BigInt(i + 1),
+      occurredAt: e.occurredAt ? sec(e.occurredAt) : 0n,
+      digestAlg: -16,
+      evidenceDigest: ow.evidenceDigest,
+      citesRecord: null,
+      citesSubject: null,
+      citesSeq: null,
+    });
+  // "unlinked-same-block" shares its block with the refund before it (next log), as nearby as an action can be.
+  const rows = ow.entries.map((e, i) => v3(i, e, ow.writer, ow.writer, 540_000_000));
+  const [r2, r3] = [rows[2]!, rows[3]!];
+  rows[3] = { ...r3, id: `${r2.id}-1`, blockNumber: r2.blockNumber, txHash: r2.txHash, logIndex: 1 } as never;
+  // A later entry by the same writer about another subject: the writer's last indexed entry is this one.
+  const elsewhere = v3(20, { name: "elsewhere", recorded: "2026-12-10T00:00:00Z", occurredAt: null, policy: true } as never, hash(0xc0ffee), ow.writer, 540_000_000);
+  await insert(t, "record_entries", [...rows, elsewhere]);
+
+  // 2,501 entries by one writer in November: past 200 and 2,000.
+  const bulk = Array.from({ length: 2501 }, (_, i) =>
+    recordRow({ chainId: 42161, block: BigInt(541_000_000 + Math.floor(i / 7)), ts: sec("2026-11-02T00:00:00Z") + BigInt(i * 60), tx: hash(0x900000 + Math.floor(i / 7)) as Hex, log: i % 7 } as never, {
+      emitter: ow.record, subject: BULK, writer: BULK, kind: ow.kind, kindName: null, writerAuth: hash(0), counterparty: hash(0), counterpartyAuth: hash(0),
+      policyHash: ow.policy.termsSha256, policyVersion: 3n, asset: "0x0000000000000000000000000000000000000000", amount: 0n, seq: BigInt(i + 1),
+      occurredAt: 0n, digestAlg: 0, evidenceDigest: hash(0), citesRecord: null, citesSubject: null, citesSeq: null,
+    }),
+  );
+  await insert(t, "record_entries", bulk);
+}, 180_000);
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  Object.assign(provider, { answer: null, blockTime: null, mandate: null });
+  for (const [k, v] of [["READER_END_BLOCK", saved.end], ["READER_CHAINS", saved.chains], [SAVED_READ_ENV, saved.flag]] as const) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
+});
+
+describe("the request", () => {
+  it("refuses what it cannot freeze, and defaults the period to the previous whole calendar month, UTC", () => {
+    expect(parseSavedReadRequest({ subject: AG, kind: "statement", from: "2026-11-01T00:00:00Z" })).toEqual({ error: expect.stringContaining("both from and to") });
+    expect(parseSavedReadRequest({ subject: AG, kind: "statement", from: "2026-11-01", to: "2026-12-01T00:00:00Z" })).toEqual({ error: expect.stringContaining("UTC instant") });
+    expect(parseSavedReadRequest({ subject: AG, kind: "statement", from: "2026-12-01T00:00:00Z", to: "2026-12-01T00:00:00Z" })).toEqual({ error: expect.stringContaining("before") });
+    expect(parseSavedReadRequest({ subject: AG, kind: "entry" })).toEqual({ error: expect.stringContaining("action id") });
+    expect(parseSavedReadRequest({ subject: AG, kind: "statement", limit: 200 })).toEqual({ error: "unknown field: limit" });
+    expect(previousMonth(sec("2026-12-20T18:00:00Z"))).toEqual({ from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" });
+    expect(previousMonth(sec("2027-01-01T00:00:00Z"))).toEqual({ from: "2026-12-01T00:00:00Z", to: "2027-01-01T00:00:00Z" });
+  });
+
+  it("JCS: members sorted, no whitespace; the same value gives the same bytes whatever its key order", () => {
+    expect(jcs({ b: [1, "x", null, true], a: { d: 2, c: "é" } })).toBe('{"a":{"c":"é","d":2},"b":[1,"x",null,true]}');
+    expect(jcs({ z: 1, a: 2 })).toBe(jcs({ a: 2, z: 1 }));
+  });
+});
+
+describe("POST /saved-read, GET /saved-read/<id>", () => {
+  it("the Dec 4 grant in a statement: used 11.81 · expired · remaining 0, as GET /read cites it, with the grant and its PAY grouped under it", async () => {
+    onArbitrumOnly();
+    const { doc } = await freeze({ subject: getAddress(AG), kind: "statement", from: "2026-12-01T00:00:00Z", to: "2026-12-15T00:00:00Z" });
+    expect(doc.complete).toBe(true);
+    expect(doc.incomplete).toEqual([]);
+    expect(doc.sources.networks).toEqual([expect.objectContaining({ chainId: 42161, checkpoint: { block: String(READ), time: String(READ_TIME), timeUtc: "2026-12-18T01:10:45Z" }, coverage: { complete: true } })]);
+    expect(doc.counts).toEqual({ actions: 4, ids: 4, groups: 2, notDeterminable: 0 });
+    const d4 = doc.groups.find((g: any) => g.permission.id === fx.grants.dec4.grantId.toLowerCase());
+    expect(d4.permission).toEqual({ status: "cited", kind: "nablaz-grant", id: fx.grants.dec4.grantId.toLowerCase(), field: "terms.writerAuth", chainId: 42161 });
+    expect(d4.actions).toEqual([`a:42161:${fx.grants.dec4.tx.toLowerCase()}:${fx.grants.dec4.logIndex}:nablaz:record`, `a:42161:${ux.uses.dec4.tx}:${ux.uses.dec4.logIndex}:nablaz:record`]);
+    expect(d4.setBy).toHaveLength(1);
+    expect(d4.setBy[0]).toMatchObject({ inActions: true, fact: { terms: { kindName: "GRANT_SET" } } });
+    // The exposure block, exactly as GET /read serves it.
+    const read = (await (await app.request(`http://localhost/read/42161/${AG}`)).json()) as any;
+    const served = read.exposure.grants.filter((g: any) => g.grantId.toLowerCase() === fx.grants.dec4.grantId.toLowerCase());
+    expect(d4.exposure).toEqual(served);
+    const e = d4.exposure[0];
+    expect(e.used).toMatchObject({ amount: "11.81", uses: [{ cite: { tx: ux.uses.dec4.tx, logIndex: ux.uses.dec4.logIndex } }] });
+    expect(e.status).toMatchObject({ state: "expired", at: { utc: "2026-12-11T20:02:15Z" } });
+    expect(e.remaining).toMatchObject({ units: "0", amount: "0.00", asOf: { block: String(READ) } });
+    expect(JSON.stringify(doc)).not.toContain("13.19");
+    // Each action: its stable id, event time, the permission it cites, its source reference and GET /read's fact.
+    const pay = doc.actions.find((a: any) => a.id.includes(ux.uses.dec4.tx));
+    expect(pay.eventTime).toEqual({ time: ux.uses.dec4.time, utc: "2026-12-04T20:11:11Z", basis: EVENT_TIME_RECORDING, fallback: true });
+    expect(pay.sourceRef).toMatchObject({ source: "nablaz:record", cite: { block: ux.uses.dec4.block, tx: ux.uses.dec4.tx, logIndex: ux.uses.dec4.logIndex }, entry: { subject: AG, seq: "3" } });
+    expect(pay.fact).toEqual(read.facts.find((f: any) => f.cite.tx === ux.uses.dec4.tx));
+  });
+
+  it("an entry read: the one action (the Dec 4 PAY), its grant kept though it is not the entry, and the exposure", async () => {
+    onArbitrumOnly();
+    const entry = `a:42161:${ux.uses.dec4.tx}:${ux.uses.dec4.logIndex}:nablaz:record`;
+    const { doc } = await freeze({ subject: AG, kind: "entry", entry });
+    expect(doc).toMatchObject({ kind: "entry", entry, period: null, complete: null, counts: { actions: 1, ids: 1, groups: 1, notDeterminable: 0 } });
+    expect(doc.actions.map((a: any) => a.id)).toEqual([entry]);
+    expect(doc.groups[0].setBy).toEqual([expect.objectContaining({ inActions: false, fact: expect.objectContaining({ terms: expect.objectContaining({ kindName: "GRANT_SET" }) }) })]);
+    expect(doc.groups[0].exposure[0].used.amount).toBe("11.81");
+    const none = await post({ subject: AG, kind: "entry", entry: `a:42161:0x${"ab".repeat(32)}:0:nablaz:record` });
+    expect(none).toEqual({ status: 404, body: { error: "no such action in this subject's read" } });
+  });
+
+  it("a linked grant issued before the period is kept with its group, marked so", async () => {
+    onArbitrumOnly();
+    const after = new Date((Number(ux.grantSetTimes.dec12) + 1) * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const { doc } = await freeze({ subject: AG, kind: "statement", from: after, to: "2026-12-15T00:00:00Z" });
+    expect(doc.counts).toMatchObject({ actions: 1, groups: 1 });
+    const g = doc.groups[0];
+    expect(g.permission.id).toBe(fx.grants.dec12.grantId.toLowerCase());
+    expect(g.setBy).toEqual([expect.objectContaining({ inActions: false, beforePeriod: true, note: SET_BEFORE_PERIOD })]);
+    expect(g.exposure[0].status.state).toBe("active");
+  });
+
+  it("an empty complete period holds zero actions, and says it is complete", async () => {
+    onArbitrumOnly();
+    const { doc } = await freeze({ subject: AG, kind: "statement", from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" });
+    expect(doc).toMatchObject({ complete: true, incomplete: [], counts: { actions: 0, ids: 0, groups: 0, notDeterminable: 0 }, groups: [], actions: [] });
+  });
+
+  it("a month statement of an off-chain writer (the door's entries): the default period, event time, ties, the policy group, the unlinked line, the writer's checkpoint", async () => {
+    onArbitrumOnly();
+    vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-20T18:00:00Z"));
+    let out: Awaited<ReturnType<typeof freeze>>;
+    try {
+      out = await freeze({ subject: ow.writer, kind: "statement" });
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+    const { doc } = out!;
+    expect(doc.period).toMatchObject({ from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z", defaulted: expect.any(String) });
+    expect(doc.readAt).toBe("2026-12-20T18:00:00Z");
+    expect(doc.complete).toBe(true);
+    const names = (id: string) => ow.entries[Number(BigInt(doc.actions.find((a: any) => a.id === id).fact.terms.seq)) - 1]!.name;
+    // In by event time: not the October event recorded Nov 1, yes the Nov 30 event recorded Dec 1; ties by source order.
+    expect(doc.actions.map((a: any) => names(a.id))).toEqual(["refund-stated-time", "refund-no-stated-time", "unlinked-same-block", "tie-a", "tie-b", "nov-30-recorded-dec-1"]);
+    const byName = Object.fromEntries(doc.actions.map((a: any) => [names(a.id), a]));
+    expect(byName["refund-stated-time"].eventTime).toEqual({ time: String(sec("2026-11-03T10:00:00Z")), utc: "2026-11-03T10:00:00Z", basis: EVENT_TIME_STATED, fallback: false });
+    expect(byName["refund-no-stated-time"].eventTime).toMatchObject({ utc: "2026-11-10T12:00:00Z", basis: EVENT_TIME_RECORDING, fallback: true });
+    // The policy group: the writer's off-chain policy, cited by its hash and version; nothing sets it on this read.
+    const pol = doc.groups.find((g: any) => g.permission.status === "cited");
+    expect(pol.permission).toEqual({ status: "cited", kind: "policy", id: ow.policy.termsSha256, field: "terms.policyHash", chainId: 42161, policyVersion: "3" });
+    expect(pol.actions.map(names)).toEqual(["refund-stated-time", "refund-no-stated-time", "tie-a", "tie-b", "nov-30-recorded-dec-1"]);
+    expect(pol.setByNote).toBeDefined();
+    // The unlinked action keeps its line and says "not determinable", in the same block as a cited refund: never attached to it.
+    expect(byName["unlinked-same-block"].permission).toEqual({ status: NOT_DETERMINABLE, reason: NO_PERMISSION });
+    expect(doc.groups.at(-1)).toEqual({ permission: { status: NOT_DETERMINABLE, reason: NO_PERMISSION }, actions: [byName["unlinked-same-block"].id], count: 1 });
+    expect(doc.counts).toEqual({ actions: 6, ids: 6, groups: 1, notDeterminable: 1 });
+    // The off-chain source: the writer, its record, its last indexed entry (about another subject, later), the network's coverage.
+    expect(doc.sources.offChain).toEqual([
+      expect.objectContaining({ kind: "off-chain-writer", writer: ow.writer, chainId: 42161, record: ow.record, coverage: { complete: true }, lastIndexedEntry: expect.objectContaining({ subject: hash(0xc0ffee), seq: "21", cite: expect.objectContaining({ time: String(sec("2026-12-10T00:00:00Z")) }) }) }),
+    ]);
+    // Each action's source reference: the record's own identity of the entry (emitter, subject, seq).
+    expect(byName["tie-a"].sourceRef.entry).toEqual({ record: ow.record, subject: ow.writer, seq: "5" });
+  });
+
+  it("an incomplete source is named with its gap, and the read never claims a complete period", async () => {
+    process.env.READER_CHAINS = "42161,8453";
+    for (const k of Object.keys(status)) delete status[k];
+    status[ARB.name] = { number: READ, timestamp: READ_TIME };
+    status[BASE.name] = { number: 1, timestamp: Number(sec("2026-12-10T00:00:00Z")) };
+    const a = await freeze({ subject: AG, kind: "statement", from: "2026-12-01T00:00:00Z", to: "2026-12-15T00:00:00Z" });
+    expect(a.doc.complete).toBe(false);
+    expect(a.doc.incomplete).toEqual([{ source: "network 8453 (base)", complete: false, gap: { from: "2026-12-10T00:00:00Z", to: "2026-12-15T00:00:00Z" }, reason: "the network's checkpoint is before the end of the period" }]);
+    expect(a.doc.counts.actions).toBe(4);
+    // A network with no checkpoint at all: named, its gap the whole period.
+    delete status[BASE.name];
+    const b = await freeze({ subject: AG, kind: "statement", from: "2026-12-01T00:00:00Z", to: "2026-12-15T00:00:00Z" });
+    expect(b.doc.complete).toBe(false);
+    expect(b.doc.incomplete).toEqual([expect.objectContaining({ source: "network 8453 (base)", complete: false, gap: { from: "2026-12-01T00:00:00Z", to: "2026-12-15T00:00:00Z" }, reason: expect.stringContaining("GET /read answered 503") })]);
+    onArbitrumOnly();
+  });
+
+  it("no cap: 2,501 actions in a period, 2,501 ids, none cut at 200 or 2,000", async () => {
+    onArbitrumOnly();
+    const { doc } = await freeze({ subject: BULK, kind: "statement", from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" });
+    expect(doc.actions).toHaveLength(2501);
+    expect(doc.counts).toEqual({ actions: 2501, ids: 2501, groups: 1, notDeterminable: 0 });
+    expect(doc.groups[0].count).toBe(2501);
+  }, 120_000);
+
+  it("immutable and content-addressed: the table refuses UPDATE and DELETE; bytes that do not hash to their id are never served", async () => {
+    onArbitrumOnly();
+    const { id } = await freeze({ subject: AG, kind: "statement", from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" });
+    const pg = harness.t!.pg;
+    await expect(pg.query("update public.nablaz_saved_reads set body = '{}' where id = $1", [id])).rejects.toThrow(/append-only/);
+    await expect(pg.query("delete from public.nablaz_saved_reads where id = $1", [id])).rejects.toThrow(/append-only/);
+    const forged = "f".repeat(64);
+    await pg.query("insert into public.nablaz_saved_reads (id, body) values ($1, '{}')", [forged]);
+    expect((await app.request(`http://localhost/saved-read/${forged}`)).status).toBe(500);
+    expect((await app.request(`http://localhost/saved-read/${"0".repeat(64)}`)).status).toBe(404);
+    expect((await app.request("http://localhost/saved-read/not-an-id")).status).toBe(400);
+  });
+
+  it("off unless NABLAZ_SAVED_READ=on; 503 naming the migration when the table is not there", async () => {
+    onArbitrumOnly();
+    process.env[SAVED_READ_ENV] = "off";
+    expect((await post({ subject: AG, kind: "statement" })).status).toBe(503);
+    expect((await app.request(`http://localhost/saved-read/${"0".repeat(64)}`)).status).toBe(503);
+    process.env[SAVED_READ_ENV] = "on";
+    const pg = harness.t!.pg;
+    await pg.exec("alter table public.nablaz_saved_reads rename to nablaz_saved_reads_away");
+    try {
+      expect(await post({ subject: AG, kind: "statement", from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" })).toEqual({ status: 503, body: { error: STORAGE_MISSING } });
+    } finally {
+      await pg.exec("alter table public.nablaz_saved_reads_away rename to nablaz_saved_reads");
+    }
+  });
+});
+
+describe("event time on a log that is the action itself", () => {
+  it("is the block time, not a fallback", async () => {
+    const { eventTimeOf } = await import("../../src/api/saved-read.ts");
+    expect(eventTimeOf({ source: "nablaz:vault_payment", label: "", shape: "a", terms: {}, cite: { chainId: 42161, block: "1", time: "1796415071", tx: hash(1) as Hex, logIndex: 0 }, reproduce: "" })).toEqual({ time: "1796415071", utc: "2026-12-04T20:11:11Z", basis: EVENT_TIME_LOG, fallback: false });
+  });
+});
