@@ -21,6 +21,19 @@ import * as s from "../../ponder.schema.ts";
 import { CHAINS } from "../../src/chains.ts";
 import { NOT_DETERMINABLE } from "../../src/api/read.ts";
 import {
+  ALSO_CITES_POLICY,
+  ENTRY_NO_PERIOD,
+  OFFCHAIN_COVERAGE_BASIS,
+  OFFCHAIN_LATER_ENTRY,
+  SAVED_READ_BODY_TOO_LARGE,
+  SAVED_READ_PERIOD_TOO_LONG,
+  SAVED_READ_RATE_LIMITED,
+  STORAGE_SQL,
+  readSavedReadStorage,
+  reportSavedReadStorage,
+  savedReadLimiter,
+  savedReadStorageEvent,
+  savedReadStorageMetrics,
   EVENT_TIME_LOG,
   EVENT_TIME_RECORDING,
   EVENT_TIME_STATED,
@@ -33,7 +46,7 @@ import {
   parseSavedReadRequest,
   previousMonth,
 } from "../../src/api/saved-read.ts";
-import { SCHEMA, hash, insert, recordRow } from "./search-db";
+import { SCHEMA, genesisRow, hash, insert, recordRow } from "./search-db";
 import { harness, provider } from "./read-route-harness";
 
 const READ = Number(fx.readBlock.number);
@@ -59,8 +72,10 @@ const fakeFetch = async (url: string | URL | Request, init?: RequestInit) => {
 let app: { request: (url: string, init?: RequestInit) => Response | Promise<Response> };
 const saved = { end: process.env.READER_END_BLOCK, chains: process.env.READER_CHAINS, flag: process.env[SAVED_READ_ENV] };
 
-const post = async (body: unknown) => {
-  const r = await app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+// Each call from its own client IP (the front's internal header), so the per-IP limit is tested on its own.
+let ipN = 0;
+const post = async (body: unknown, ip = `198.51.100.${++ipN}`) => {
+  const r = await app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json", "x-nablaz-client-ip": ip }, body: typeof body === "string" ? body : JSON.stringify(body) });
   return { status: r.status, body: (await r.json()) as any };
 };
 /** POST, then GET the id: the frozen bytes, checked against the id, and the document. */
@@ -161,6 +176,10 @@ beforeAll(async () => {
     }),
   );
   await insert(t, "record_entries", bulk);
+
+  // Ruling 8: who could act. The writer's signer set (SubjectGenesis) and the agent account's authority epoch on V3.
+  await t.db.insert(s.subjectSigners).values(genesisRow({ chainId: 42161, block: 539_000_000n, ts: sec("2026-10-01T00:00:00Z"), tx: hash(0x6e5) as Hex, log: 0, subject: ow.writer, emitter: ow.record }) as never);
+  await t.db.insert(s.authorityEpochs).values({ id: `42161-${hash(0xe90)}-0`, chainId: 42161, blockNumber: 539_000_001n, blockTimestamp: sec("2026-10-02T00:00:00Z"), txHash: hash(0xe90), logIndex: 0, reproduce: "x", reproduceGetLogs: "x", emitter: ow.record, subject: AG, epoch: 1n } as never);
 }, 180_000);
 
 afterAll(() => {
@@ -180,6 +199,9 @@ describe("the request", () => {
     expect(parseSavedReadRequest({ subject: AG, kind: "statement", from: "2026-12-01T00:00:00Z", to: "2026-12-01T00:00:00Z" })).toEqual({ error: expect.stringContaining("before") });
     expect(parseSavedReadRequest({ subject: AG, kind: "entry" })).toEqual({ error: expect.stringContaining("action id") });
     expect(parseSavedReadRequest({ subject: AG, kind: "statement", limit: 200 })).toEqual({ error: "unknown field: limit" });
+    // At most 366 days: refused whole, never cut.
+    expect(parseSavedReadRequest({ subject: AG, kind: "statement", from: "2024-01-01T00:00:00Z", to: "2025-01-01T00:00:00Z" })).toMatchObject({ kind: "statement" });
+    expect(parseSavedReadRequest({ subject: AG, kind: "statement", from: "2024-01-01T00:00:00Z", to: "2025-01-01T00:00:01Z" })).toEqual({ error: SAVED_READ_PERIOD_TOO_LONG });
     expect(previousMonth(sec("2026-12-20T18:00:00Z"))).toEqual({ from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" });
     expect(previousMonth(sec("2027-01-01T00:00:00Z"))).toEqual({ from: "2026-12-01T00:00:00Z", to: "2027-01-01T00:00:00Z" });
   });
@@ -217,13 +239,23 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
     expect(pay.eventTime).toEqual({ time: ux.uses.dec4.time, utc: "2026-12-04T20:11:11Z", basis: EVENT_TIME_RECORDING, fallback: true });
     expect(pay.sourceRef).toMatchObject({ source: "nablaz:record", cite: { block: ux.uses.dec4.block, tx: ux.uses.dec4.tx, logIndex: ux.uses.dec4.logIndex }, entry: { subject: AG, seq: "3" } });
     expect(pay.fact).toEqual(read.facts.find((f: any) => f.cite.tx === ux.uses.dec4.tx));
+    // Ruling 3: the grant the PAY cites is its permission; its policy hash is carried beside it, labelled.
+    expect(pay.permission).toEqual({
+      status: "cited", kind: "nablaz-grant", id: fx.grants.dec4.grantId.toLowerCase(), field: "terms.writerAuth", chainId: 42161,
+      alsoCites: { kind: "policy", id: ux.uses.dec4.policyHash, field: "terms.policyHash", policyVersion: "1", label: ALSO_CITES_POLICY },
+    });
+    // Ruling 8: the authority epoch, as GET /read served it.
+    expect(read.authorityEpoch).toMatchObject({ epoch: "1" });
+    expect(doc.sources.networks[0].authorityEpoch).toEqual(read.authorityEpoch);
+    expect(doc.sources.networks[0]).not.toHaveProperty("selfDealing");
+    expect(doc.sources.networks[0]).not.toHaveProperty("cShare");
   });
 
   it("an entry read: the one action (the Dec 4 PAY), its grant kept though it is not the entry, and the exposure", async () => {
     onArbitrumOnly();
     const entry = `a:42161:${ux.uses.dec4.tx}:${ux.uses.dec4.logIndex}:nablaz:record`;
     const { doc } = await freeze({ subject: AG, kind: "entry", entry });
-    expect(doc).toMatchObject({ kind: "entry", entry, period: null, complete: null, counts: { actions: 1, ids: 1, groups: 1, notDeterminable: 0 } });
+    expect(doc).toMatchObject({ kind: "entry", entry, period: null, complete: null, completeNote: ENTRY_NO_PERIOD, counts: { actions: 1, ids: 1, groups: 1, notDeterminable: 0 } });
     expect(doc.actions.map((a: any) => a.id)).toEqual([entry]);
     expect(doc.groups[0].setBy).toEqual([expect.objectContaining({ inActions: false, fact: expect.objectContaining({ terms: expect.objectContaining({ kindName: "GRANT_SET" }) }) })]);
     expect(doc.groups[0].exposure[0].used.amount).toBe("11.81");
@@ -280,6 +312,17 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
     expect(doc.sources.offChain).toEqual([
       expect.objectContaining({ kind: "off-chain-writer", writer: ow.writer, chainId: 42161, record: ow.record, coverage: { complete: true }, lastIndexedEntry: expect.objectContaining({ subject: hash(0xc0ffee), seq: "21", cite: expect.objectContaining({ time: String(sec("2026-12-10T00:00:00Z")) }) }) }),
     ]);
+    // Rulings 1 and 2: the door's queue is not read; up to the last recorded entry; a later entry about the period cannot be ruled out.
+    const last = doc.sources.offChain[0].lastIndexedEntry;
+    expect(doc.sources.offChain[0].basis).toEqual([
+      `Entries still waiting at the door are not included; this source is complete up to its last recorded entry a:42161:${last.cite.tx}:0:nablaz:record, 2026-12-10T00:00:00Z.`,
+      OFFCHAIN_LATER_ENTRY,
+      OFFCHAIN_COVERAGE_BASIS,
+    ]);
+    // Ruling 8: the writer's signer set, as GET /read served it.
+    const read = (await (await app.request(`http://localhost/read/42161/${ow.writer}`)).json()) as any;
+    expect(read.signers).toMatchObject({ displayable: true });
+    expect(doc.sources.networks[0].signers).toEqual(read.signers);
     // Each action's source reference: the record's own identity of the entry (emitter, subject, seq).
     expect(byName["tie-a"].sourceRef.entry).toEqual({ record: ow.record, subject: ow.writer, seq: "5" });
   });
@@ -308,6 +351,49 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
     expect(doc.counts).toEqual({ actions: 2501, ids: 2501, groups: 1, notDeterminable: 0 });
     expect(doc.groups[0].count).toBe(2501);
   }, 120_000);
+
+  it("limits: 10 a minute per client IP (429, plain line, retry-after), a body over 4 KiB (413), a period over 366 days (400)", async () => {
+    onArbitrumOnly();
+    const body = { subject: AG, kind: "statement", from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" };
+    for (let i = 0; i < 10; i++) expect((await post(body, "203.0.113.9")).status).toBe(201);
+    const r = await app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json", "x-nablaz-client-ip": "203.0.113.9" }, body: JSON.stringify(body) });
+    expect(r.status).toBe(429);
+    expect(await r.json()).toEqual({ error: SAVED_READ_RATE_LIMITED });
+    expect(Number(r.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await post(body, "203.0.113.10")).status).toBe(201);
+    expect(await post(JSON.stringify({ ...body, pad: "x".repeat(5000) }))).toEqual({ status: 413, body: { error: SAVED_READ_BODY_TOO_LARGE } });
+    expect(await post({ ...body, from: "2025-01-01T00:00:00Z" })).toEqual({ status: 400, body: { error: SAVED_READ_PERIOD_TOO_LONG } });
+  });
+
+  it("the limiter: 100 a day per key, each key on its own", () => {
+    const l = savedReadLimiter();
+    const t0 = Date.parse("2026-12-20T00:00:00Z");
+    for (let i = 0; i < 100; i++) expect(l.take("a", t0 + i * 61_000)).toBeNull();
+    expect(l.take("a", t0 + 100 * 61_000)).toBeGreaterThan(0);
+    expect(l.take("b", t0 + 100 * 61_000)).toBeNull();
+    expect(l.take("a", t0 + 86_400_000 + 1)).toBeNull();
+  });
+
+  it("storage size: read from the table, served as gauges, sent to Sentry as counts only; missing until the migration runs", async () => {
+    const pg = harness.t!.pg;
+    const rowsOf = async (q: string) => (await pg.query(q)).rows as Record<string, unknown>[];
+    const at = new Date("2026-12-20T19:00:00Z");
+    const x = await readSavedReadStorage(rowsOf, at);
+    expect(x).toMatchObject({ at: "2026-12-20T19:00:00Z" });
+    if ("missing" in x) throw new Error("table missing");
+    expect(Number(x.rows)).toBeGreaterThan(0);
+    expect(Number(x.bytes)).toBeGreaterThan(0);
+    expect(savedReadStorageMetrics(x)).toContain(`nablaz_saved_reads_rows ${x.rows}\n`);
+    expect(savedReadStorageEvent(x, "e")).toMatchObject({ level: "info", fingerprint: ["saved-reads-storage"], extra: { rows: x.rows, bytes: x.bytes } });
+    const sent: { url: string; body: string }[] = [];
+    const fakePost = (async (url: string, init: RequestInit) => (sent.push({ url, body: String(init.body) }), new Response("{}"))) as unknown as typeof fetch;
+    expect(await reportSavedReadStorage(x, {}, fakePost)).toBe(false);
+    expect(await reportSavedReadStorage(x, { SENTRY_DSN: "https://k@sentry.example/42" }, fakePost)).toBe(true);
+    expect(sent[0]!.url).toBe("https://sentry.example/api/42/envelope/");
+    expect(sent[0]!.body).not.toMatch(/0x[0-9a-f]{40}/);
+    expect(STORAGE_SQL).toContain("public.nablaz_saved_reads");
+    expect(await readSavedReadStorage(async () => { throw Object.assign(new Error("x"), { code: "42P01" }); }, at)).toEqual({ missing: true, at: "2026-12-20T19:00:00Z" });
+  });
 
   it("immutable and content-addressed: the table refuses UPDATE and DELETE; bytes that do not hash to their id are never served", async () => {
     onArbitrumOnly();

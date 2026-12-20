@@ -24,12 +24,17 @@
 // Completeness: a network whose checkpoint is before the period's end, or that could not be read, is named with its gap;
 // a read with any such source never claims a complete period. An empty complete period holds zero actions.
 //
+// Limits (S261 ruling 7): POST is rate-limited per client IP (10 a minute, 100 a day; 429 with a plain line), its body
+// is at most SAVED_READ_MAX_BODY bytes (413), and a period is at most SAVED_READ_MAX_DAYS days (refused, never cut).
+// Rows are kept for ever; their storage size is reported (savedReadStorage*, below) on /metrics/reader and to Sentry.
+//
 // OFF unless SAVED_READ_ENV is exactly "on" (the NABLAZ_TX pattern): off, both routes answer 503 {"ready":false}.
 // Here in src/api/**: outside Ponder's build id (scripts/bid.mjs), so this moves no index.
 
 import { createHash } from "node:crypto";
 import { NOT_DETERMINABLE, type Fact } from "./read";
 import { utcOf } from "./utc";
+import { sentryTarget } from "../r11-report";
 
 export const SAVED_READ_ENV = "NABLAZ_SAVED_READ";
 export const savedReadEnabled = (env: Record<string, string | undefined> = process.env) => env[SAVED_READ_ENV] === "on";
@@ -46,8 +51,52 @@ export const NO_PERMISSION = `${NOT_DETERMINABLE}: the action cites no permissio
 export const EVENT_TIME_STATED = "occurredAt: the time of the action as its writer stated it (a writer's statement)";
 export const EVENT_TIME_RECORDING = "recording time (fallback): the entry states no time of its own, so its block's time is used";
 export const EVENT_TIME_LOG = "block time of the action's own log";
-export const OFFCHAIN_COVERAGE_BASIS =
-  "an off-chain writer's entries reach this reader only through the record on its network, so its coverage is that network's checkpoint, by recording time; an entry the writer records later about an earlier event is not in this read";
+export const OFFCHAIN_COVERAGE_BASIS = "an off-chain writer's entries reach this reader only through the record on its network: its coverage is that network's checkpoint, by recording time";
+/** S261 ruling 1: the reader never reads the door's queue. */
+export const offChainUpTo = (last: { id: string; timeUtc: string | null } | null) =>
+  last === null
+    ? "Entries still waiting at the door are not included; this source has no recorded entry."
+    : `Entries still waiting at the door are not included; this source is complete up to its last recorded entry ${last.id}, ${last.timeUtc}.`;
+/** S261 ruling 2: no time-lock; the limit of event-time inclusion, stated. */
+export const OFFCHAIN_LATER_ENTRY = "An entry recorded later about an event inside this period cannot be ruled out.";
+/** S261 ruling 6. */
+export const ENTRY_NO_PERIOD = "no period: an entry read";
+export const ALSO_CITES_POLICY = "the entry's policy hash, carried beside the grant it cites; the grant is the permission this action is grouped under";
+
+// ── Limits (S261 ruling 7) ─────────────────────────────────────────
+
+export const SAVED_READ_MAX_DAYS = 366;
+export const SAVED_READ_MAX_BODY = 4096;
+export const SAVED_READ_BODY_TOO_LARGE = `the request body is larger than ${SAVED_READ_MAX_BODY} bytes`;
+export const SAVED_READ_PERIOD_TOO_LONG = `a period is at most ${SAVED_READ_MAX_DAYS} days: ask for a shorter one (no action inside a period is ever cut)`;
+export const SAVED_READ_PER_MINUTE = 10;
+export const SAVED_READ_PER_DAY = 100;
+export const SAVED_READ_RATE_LIMITED = `too many saved reads from this address: at most ${SAVED_READ_PER_MINUTE} a minute and ${SAVED_READ_PER_DAY} a day; try again later`;
+/**
+ * The client IP, as the front sets it on its loopback relay (the reader listens on loopback only; the front takes the
+ * IP as it does for its own limit, MCP_CLIENT_IP_HEADER). A request without it shares one bucket, so an unrelayed
+ * caller is limited as one client, never unlimited.
+ */
+export const CLIENT_IP_HEADER = "x-nablaz-client-ip";
+export const NO_CLIENT_IP = "no-client-ip";
+
+/** In memory, per process: each key's POST times over the last day. A restart forgets them (one machine serves). */
+export function savedReadLimiter(perMinute = SAVED_READ_PER_MINUTE, perDay = SAVED_READ_PER_DAY) {
+  const seen = new Map<string, number[]>();
+  return {
+    /** Counts the request and answers null, or the seconds to wait (not counted). */
+    take(key: string, nowMs: number): number | null {
+      const day = (seen.get(key) ?? []).filter((t) => t > nowMs - 86_400_000);
+      const minute = day.filter((t) => t > nowMs - 60_000);
+      if (minute.length >= perMinute) return Math.ceil((minute[0]! + 60_000 - nowMs) / 1000);
+      if (day.length >= perDay) return Math.ceil((day[0]! + 86_400_000 - nowMs) / 1000);
+      day.push(nowMs);
+      seen.set(key, day);
+      if (seen.size > 100_000) for (const [k, v] of seen) if (!v.some((t) => t > nowMs - 86_400_000)) seen.delete(k);
+      return null;
+    },
+  };
+}
 export const SET_BEFORE_PERIOD = "set before the period; kept because an action in the period cites it";
 
 // ── Canonical bytes and the id ─────────────────────────────────────
@@ -100,6 +149,7 @@ export function parseSavedReadRequest(body: unknown): SavedReadRequest | { error
   for (const [k, v] of [["from", from], ["to", to]] as const) if (v !== null && (typeof v !== "string" || epochOfUtc(v) === null)) return { error: `${k} must be a UTC instant, YYYY-MM-DDTHH:MM:SSZ` };
   if ((from === null) !== (to === null)) return { error: "give both from and to, or neither (the previous whole calendar month, UTC)" };
   if (from !== null && epochOfUtc(from as string)! >= epochOfUtc(to as string)!) return { error: "from must be before to (to is exclusive)" };
+  if (from !== null && epochOfUtc(to as string)! - epochOfUtc(from as string)! > BigInt(SAVED_READ_MAX_DAYS * 86_400)) return { error: SAVED_READ_PERIOD_TOO_LONG };
   const entry = opt("entry");
   if (b.kind === "entry") {
     if (typeof entry !== "string" || parseActionId(entry) === null) return { error: "an entry read needs entry: an action id (a:<chainId>:<tx>:<logIndex>:<source>), as a statement lists it" };
@@ -126,7 +176,7 @@ export function parseActionId(s: string): { chainId: number; tx: string; logInde
 }
 
 export type CitedPermission =
-  | { status: "cited"; kind: string; id: string; field: string; chainId: number; policyVersion?: string }
+  | { status: "cited"; kind: string; id: string; field: string; chainId: number; policyVersion?: string; alsoCites?: { kind: "policy"; id: string; field: string; policyVersion: string; label: string } }
   | { status: typeof NOT_DETERMINABLE; reason: string };
 
 const ZERO = /^0x0*$/;
@@ -148,7 +198,11 @@ export function citedPermission(f: Fact): CitedPermission {
   const cite = (kind: string, id: string, field: string, extra: Record<string, string> = {}): CitedPermission => ({ status: "cited", kind, id: id.toLowerCase(), field, chainId: f.cite.chainId, ...extra });
   switch (f.source) {
     case "nablaz:record": {
-      if (!isV3Fact(f) && (GRANT_CITING_KINDS as readonly string[]).includes(t.kindName) && nz(t.writerAuth)) return cite("nablaz-grant", t.writerAuth, "terms.writerAuth");
+      // S261 ruling 3: the record's word is the grant the action cites; a policy hash on the same entry is carried beside it, labelled.
+      if (!isV3Fact(f) && (GRANT_CITING_KINDS as readonly string[]).includes(t.kindName) && nz(t.writerAuth)) {
+        const g = cite("nablaz-grant", t.writerAuth, "terms.writerAuth") as Extract<CitedPermission, { status: "cited" }>;
+        return nz(t.policyHash) ? { ...g, alsoCites: { kind: "policy", id: t.policyHash.toLowerCase(), field: "terms.policyHash", policyVersion: String(t.policyVersion), label: ALSO_CITES_POLICY } } : g;
+      }
       if (nz(t.policyHash)) return cite("policy", t.policyHash, "terms.policyHash", { policyVersion: String(t.policyVersion) });
       return { status: NOT_DETERMINABLE, reason: NO_PERMISSION };
     }
@@ -206,7 +260,7 @@ export function sourceRefOf(f: Fact, subject: string) {
 
 /** One network's GET /read answer as the saved read takes it, or why it could not. */
 export type NetworkRead =
-  | { chainId: number; name: string; ok: true; checkpoint: { block: string; time: string }; body: { facts: Fact[]; exposure?: any; notes?: string[] } }
+  | { chainId: number; name: string; ok: true; checkpoint: { block: string; time: string }; body: { facts: Fact[]; exposure?: any; notes?: string[]; signers?: unknown; authorityEpoch?: unknown } }
   | { chainId: number; name: string; ok: false; reason: string };
 
 export type WriterLast = { chainId: number; record: string; writer: string; entry: { cite: Fact["cite"]; seq: string; subject: string } | null };
@@ -279,6 +333,9 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
       coverage: complete
         ? { complete: true }
         : { complete: false, gap: { from: utcOf(cpTime > fromS! ? cpTime : fromS!), to: period!.to }, reason: "the network's checkpoint is before the end of the period" },
+      // S261 ruling 8: who could act, under what authority, at the read's checkpoint, as GET /read served it.
+      ...(n.body.signers !== undefined ? { signers: n.body.signers } : {}),
+      ...(n.body.authorityEpoch !== undefined ? { authorityEpoch: n.body.authorityEpoch } : {}),
       notes: n.body.notes ?? [],
     };
   });
@@ -300,7 +357,11 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
       record: w.record,
       lastIndexedEntry: last,
       coverage: net.coverage,
-      basis: OFFCHAIN_COVERAGE_BASIS,
+      basis: [
+        offChainUpTo(last ? { id: `a:${last.cite.chainId}:${String(last.cite.tx).toLowerCase()}:${last.cite.logIndex}:nablaz:record`, timeUtc: utcOf(last.cite.time) } : null),
+        ...(q.kind === "statement" ? [OFFCHAIN_LATER_ENTRY] : []),
+        OFFCHAIN_COVERAGE_BASIS,
+      ],
     });
   }
   const incomplete = q.kind === "entry" ? [] : sourcesNet.filter((s) => !s.coverage.complete).map((s) => ({ source: `network ${s.chainId} (${s.name})`, ...s.coverage }));
@@ -321,7 +382,9 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
       continue;
     }
     const key = `${a.permission.chainId}:${a.permission.kind}:${a.permission.id}`;
-    if (!groups.has(key)) groups.set(key, { permission: a.permission, setBy: [], exposure: [], actions: [] });
+    // The group names the permission; a policy hash an action also carries stays on that action's own line.
+    const { alsoCites: _also, ...permission } = a.permission;
+    if (!groups.has(key)) groups.set(key, { permission, setBy: [], exposure: [], actions: [] });
     groups.get(key)!.actions.push(a.id);
   }
   for (const g of groups.values()) {
@@ -353,6 +416,7 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
     readAt,
     sources: { networks: sourcesNet, offChain: sourcesOff },
     complete: q.kind === "entry" ? null : incomplete.length === 0,
+    ...(q.kind === "entry" ? { completeNote: ENTRY_NO_PERIOD } : {}),
     ...(q.kind === "entry" ? {} : { incomplete }),
     counts: { actions: actions.length, ids: new Set(actions.map((a) => a.id)).size, groups: groups.size, notDeterminable: undetermined.length },
     groups: [
@@ -371,3 +435,71 @@ export const INSERT_SQL = `insert into ${SAVED_READ_TABLE} (id, body) values ($1
 export const SELECT_SQL = `select body from ${SAVED_READ_TABLE} where id = $1`;
 export const STORAGE_MISSING = "saved reads: storage is not set up here (migrations/s261-0001-saved-reads.sql not run)";
 export const isMissingRelation = (e: unknown) => (e as { code?: string } | null)?.code === "42P01" || /relation .* does not exist/.test(String((e as Error)?.message ?? e));
+
+// ── Storage size (S261 ruling 7): rows are kept for ever, so their size is watched ──
+// Read hourly on the hosted reader (Postgres only); served on /metrics/reader, and sent to Sentry once per UTC day on
+// the reader's existing envelope path (src/r11-report.ts sentryTarget, SENTRY_DSN; no new secret). The event names
+// counts and bytes only: never a subject, an id or a body.
+
+export const STORAGE_SQL = `select count(*)::text as rows, pg_total_relation_size('${SAVED_READ_TABLE}')::text as bytes from ${SAVED_READ_TABLE}`;
+export type SavedReadStorage = { rows: string; bytes: string; at: string } | { missing: true; at: string };
+
+export function savedReadStorageMetrics(x: SavedReadStorage | null): string {
+  if (x === null) return "";
+  if ("missing" in x) return "# saved reads: storage not set up\nnablaz_saved_reads_storage_present 0\n";
+  return [
+    "# HELP nablaz_saved_reads_rows Saved reads stored (public.nablaz_saved_reads; never deleted).",
+    "# TYPE nablaz_saved_reads_rows gauge",
+    `nablaz_saved_reads_rows ${x.rows}`,
+    "# HELP nablaz_saved_reads_bytes pg_total_relation_size of public.nablaz_saved_reads.",
+    "# TYPE nablaz_saved_reads_bytes gauge",
+    `nablaz_saved_reads_bytes ${x.bytes}`,
+    "nablaz_saved_reads_storage_present 1",
+    "",
+  ].join("\n");
+}
+
+/** The daily Sentry event: info, grouped under one fingerprint, the size in tags and extra (alert rules can read either). */
+export function savedReadStorageEvent(x: { rows: string; bytes: string; at: string }, eventId: string) {
+  return {
+    event_id: eventId,
+    level: "info",
+    platform: "node",
+    logger: "saved-read",
+    message: { formatted: `saved reads storage: ${x.rows} rows, ${x.bytes} bytes` },
+    fingerprint: ["saved-reads-storage"],
+    tags: { metric: "saved_reads_storage" },
+    extra: { rows: x.rows, bytes: x.bytes, at: x.at },
+  };
+}
+
+/** Sends the storage event when SENTRY_DSN is set. Never throws; nothing about the DSN or the endpoint is logged. */
+export async function reportSavedReadStorage(x: { rows: string; bytes: string; at: string }, env: Record<string, string | undefined> = process.env, post: typeof fetch = fetch): Promise<boolean> {
+  const target = sentryTarget(env.SENTRY_DSN);
+  if (!target) return false;
+  const eventId = crypto.randomUUID().replace(/-/g, "");
+  const body = [JSON.stringify({ event_id: eventId, sent_at: new Date().toISOString() }), JSON.stringify({ type: "event" }), JSON.stringify(savedReadStorageEvent(x, eventId))].join("\n");
+  try {
+    const r = await post(target.url, {
+      method: "POST",
+      headers: { "content-type": "application/x-sentry-envelope", "x-sentry-auth": `Sentry sentry_version=7, sentry_client=nablaz-reader/1, sentry_key=${target.key}` },
+      body,
+      signal: AbortSignal.timeout(3000),
+    });
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads the size: the row, or `missing` when the table is not there (migration not run). */
+export async function readSavedReadStorage(rowsOf: (sql: string) => Promise<Record<string, unknown>[]>, now = new Date()): Promise<SavedReadStorage> {
+  const at = now.toISOString().replace(/\.\d{3}Z$/, "Z");
+  try {
+    const [r] = await rowsOf(STORAGE_SQL);
+    return { rows: String(r?.rows ?? "0"), bytes: String(r?.bytes ?? "0"), at };
+  } catch (e) {
+    if (isMissingRelation(e)) return { missing: true, at };
+    throw e;
+  }
+}

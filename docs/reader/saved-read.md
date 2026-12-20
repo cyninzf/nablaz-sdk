@@ -16,6 +16,12 @@ Off unless `NABLAZ_SAVED_READ=on`; storage is `migrations/s261-0001-saved-reads.
   `from`/`to`: UTC instants (`YYYY-MM-DDTHH:MM:SSZ`), `to` exclusive; neither given: the previous whole calendar month,
   UTC, before the read time. `entry` (kind entry only): an action id as a statement lists it,
   `a:<chainId>:<tx>:<logIndex>:<source>`.
+- Limits (S261 ruling 7): per client IP, 10 POSTs a minute and 100 a day (429 `{"error": <plain line>}`, `retry-after`);
+  a body of at most 4,096 bytes (413); a period of at most 366 days (400: a longer one is refused whole, never cut). The
+  reader listens on loopback, so the IP is the one the front sets in `x-nablaz-client-ip`; a request without it shares
+  one bucket. Rows are kept for ever: their count and size (`pg_total_relation_size`) are read hourly, served on
+  `/metrics/reader` (`nablaz_saved_reads_rows`, `nablaz_saved_reads_bytes`) and sent to Sentry once a UTC day as an info
+  event fingerprinted `saved-reads-storage`, on the reader's existing envelope path (`SENTRY_DSN`; no new secret).
 - `GET /saved-read/<id>` → the frozen document's bytes: RFC 8785 (JCS) canonical JSON. `id` is their SHA-256, lowercase
   hex, so `curl -s …/saved-read/<id> | sha256sum` prints the id. Rows are never updated or deleted (a trigger refuses both).
 
@@ -26,13 +32,22 @@ dated so the checkpoint block and its time come from one `/status` read. Frozen:
 time; per network its checkpoint (block, time) and coverage; per off-chain writer (an entry placed by the door,
 `nablaz.write/1`, on NablaRecordV3) its last indexed entry; each action's stable id, event time, source reference
 (the log, and a record entry's (record, subject, seq)), the permission it cites, and GET /read's fact unchanged; the
-answer kind; and, for a NablaZ grant, GET /read's exposure block for it (#82) exactly as served.
+answer kind; and, for a NablaZ grant, GET /read's exposure block for it (#82) exactly as served. Per network, the
+subject's `signers` (a key or set id) and `authorityEpoch` (an address), as GET /read served them: who could act, under
+what authority, at the read's checkpoint.
+
+**Entry read.** `period: null`, `complete: null`, `completeNote: "no period: an entry read"`.
+
+**Not saved (v0).** `selfDealing` and `cShare`.
 
 ## Rules (p.13)
 
 - **Grouping.** Each action under the permission it cites, read off its own fact by id: a NablaZ account's GRANT_SET,
   GRANT_REVOKED, PAY or PAY_AUTHORIZED entry, the grant id in writerAuth (#82's rule); any other record entry, an
-  off-chain writer's included, its policyHash and policyVersion; a vault payment, its grant id from logs; a spend
+  off-chain writer's included, its policyHash and policyVersion. Where a grant-citing entry also carries a policy hash,
+  the action's line carries both: the grant as its permission, the policy hash as `alsoCites`, labelled (the group names
+  the grant only). GET /read's `?permission=` still pages record entries by policy hash; accepting the grant id there
+  is a separate follow-up PR; a vault payment, its grant id from logs; a spend
   permission, delegation, their events and payments, the permissionId (a payment whose fact says the link is not proven
   cites none); a redemption, its delegationHash. The permission's own setting fact is kept with its group even when
   set before the period (`beforePeriod`). An action citing none keeps its line in a last group, "not determinable".
@@ -42,5 +57,8 @@ answer kind; and, for a NablaZ grant, GET /read's exposure block for it (#82) ex
   Ties: network, block, log, source.
 - **Completeness.** A network whose checkpoint is before the period's end, or that could not be read, is named in
   `incomplete` with its gap; `complete` is then false. An off-chain writer's coverage is its network's, by recording
-  time. An empty complete period holds zero actions.
+  time, and its `basis` says, in order: "Entries still waiting at the door are not included; this source is complete up
+  to its last recorded entry <id>, <time>." (the reader never reads the door's queue); on a statement, "An entry recorded
+  later about an event inside this period cannot be ruled out." (no time-lock); and why its coverage is its network's.
+  On-chain sources keep checkpoint-based completeness. An empty complete period holds zero actions.
 - **No caps.** Every action in the period; `counts.actions` = `counts.ids`, tested at 2,501.
