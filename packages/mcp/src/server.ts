@@ -19,10 +19,11 @@ export const READ_TOOL = "read_subject";
 /** The tool's display title: top level and annotations.title carry the same string (directory portals read the latter). */
 export const READ_TOOL_TITLE = "Read indexed facts about an address";
 
-/** Two sentences: the source-and-label model and what a nothing-indexed note means. */
+/** Three sentences: the source-and-label model, what a nothing-indexed note means, and the label of NablaZ's own accounts. */
 export const READ_TOOL_DESCRIPTION =
   "Returns every fact the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON: each fact names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
-  "A note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain.";
+  "A note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain. " +
+  "An account NablaZ operates itself is named as NablaZ's own in ownSubject (the address read) or ownCounterparties (another party of a fact), a label NablaZ states that is not itself a fact and changes none.";
 
 /**
  * S256: read_subject pages as GET /read does (packages/reader/src/api/read-page.ts): limit 1..READ_MAX_LIMIT gives the

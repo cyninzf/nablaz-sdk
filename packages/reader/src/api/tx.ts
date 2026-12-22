@@ -35,6 +35,7 @@ import {
   type Fact,
 } from "./read";
 import { withUtc } from "./utc";
+import { withOwnParties } from "./own-subject";
 import { emptyTermsContext, type TermsContext } from "./permission-terms";
 import { READ_TIMEOUT_ERROR, READ_TIMEOUT_HEADER, READ_TIMEOUT_MARK, READ_TOTALS_STOPPED, inPageOrder, parseReadPaging, type PageGroup, type PageRow, type ReadPaging, type ReadTable, type Totals } from "./read-page";
 
@@ -209,7 +210,7 @@ export async function readTx(
     if (facts.length || (ex.totals?.facts ?? 0) > 0) {
       notes.push(TX_SCOPE_NOTE, ...notDeterminableNotes(facts));
       const page = { next: ex.page.next, ...(ex.page.groups ? { groups: ex.page.groups } : {}) };
-      return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), totals: ex.totals, facts: withUtc(facts), ...page, notes } };
+      return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), totals: ex.totals, facts: withUtc(withOwnParties(chainId, facts)), ...page, notes } };
     }
   }
   const facts: TxFact[] = ex.page ? [] : [
@@ -228,7 +229,7 @@ export async function readTx(
     notes.push(TX_SCOPE_NOTE, ...notDeterminableNotes(facts));
     if (x.extras && ex.totals === null) notes.push(READ_TOTALS_STOPPED);
     // No limit: today's answer, unchanged, with totals last (S256).
-    return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), facts: withUtc(facts), notes, ...(x.extras ? { totals: ex.totals } : {}) } };
+    return { status: 200, body: { txHash, chainId, asOfBlock: asOfBlock.toString(), facts: withUtc(withOwnParties(chainId, facts)), notes, ...(x.extras ? { totals: ex.totals } : {}) } };
   }
 
   const base = { txHash, chainId, asOfBlock: asOfBlock.toString(), notes: [TX_SCOPE_NOTE] };
