@@ -637,9 +637,10 @@ describe("HTTP rate limit", () => {
 
 describe("wording", () => {
   const skill = readFileSync(new URL("../../../../plugins/nablaz/skills/read-record/SKILL.md", import.meta.url), "utf8");
-  it("the tool description is at most two sentences and uses none of the banned words", () => {
+  it("the tool description is at most three sentences and uses none of the banned words", () => {
     expect(bannedHits(READ_TOOL_DESCRIPTION)).toEqual([]);
-    expect(READ_TOOL_DESCRIPTION.split(/\.\s/).length).toBeLessThanOrEqual(2);
+    expect(READ_TOOL_DESCRIPTION.split(/\.\s/).length).toBeLessThanOrEqual(3);
+    expect(READ_TOOL_DESCRIPTION).toMatch(/NablaZ's own in ownSubject .* or ownCounterparties/);
   });
   it("the skill uses none of the banned words outside its own list of them", () => {
     const outside = skill.replace(/<!-- banned:start -->[\s\S]*?<!-- banned:end -->/g, "");

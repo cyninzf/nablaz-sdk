@@ -1,7 +1,6 @@
 // NablaZ's own subjects (src/api/own-subject.ts): the label NablaZ states about the accounts it operates, on the
-// subject read, the transaction read and /feed rows (MCP read_subject relays the subject read byte for byte).
+// subject read, the transaction read and /feed rows. The routes themselves are called in own-subject-route.test.ts.
 
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   OWN_SUBJECTS,
@@ -131,16 +130,5 @@ describe("the transaction read", () => {
       expect(body.facts.length).toBe(4);
       expect(ser(body)).not.toContain(OWN_SUBJECT_FIELD);
     }
-  });
-});
-
-describe("routes", () => {
-  const src = readFileSync(new URL("../../src/api/index.ts", import.meta.url), "utf8");
-  it("the subject read (address and 32-byte forms) and /feed apply the list; the tx read applies it in tx.ts", () => {
-    expect(src).toContain("const out = withOwnSubject(chainId, out0);");
-    expect(src).toContain("const k = k0.status === 200 ? { ...k0, body: withOwnSubject(chainId, k0.body) } : k0;");
-    expect(src).toContain("const rows = withOwnSubjects((i) => i.chainId, items);");
-    const tx = readFileSync(new URL("../../src/api/tx.ts", import.meta.url), "utf8");
-    expect(tx.split("facts: withUtc(withOwnSubjects(chainId, facts))").length - 1).toBe(2);
   });
 });

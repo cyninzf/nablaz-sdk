@@ -5,7 +5,7 @@
 // (src/rpc.ts, R-S192-8).
 
 import { Hono } from "hono";
-import { withOwnSubject, withOwnSubjects } from "./own-subject";
+import { withOwnParties, withOwnSubject, withOwnSubjects } from "./own-subject";
 import { db, publicClients } from "ponder:api";
 import {
   accounts,
@@ -782,12 +782,12 @@ async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, 
     const mine = records.filter((r) => onPage.has(r.id));
     const built = new Map(recordFacts(mine, null, cites, await keyTerms(mine)).map((f, i) => [`record_entries:${mine[i]!.id}`, f] as const));
     const facts = inPageOrder(x.page.rows, built);
-    return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, totals: x.totals, signers: signers.displayable ? signers : null, facts: withUtc(facts), ...pageFields(x), notes } };
+    return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, totals: x.totals, signers: signers.displayable ? signers : null, facts: withUtc(withOwnParties(chainId, facts, ref)), ...pageFields(x), notes } };
   }
   const facts = recordFacts(records, null, cites, await keyTerms(records)).sort((x, y) =>
     BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1,
   );
-  return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(facts), notes, totals: x.totals } };
+  return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, signers: signers.displayable ? signers : null, facts: withUtc(withOwnParties(chainId, facts, ref)), notes, totals: x.totals } };
 }
 
 /** Whether NablaRecordV3 is deployed at the read's block (S250 Path A: read from the chain, outside the build id). */
@@ -1258,10 +1258,12 @@ app.get("/read/:chainId/:address", async (c) => {
   const subjectLevel = { selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, ...(epochOut ? { authorityEpoch: epochOut } : {}) };
   // No limit: today's answer, unchanged, with totals last. A page: totals first, then its facts, next and groups, the
   // subject-level blocks on a first page only, and the notes (the page's own on a later page).
+  // NablaZ's own subjects (src/api/own-subject.ts): the label beside `subject`, and on a fact that names one as another
+  // party; any other answer unchanged.
+  const served = withUtc(withOwnParties(chainId, facts, subject));
   const out0 = page
-    ? { subject, chainId, asOfBlock, totals: x.totals, facts: withUtc(facts), ...pageFields(x), ...(full ? subjectLevel : {}), notes }
-    : { subject, chainId, asOfBlock, facts: withUtc(facts), ...subjectLevel, notes, totals: x.totals };
-  // NablaZ's own subjects (src/api/own-subject.ts): the label beside `subject`; any other subject's answer unchanged.
+    ? { subject, chainId, asOfBlock, totals: x.totals, facts: served, ...pageFields(x), ...(full ? subjectLevel : {}), notes }
+    : { subject, chainId, asOfBlock, facts: served, ...subjectLevel, notes, totals: x.totals };
   const out = withOwnSubject(chainId, out0);
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated by the indexed block this whole read was taken at (asOfBlock's own timestamp), never the clock.
