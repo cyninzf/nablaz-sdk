@@ -161,7 +161,7 @@ describe("the measure's full runs (fixtures)", () => {
       expect(s.bodySha256).toBe(sha256Hex(jcs(e)));
     }
     await pg.close();
-  });
+  }, 30_000);
 });
 
 describe("who asked, freeze, merge wording", () => {

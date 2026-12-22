@@ -157,10 +157,14 @@ describe("the caps", () => {
     const wfs = [{ repoId: 1, name: "one", runs: 30, writes: true }];
     const runs = await ingestRun({ ...OPTS, maxRuns: 6, seeds: seed("one") }, { gh: client(fakeGitHub(wfs, lookups(wfs))), x });
     expect(runs).toMatchObject({ runsProcessed: 6, stopped: "run cap 6 reached" });
-    const g = fakeGitHub(wfs, lookups(wfs));
-    const requests = await ingestRun({ ...OPTS, seeds: seed("one") }, { gh: client(g, 9), x });
-    expect(requests.stopped).toContain("request cap 9 reached");
-    expect(g.paths).toHaveLength(9);
+    // Whatever the cap, with four requests in flight: never one more is sent.
+    for (let most = 3; most <= 14; most++) {
+      await x("delete from public.nablaz_public_source_entries");
+      const g = fakeGitHub(wfs, lookups(wfs));
+      const requests = await ingestRun({ ...OPTS, seeds: seed("one") }, { gh: client(g, most), x });
+      expect(requests.stopped).toContain(`request cap ${most} reached`);
+      expect(g.paths).toHaveLength(most);
+    }
   });
 });
 
@@ -175,7 +179,7 @@ describe("what one run reads", () => {
     expect(r).toMatchObject({ entriesWritten: 130, runsProcessed: 130, stopped: null, frame: { writers: 1, sampled: 0 } });
     expect(g.paths.some((p) => p.includes("silent") || p.startsWith("/search/code"))).toBe(false);
   });
-  it("a fixed sample of the others, at most ${SAMPLE_RUNS} runs each, another draw each week; a find is read in full from then on", async () => {
+  it("a fixed sample of the others, at most five runs each, another draw each week; a find is read in full from then on", async () => {
     const all = [...wfs.slice(1), { repoId: 1, name: "writer", runs: 12, writes: true }];
     const touched = (g: { paths: string[] }) => new Set(g.paths.flatMap((p) => /\/repos\/an-org\/([^/]+)\/actions\/workflows/.exec(p)?.[1] ?? []));
     const a = fakeGitHub(all);
@@ -183,9 +187,14 @@ describe("what one run reads", () => {
     expect(ra.frame).toMatchObject({ org: 21, sampled: 6 });
     expect(touched(a).size).toBe(6);
     for (const w of ra.workflowRuns.filter((w) => w.group === "sample")) expect(w.processed).toBe(SAMPLE_RUNS);
-    const b = fakeGitHub(all);
-    await ingestRun({ ...OPTS, window: NEXT, sample: 6 }, { gh: client(b), x });
-    expect([...touched(b)].sort()).not.toEqual([...touched(a)].sort());
+    // The draw is the week's: the same week draws the same workflows, the next week others, from the same 20 silent ones.
+    const draw = async (window: string) => {
+      const g = fakeGitHub(wfs.slice(1));
+      await ingestRun({ ...OPTS, window, sample: 6 }, { gh: client(g), x });
+      return [...touched(g)].filter((n) => n !== "writer").sort();
+    };
+    expect(await draw(WINDOW)).toEqual(await draw(WINDOW));
+    expect(await draw(NEXT)).not.toEqual(await draw(WINDOW));
     // A sample of everything finds the writer; its other runs of the week are read in the same run.
     const c = fakeGitHub(all);
     const rc = await ingestRun({ ...OPTS, sample: 21 }, { gh: client(c), x });
