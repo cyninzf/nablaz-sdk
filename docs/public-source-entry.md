@@ -53,11 +53,13 @@ With the flag off the read route is absent (its path answers as any other unknow
 
 ## Removal
 
-- **Who can ask.** Anyone, about any entry, by its id or URL, at the removal contact.
-- **What happens.** The entry is deleted. A fingerprint of its id and the date stay in a table of their own.
-- **Who can tell.** No route reads that table. A removed entry and one never listed get the same plain not-found, and `/count` says nothing of removals. Only the ingester reads it, so that the run is not listed again.
-- **What it covers.** One run. A later run of the same workflow is a new entry and can still be listed; a removal for a whole repository or organization is not built.
+Anyone can ask, by writing to support@nablaz.io with the entry's id or URL, or the name of what should go. A removal covers one run, one workflow, one repository or one organization, as asked. Everything inside it is deleted and leaves every answer (the number on `/count` follows within about two minutes), and nothing inside it is listed again: not a later run, not a new workflow or repository of a removed organization, and not under a new name. What is beside it stays.
+
+- **What is kept.** Fingerprints of the scope's name and of GitHub's id for it, and the date, in a table of their own. No name and no fact of an entry.
+- **Who can tell.** No route reads that table. Something removed and something never listed get the same bytes, and `/count` says nothing of removals. Only the ingester reads it, and it does not ask GitHub about a removed workflow, repository or organization.
 - **The source deletes it.** The entry then shows "source no longer available" and keeps its fingerprints.
+
+An operator carries it out with `ingest.ts remove <run | workflow | repository | organization> <what>`, which says how many entries went. An entry keeps the name its repository had when it was read, so if the count is lower than expected, the same command takes GitHub's id (`--id`).
 
 ## The ingester
 

@@ -30,7 +30,7 @@ import {
   type RunObs,
 } from "../../src/api/public-source";
 import { counts, entriesOf, entryById, type Exec } from "../../src/api/public-source-store";
-import { PUBLIC_SOURCE_DDL, isTombstoned, migrate, putEntry, removeEntry, setSourceStatus, tombstoneKey } from "../../scripts/public-source/store-write";
+import { PUBLIC_SOURCE_DDL, SCOPES, fingerprints, migrate, placeOf, putEntry, remove, removedScope, setSourceStatus, type Removal, type Scope } from "../../scripts/public-source/store-write";
 import { feedPublicSource, publicSourceCounter, publicSourceRead } from "../../src/api/public-source-routes";
 
 const fx = JSON.parse(readFileSync(new URL("../fixtures/s263-public-source-gh-aw.json", import.meta.url), "utf8")) as {
@@ -279,7 +279,7 @@ describe("removal", () => {
     await putEntry(x, e);
     const d = { enabled: on, exec: x };
     expect((await publicSourceRead(d, e.subject.owner, {}))!.body).toMatchObject({ entries: [{ entry: { id: e.id } }] });
-    expect(await removeEntry(x, e.id)).toEqual({ removed: true, tombstone: tombstoneKey(e.id) });
+    expect(await remove(x, { scope: "run", run: e.id })).toEqual({ scope: "run", entriesRemoved: 1 });
     expect(await entryById(x, e.id)).toBeNull();
     expect(await entriesOf(x, e.subject.owner, null)).toEqual([]);
     expect((await publicSourceRead(d, e.subject.owner, { entry: e.id }))!.status).toBe(404);
@@ -289,9 +289,89 @@ describe("removal", () => {
     expect(Object.keys(tomb[0]!).sort()).toEqual(["key", "removed_at"]);
     expect(JSON.stringify(tomb)).not.toContain(e.subject.owner);
     expect(JSON.stringify(tomb)).not.toContain(String(e.run.id));
-    expect(await isTombstoned(x, e.id)).toBe(true);
-    expect(await putEntry(x, e)).toBe("tombstoned");
+    expect(await removedScope(x, placeOf(e))).toBe("run");
+    expect(await putEntry(x, e)).toBe("removed");
     expect(await counts(x)).toEqual({ entries: 0, actions: 0, outcomes: 0 });
+    await pg.close();
+  });
+});
+
+describe("removal by scope", () => {
+  // One entry, and the same run moved about: another run of the workflow, another workflow of the repository, another
+  // repository of the organization, another organization.
+  const base = built(fx.org.find((o) => buildEntry(o).ok)!);
+  const at = (n: number, p: { path?: string; repo?: string; repoId?: number; owner?: string; ownerId?: number } = {}): PublicSourceEntry => {
+    const e = structuredClone(base);
+    e.id = `gh-aw-run-${n}`;
+    e.run.id = n;
+    e.run.workflowPath = p.path ?? ".github/workflows/one.lock.yml";
+    Object.assign(e.subject, { owner: p.owner ?? "Org-A", ownerId: p.ownerId ?? 11, repo: p.repo ?? "Repo-A", repoId: p.repoId ?? 21 });
+    return e;
+  };
+  const two = ".github/workflows/two.lock.yml";
+  const world = () => [at(1), at(2), at(3, { path: two }), at(4, { repo: "Repo-B", repoId: 22 }), at(5, { owner: "Org-B", ownerId: 12, repo: "Repo-A", repoId: 23 })];
+  const ASKED: Record<Scope, { r: Removal; left: number[]; later: PublicSourceEntry[]; renamed: PublicSourceEntry | null; beside: PublicSourceEntry }> = {
+    run: { r: { scope: "run", run: "gh-aw-run-1" }, left: [2, 3, 4, 5], later: [at(1)], renamed: at(1, { owner: "New", repo: "New" }), beside: at(12) },
+    workflow: { r: { scope: "workflow", repository: "org-a/repo-a", path: ".github/workflows/one.lock.yml" }, left: [3, 4, 5], later: [at(11)], renamed: at(12, { owner: "New", repo: "New" }), beside: at(13, { path: two }) },
+    repository: { r: { scope: "repository", repository: "org-a/repo-a" }, left: [4, 5], later: [at(11), at(12, { path: two })], renamed: at(13, { owner: "Other", ownerId: 99, repo: "New" }), beside: at(14, { repo: "Repo-B", repoId: 22 }) },
+    organization: { r: { scope: "organization", organization: "org-a" }, left: [5], later: [at(11), at(12, { path: two }), at(13, { repo: "Repo-C", repoId: 33 })], renamed: at(14, { owner: "New", repo: "Repo-C", repoId: 33 }), beside: at(15, { owner: "Org-B", ownerId: 12, repo: "Repo-A", repoId: 23 }) },
+  };
+  const ids = async (x: Exec) => (await x("select run_id from public.nablaz_public_source_entries order by run_id")).map((r) => Number(r.run_id));
+  for (const scope of SCOPES)
+    it(`${scope}: what is inside goes and never comes back, later runs and a new name included; what is beside it stays`, async () => {
+      const { r, left, later, renamed, beside } = ASKED[scope];
+      const { x, pg } = await store();
+      for (const e of world()) await putEntry(x, e);
+      expect(await remove(x, r)).toEqual({ scope, entriesRemoved: 5 - left.length });
+      expect(await ids(x)).toEqual(left);
+      for (const e of [...later, renamed!]) {
+        expect(await removedScope(x, placeOf(e)), e.id).toBe(scope);
+        expect(await putEntry(x, e), e.id).toBe("removed");
+      }
+      expect(await ids(x)).toEqual(left);
+      expect(await putEntry(x, beside)).toBe("written");
+      const kept = await x("select * from public.nablaz_public_source_tombstones");
+      expect(kept.map((k) => Object.keys(k).sort())).toEqual(kept.map(() => ["key", "removed_at"]));
+      expect(kept.map((k) => k.key)).toEqual(expect.arrayContaining(fingerprints(scope, placeOf(at(1)))));
+      await pg.close();
+    });
+  for (const scope of ["workflow", "repository", "organization"] as const)
+    it(`${scope}: asked for before anything of it was listed, or by a name its entries do not hold, it still holds once GitHub gives the id`, async () => {
+      const { x, pg } = await store();
+      for (const e of world()) await putEntry(x, e);
+      const asked: Record<typeof scope, Removal> = {
+        workflow: { scope: "workflow", repository: "New-Name/Moved", path: ".github/workflows/one.lock.yml" },
+        repository: { scope: "repository", repository: "New-Name/Moved" },
+        organization: { scope: "organization", organization: "New-Name" },
+      };
+      expect(await remove(x, asked[scope])).toEqual({ scope, entriesRemoved: 0 });
+      expect(await ids(x)).toHaveLength(5);
+      // The next run of it, under the new name, brings the id: refused, and what was stored under the old name goes too.
+      expect(await putEntry(x, at(50, { owner: "New-Name", repo: "Moved" }))).toBe("removed");
+      expect(await ids(x)).toEqual(ASKED[scope].left);
+      expect(await putEntry(x, at(51))).toBe("removed");
+      // With GitHub's id given, at once.
+      const again = await store();
+      for (const e of world()) await putEntry(again.x, e);
+      expect(await remove(again.x, { ...asked[scope], id: scope === "organization" ? 11 : 21 } as Removal)).toEqual({ scope, entriesRemoved: 5 - ASKED[scope].left.length });
+      await pg.close();
+      await again.pg.close();
+    });
+  it("refuses a request that names nothing it could remove, and leaves everything as it was", async () => {
+    const { x, pg } = await store();
+    await putEntry(x, at(1));
+    const bad: Removal[] = [
+      { scope: "run", run: "1" },
+      { scope: "organization", organization: "" },
+      { scope: "organization", organization: "a/b" },
+      { scope: "repository", repository: "org-a" },
+      { scope: "workflow", repository: "org-a/repo-a", path: "" },
+      { scope: "workflow", repository: "org-a/repo-a", path: "one.lock.yml" },
+      { scope: "organization", organization: "org-a", id: 0 },
+    ];
+    for (const r of bad) await expect(remove(x, r), JSON.stringify(r)).rejects.toThrow(/^(not a|--id)/);
+    expect(await ids(x)).toEqual([1]);
+    expect(await x("select * from public.nablaz_public_source_tombstones")).toEqual([]);
     await pg.close();
   });
 });

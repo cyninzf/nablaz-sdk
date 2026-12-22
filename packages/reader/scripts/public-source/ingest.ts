@@ -7,7 +7,10 @@
 //     [--sample 50] [--seed-file <owner/repo path lines: workflows known to write>] \
 //     [--max-entries 5400] [--max-runs 12000] [--max-requests 45000] [--search-gap-ms 3000] [--report out.json]
 //   ... ingest.ts recheck --db <dir>                       (a run answering 404 marks "source no longer available")
-//   ... ingest.ts remove <gh-aw-run-id> --db <dir>        (removal on request; no credential needed)
+//   ... ingest.ts remove run <gh-aw-run-id> --db <dir>    (removal on request; no credential needed)
+//   ... ingest.ts remove workflow <owner/repo> <.github/workflows/file> --db <dir> [--id <GitHub's repository id>]
+//   ... ingest.ts remove repository <owner/repo> --db <dir> [--id <GitHub's repository id>]
+//   ... ingest.ts remove organization <login> --db <dir> [--id <GitHub's organization id>]
 //   ... ingest.ts show <gh-aw-run-id> --db <dir>           (the entry as a visitor reads it; no credential needed)
 //
 // The report holds counts and calls only: no answer of GitHub's, no repository, no login.
@@ -19,7 +22,7 @@ import { entryById, type Exec } from "../../src/api/public-source-store.ts";
 import { credential } from "./credential.ts";
 import { github } from "./github.ts";
 import { DEFAULTS, cap, ingestRun, recheck, windowDays } from "./run.ts";
-import { migrate, removeEntry } from "./store-write.ts";
+import { SCOPES, migrate, remove, type Removal } from "./store-write.ts";
 
 const argv = process.argv.slice(2);
 const cmd = argv[0];
@@ -36,8 +39,19 @@ async function open(dir: string): Promise<{ x: Exec; close: () => Promise<void> 
   return { x, close: () => pg.close() };
 }
 
+/** `remove <scope> <what> [<path>]`, as written on the command line. */
+function removal(): Removal {
+  const [, scope, what = "", path = ""] = argv;
+  const id = opt("id") === undefined ? undefined : cap("id", opt("id")!);
+  if (scope === "run") return { scope, run: what };
+  if (scope === "workflow") return { scope, repository: what, path, id };
+  if (scope === "repository") return { scope, repository: what, id };
+  if (scope === "organization") return { scope, organization: what, id };
+  throw new Error(`remove ${SCOPES.join(" | ")} <what>`);
+}
+
 async function main() {
-  if (!["ingest", "recheck", "remove", "show"].includes(String(cmd))) throw new Error("commands: ingest | remove <id> | recheck | show <id>");
+  if (!["ingest", "recheck", "remove", "show"].includes(String(cmd))) throw new Error("commands: ingest | remove <scope> <what> | recheck | show <id>");
   // Everything that can refuse does so before the database is opened or a request is sent.
   const token = cmd === "ingest" || cmd === "recheck" ? credential() : null;
   const dir = opt("db");
@@ -51,6 +65,7 @@ async function main() {
     sample: cap("sample", opt("sample") ?? DEFAULTS.sample, 0),
     searchGapMs: cap("search-gap-ms", opt("search-gap-ms") ?? 3000),
   };
+  const asked = cmd === "remove" ? removal() : null;
   const seedFile = opt("seed-file");
   const seeds = seedFile
     ? readFileSync(seedFile, "utf8").split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
@@ -61,7 +76,7 @@ async function main() {
     : [];
   const { x, close } = await open(dir);
   try {
-    if (cmd === "remove") console.log(JSON.stringify(await removeEntry(x, argv[1]!)));
+    if (asked) console.log(JSON.stringify(await remove(x, asked)));
     else if (cmd === "show") {
       const s = await entryById(x, argv[1]!);
       console.log(s ? visitorText(JSON.parse(s.body) as PublicSourceEntry, s.sourceStatus) : "no such entry");

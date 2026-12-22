@@ -9,7 +9,7 @@ vi.mock("ponder:api", async () => (await import("./public-source-app.ts")).publi
 import { SERVE_DATED, SERVE_HEADER } from "../../src/api/dated";
 import { FACTS_NOTE, GH_AW_LABEL, INDEPENDENCE, REMOVAL_CONTACT, jcs, sha256Hex } from "../../src/api/public-source";
 import { statusFetch } from "./read-route-harness";
-import { AS_OF, ENTRIES, LISTED, REMOVED_ALONE, REMOVED_ONE, loadApp, newestFirst, sent, type App } from "./public-source-app";
+import { AS_OF, ENTRIES, LISTED, REMOVED_ALONE, REMOVED_ONE, WIDER, loadApp, newestFirst, sent, type App } from "./public-source-app";
 
 type Row = Record<string, any>;
 let app: App;
@@ -79,8 +79,39 @@ describe("GET /read/public-source/:owner", () => {
     const none = await get("/read/public-source/no-such-organization");
     expect(gone.status).toBe(200);
     expect(gone.text.replaceAll(REMOVED_ALONE.subject.owner, "X")).toBe(none.text.replaceAll("no-such-organization", "X"));
-    // The removals table is not in this database at all, and no statement of any route names it.
-    expect(sent.filter((s) => /tombstone/i.test(s))).toEqual([]);
+  });
+  for (const { removal, inside } of WIDER)
+    it(`a removed ${removal.scope}: nothing inside it is in any answer, with the bytes of one never listed; what is beside it stays`, async () => {
+      const gone = ENTRIES.filter(inside);
+      const { owner, repo } = gone[0]!.subject;
+      expect(gone.length).toBeGreaterThan(0);
+      const never = "gh-aw-run-1";
+      for (const e of gone) {
+        const r = await get(`/read/public-source/${owner}?entry=${e.id}`);
+        expect(r.status).toBe(404);
+        expect(r).toEqual(await get(`/read/public-source/${owner}?entry=${never}`));
+        expect(await get(`/read/public-source/${owner}?repo=${e.subject.repo}&entry=${e.id}`)).toEqual(r);
+      }
+      const page = await get(`/read/public-source/${owner}`);
+      const repoPage = await get(`/read/public-source/${owner}?repo=${repo}`);
+      const feed = await get("/feed?limit=50");
+      const count = await counted();
+      expect(feed.body.publicSource.items).toHaveLength(Math.min(50, LISTED.length));
+      expect(count.body.publicSource.entries).toBe(LISTED.length);
+      for (const e of gone) for (const r of [page, repoPage, feed, count]) expect(r.text).not.toContain(String(e.run.id));
+      const same = (r: { text: string }, name: string) => r.text.replaceAll(`"${name}"`, "X");
+      const beside = LISTED.filter((e) => e.subject.owner === owner);
+      expect(page.body.entries.map((v: Row) => v.entry.id)).toEqual(newestFirst(beside));
+      if (removal.scope === "organization") {
+        expect(beside).toEqual([]);
+        expect(same(page, owner)).toBe(same(await get("/read/public-source/no-such-organization"), "no-such-organization"));
+      } else expect(beside.length).toBeGreaterThan(0);
+      if (removal.scope === "workflow") expect(repoPage.body.entries).toHaveLength(1);
+      else expect(same(repoPage, repo)).toBe(same(await get(`/read/public-source/${owner}?repo=no-such-repository`), "no-such-repository"));
+    });
+  it("no route's statement names the removals table, which this database does not have", async () => {
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.filter((s) => /tombstone|removal/i.test(s))).toEqual([]);
   });
 });
 

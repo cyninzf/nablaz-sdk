@@ -13,7 +13,7 @@ import type { Exec } from "../../src/api/public-source-store";
 import { CREDENTIAL_ENV, credential } from "../../scripts/public-source/credential";
 import { github } from "../../scripts/public-source/github";
 import { DEFAULTS, SAMPLE_RUNS, cap, ingestRun, recheck, windowDays, type Options } from "../../scripts/public-source/run";
-import { migrate, removeEntry } from "../../scripts/public-source/store-write";
+import { migrate, remove, type Removal } from "../../scripts/public-source/store-write";
 
 const WINDOW = "2026-12-14..2026-12-20";
 const NEXT = "2026-12-21..2026-12-27";
@@ -24,21 +24,25 @@ const LOCK_TEXT = "SECRET-PROMPT-TEXT";
 const EXTRA = "SECRET-EXTRA-FIELD";
 const RAW = [TEXT, PERSON_LOGIN, LOCK_TEXT, EXTRA];
 
-type Wf = { repoId: number; name: string; runs: number; writes: boolean; owner?: string; ownerType?: string; codeSearchOwnerType?: string; private?: boolean; actor?: string };
+type Wf = { repoId: number; name: string; runs: number; writes: boolean; owner?: string; ownerType?: string; codeSearchOwnerType?: string; private?: boolean; ownerId?: number; file?: string; first?: number; was?: string };
 const LOCK = [`# gh-aw-metadata: {"agent_id":"copilot","compiler_version":"v1"}`, `name: ${LOCK_TEXT}`, "jobs:", "  agent:", "    permissions:", "      contents: read", ""].join("\n");
 const person = { login: PERSON_LOGIN, type: "User", email: EXTRA };
 
-/** A GitHub holding these workflows: every request it gets is kept in `paths`. Run ids are repoId * 1000 + n. */
+/**
+ * A GitHub holding these workflows: every request it gets is kept in `paths`. Run ids are repoId * 1000 + n, from `first`;
+ * a repository with two workflows lists each by its file. `was`: an owner's earlier name, which GitHub still answers to.
+ */
 function fakeGitHub(wfs: Wf[], over: (path: string) => Response | null = () => null) {
   const paths: string[] = [];
+  const fileOf = (w: Wf) => `.github/workflows/${w.file ?? "w.lock.yml"}`;
   const full = (w: Wf) => `${w.owner ?? "an-org"}/${w.name}`;
   const runOf = (w: Wf, n: number) => ({
     id: w.repoId * 1000 + n,
     html_url: `https://github.com/${full(w)}/actions/runs/${w.repoId * 1000 + n}`,
-    event: "issues", conclusion: "success", head_sha: "c".repeat(40), path: ".github/workflows/w.lock.yml",
+    event: "issues", conclusion: "success", head_sha: "c".repeat(40), path: `${fileOf(w)}@refs/heads/main`,
     created_at: "2026-12-15T00:00:00Z", run_started_at: "2026-12-15T00:00:00Z", updated_at: "2026-12-15T00:10:00Z",
     triggering_actor: person, head_commit: { message: EXTRA, author: person }, display_title: EXTRA,
-    repository: { id: w.repoId, name: w.name, private: w.private ?? false, owner: { login: w.owner ?? "an-org", type: w.ownerType ?? "Organization" }, description: EXTRA },
+    repository: { id: w.repoId, name: w.name, private: w.private ?? false, owner: { login: w.owner ?? "an-org", id: w.ownerId ?? 77, type: w.ownerType ?? "Organization" }, description: EXTRA },
   });
   const j = (x: unknown) => new Response(JSON.stringify(x), { status: 200 });
   const f = (async (url: string) => {
@@ -48,10 +52,10 @@ function fakeGitHub(wfs: Wf[], over: (path: string) => Response | null = () => n
     const o = over(p + u.search);
     if (o) return o;
     if (p === "/search/code") {
-      const items = wfs.map((w) => ({ path: ".github/workflows/w.lock.yml", repository: { id: w.repoId, name: w.name, fork: false, owner: { login: w.owner ?? "an-org", type: w.codeSearchOwnerType ?? w.ownerType ?? "Organization" } }, text_matches: EXTRA }));
+      const items = wfs.map((w) => ({ path: fileOf(w), repository: { id: w.repoId, name: w.name, fork: false, owner: { login: w.owner ?? "an-org", id: w.ownerId ?? 77, type: w.codeSearchOwnerType ?? w.ownerType ?? "Organization" } }, text_matches: EXTRA }));
       return j({ total_count: items.length, items: u.searchParams.get("per_page") === "1" ? items.slice(0, 1) : items });
     }
-    const w = wfs.find((x) => p.startsWith(`/repos/${full(x)}/`));
+    const w = wfs.find((x) => [full(x), `${x.was}/${x.name}`].some((n) => p.startsWith(`/repos/${n}/`)) && (!p.includes("/actions/workflows/") || p.includes(`/${x.file ?? "w.lock.yml"}/`)));
     if (p === "/search/issues") {
       const id = Number(/ (\d+) /.exec(u.searchParams.get("q")!)![1]);
       const by = wfs.find((x) => x.repoId === Math.floor(id / 1000))!;
@@ -64,7 +68,7 @@ function fakeGitHub(wfs: Wf[], over: (path: string) => Response | null = () => n
     if (!w) return new Response(TEXT, { status: 404 });
     if (p.endsWith("/runs")) {
       const page = Number(u.searchParams.get("page"));
-      const all = Array.from({ length: w.runs }, (_, n) => runOf(w, n));
+      const all = Array.from({ length: w.runs }, (_, n) => runOf(w, (w.first ?? 0) + n));
       return j({ total_count: w.runs, workflow_runs: all.slice((page - 1) * 100, page * 100) });
     }
     if (p.includes("/contents/")) return new Response(LOCK, { status: 200 });
@@ -91,7 +95,7 @@ const client = (g: { f: typeof fetch }, maxRequests?: number) => github({ token:
 /** A seed file's repository lookups, which the made-up GitHub answers from the workflow itself. */
 const lookups = (wfs: Wf[]) => (p: string) => {
   const w = wfs.find((y) => p === `/repos/${y.owner ?? "an-org"}/${y.name}`);
-  return w ? new Response(JSON.stringify({ id: w.repoId, name: w.name, private: w.private ?? false, owner: { login: w.owner ?? "an-org", type: w.ownerType ?? "Organization" }, description: EXTRA })) : null;
+  return w ? new Response(JSON.stringify({ id: w.repoId, name: w.name, private: w.private ?? false, owner: { login: w.owner ?? "an-org", id: w.ownerId ?? 77, type: w.ownerType ?? "Organization" }, description: EXTRA })) : null;
 };
 const stored = async () => (await x("select id, body from public.nablaz_public_source_entries order by id")).map((r) => ({ id: String(r.id), entry: JSON.parse(String(r.body)) as PublicSourceEntry }));
 
@@ -274,12 +278,65 @@ describe("removal", () => {
     const wfs = [{ repoId: 1, name: "writer", runs: 3, writes: true }];
     const run = () => ingestRun({ ...OPTS, seeds: seed("writer") }, { gh: client(fakeGitHub(wfs, lookups(wfs))), x });
     await run();
-    await removeEntry(x, entryIdOf(1001));
+    await remove(x, { scope: "run", run: entryIdOf(1001) });
     const again = await run();
     expect(again.verdicts).toEqual({ "entry already stored": 2, "refused: removed": 1 });
     expect((await stored()).map((s) => s.id)).toEqual([entryIdOf(1000), entryIdOf(1002)]);
     expect((await x("select * from public.nablaz_public_source_tombstones")).map((r) => Object.keys(r).sort())).toEqual([["key", "removed_at"]]);
   });
+});
+
+describe("removal by scope", () => {
+  const FILE = (f: string) => `.github/workflows/${f}`;
+  // An organization with a repository of two workflows and one more repository; another organization beside it.
+  const world = (week: number, name = "an-org"): Wf[] => [
+    { repoId: 1, name: "a", file: "one.lock.yml", runs: 2, writes: true, owner: name, first: week * 100 },
+    { repoId: 1, name: "a", file: "two.lock.yml", runs: 2, writes: true, owner: name, first: week * 100 + 50 },
+    { repoId: 2, name: "b", runs: 2, writes: true, owner: name, first: week * 100 },
+    { repoId: 3, name: "c", runs: 2, writes: true, owner: "org-beside", ownerId: 78, first: week * 100 },
+  ];
+  const cases: { removal: Removal; keeps: number[]; notAsked: (p: string) => boolean }[] = [
+    { removal: { scope: "workflow", repository: "an-org/a", path: FILE("one.lock.yml") }, keeps: [1050, 1051, 2000, 2001, 3000, 3001], notAsked: (p) => p.includes("one.lock.yml") },
+    { removal: { scope: "repository", repository: "an-org/a" }, keeps: [2000, 2001, 3000, 3001], notAsked: (p) => /^\/repos\/[^/]+\/a(\/|$)/.test(p) },
+    { removal: { scope: "organization", organization: "an-org" }, keeps: [3000, 3001], notAsked: (p) => /^\/repos\/(an-org|renamed-org)\//.test(p) },
+  ];
+  const ids = async () => (await stored()).map((s) => s.entry.run.id).sort((a, b) => a - b);
+  for (const { removal, keeps, notAsked } of cases)
+    it(`a removed ${removal.scope} is never listed again: not its later runs, not by the sample, not from a seed, not under a new name`, async () => {
+      const first = fakeGitHub(world(0));
+      await ingestRun({ ...OPTS, sample: 4 }, { gh: client(first), x });
+      expect(await ids()).toHaveLength(8);
+      await remove(x, removal);
+      expect(await ids()).toEqual(keeps);
+      // A week later there are new runs everywhere: known writers, the sample and a seed file all name the removed scope.
+      const later = keeps.map((n) => n + 100);
+      const g = fakeGitHub(world(1), lookups(world(1)));
+      const r = await ingestRun({ ...OPTS, window: NEXT, sample: 4, seeds: [{ repository: "an-org/a", path: FILE("one.lock.yml") }] }, { gh: client(g), x });
+      expect(await ids()).toEqual([...keeps, ...later].sort((a, b) => a - b));
+      expect(r.verdicts["refused: removed"]).toBeGreaterThan(0);
+      expect(g.paths.filter(notAsked)).toEqual([]); // not even asked for
+      // Another week, and the organization has a new name: the ids still say what it is.
+      const n = fakeGitHub(world(2, "renamed-org").map((w) => (w.owner === "renamed-org" ? { ...w, was: "an-org" } : w)));
+      await ingestRun({ ...OPTS, sample: 4 }, { gh: client(n), x });
+      expect(n.paths.filter(notAsked)).toEqual([]);
+      expect(await ids()).toEqual([...keeps, ...later, ...keeps.map((k) => k + 200)].sort((a, b) => a - b));
+    });
+  it("the command line removes each scope, and says how many entries went", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "ps-"));
+    const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+    const run = (...args: string[]) => spawnSync(process.execPath, ["--experimental-strip-types", "scripts/public-source/ingest.ts", "remove", ...args, "--db", path.join(dir, "db")], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH! } });
+    try {
+      for (const args of [["run", "gh-aw-run-1"], ["workflow", "an-org/a", FILE("one.lock.yml")], ["repository", "an-org/a", "--id", "5"], ["organization", "an-org"]]) {
+        const r = run(...args);
+        expect(r.stderr.replace(/.*ExperimentalWarning.*|\(Use .node --trace-warnings.*/g, "").trim()).toBe("");
+        expect(JSON.parse(r.stdout)).toEqual({ scope: args[0], entriesRemoved: 0 });
+      }
+      expect(run("gh-aw-run-1").stderr).toContain("remove run | workflow | repository | organization <what>");
+      expect(run("workflow", "an-org/a").status).toBe(1);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 90_000);
 });
 
 describe("the later check", () => {

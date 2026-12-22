@@ -28,9 +28,9 @@ export function pickRun(r: any): RunPick {
     conclusion: r.conclusion ?? null,
     createdAt: String(r.created_at),
     headSha: String(r.head_sha),
-    path: String(r.path),
+    path: String(r.path).split("@")[0]!, // GitHub can add the ref the file was read at
     triggeringActor: pickAccount(r.triggering_actor ?? r.actor),
-    repo: { owner: org ? String(r.repository.owner.login) : "", name: org ? String(r.repository.name) : "", id: Number(r.repository?.id ?? 0), ownerType: type },
+    repo: { owner: org ? String(r.repository.owner.login) : "", ownerId: org ? Number(r.repository.owner.id) : 0, name: org ? String(r.repository.name) : "", id: Number(r.repository?.id ?? 0), ownerType: type },
     private: r.repository?.private !== false,
     startedAt: String(r.run_started_at ?? r.created_at),
     updatedAt: String(r.updated_at),

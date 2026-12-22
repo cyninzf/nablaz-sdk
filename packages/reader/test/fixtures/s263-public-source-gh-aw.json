@@ -6,6 +6,7 @@
   {
    "repo": {
     "owner": "github",
+    "ownerId": 9919,
     "name": "gh-aw",
     "id": 1036865607,
     "ownerType": "Organization"
@@ -117,6 +118,7 @@
   {
    "repo": {
     "owner": "github",
+    "ownerId": 9919,
     "name": "gh-aw",
     "id": 1036865607,
     "ownerType": "Organization"
@@ -212,6 +214,7 @@
   {
    "repo": {
     "owner": "githubnext",
+    "ownerId": 89615882,
     "name": "ado-aw",
     "id": 1172852535,
     "ownerType": "Organization"
@@ -301,6 +304,7 @@
   {
    "repo": {
     "owner": "github",
+    "ownerId": 9919,
     "name": "gh-aw-firewall",
     "id": 1077889760,
     "ownerType": "Organization"
@@ -400,6 +404,7 @@
   {
    "repo": {
     "owner": "resq-software",
+    "ownerId": 256408498,
     "name": "viz",
     "id": 1198275750,
     "ownerType": "Organization"
@@ -481,6 +486,7 @@
   {
    "repo": {
     "owner": "drasi-project",
+    "ownerId": 159193111,
     "name": "drasi-server",
     "id": 1044553333,
     "ownerType": "Organization"
@@ -569,6 +575,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "mcp",
     "id": 963038660,
     "ownerType": "Organization"
@@ -668,6 +675,7 @@
   {
    "repo": {
     "owner": "github",
+    "ownerId": 9919,
     "name": "gh-aw",
     "id": 1036865607,
     "ownerType": "Organization"
@@ -769,6 +777,7 @@
   {
    "repo": {
     "owner": "asbplayer",
+    "ownerId": 279422333,
     "name": "asbplayer",
     "id": 314731715,
     "ownerType": "Organization"
@@ -845,6 +854,7 @@
   {
    "repo": {
     "owner": "dotnet",
+    "ownerId": 9141961,
     "name": "msbuild",
     "id": 32051890,
     "ownerType": "Organization"
@@ -933,6 +943,7 @@
   {
    "repo": {
     "owner": "dkhautomation",
+    "ownerId": 338402006,
     "name": "FormTHcopilot",
     "id": 1406597535,
     "ownerType": "Organization"
@@ -1026,6 +1037,7 @@
   {
    "repo": {
     "owner": "thaw-app",
+    "ownerId": 281780541,
     "name": "Thaw",
     "id": 1145374818,
     "ownerType": "Organization"
@@ -1134,6 +1146,7 @@
   {
    "repo": {
     "owner": "opencollective",
+    "ownerId": 13403593,
     "name": "opencollective-frontend",
     "id": 76222279,
     "ownerType": "Organization"
@@ -1230,6 +1243,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "AI-Engineering-Coach",
     "id": 1231291764,
     "ownerType": "Organization"
@@ -1309,6 +1323,7 @@
   {
    "repo": {
     "owner": "github",
+    "ownerId": 9919,
     "name": "gh-aw-mcpg",
     "id": 1114078059,
     "ownerType": "Organization"
@@ -1394,6 +1409,7 @@
   {
    "repo": {
     "owner": "baizhiheizi",
+    "ownerId": 64339840,
     "name": "mixin-builder",
     "id": 1414198938,
     "ownerType": "Organization"
@@ -1480,6 +1496,7 @@
   {
    "repo": {
     "owner": "githubnext",
+    "ownerId": 89615882,
     "name": "gh-aw-test",
     "id": 1054829197,
     "ownerType": "Organization"
@@ -1566,6 +1583,7 @@
   {
    "repo": {
     "owner": "duckduckgo",
+    "ownerId": 342708,
     "name": "Android",
     "id": 78869127,
     "ownerType": "Organization"
@@ -1640,6 +1658,7 @@
   {
    "repo": {
     "owner": "openvinotoolkit",
+    "ownerId": 55443902,
     "name": "openvino_notebooks",
     "id": 346639494,
     "ownerType": "Organization"
@@ -1774,6 +1793,7 @@
   {
    "repo": {
     "owner": "elastic",
+    "ownerId": 6764390,
     "name": "ai-github-actions",
     "id": 1142711363,
     "ownerType": "Organization"
@@ -1860,6 +1880,7 @@
   {
    "repo": {
     "owner": "fsprojects",
+    "ownerId": 6001315,
     "name": "fsharp-automation",
     "id": 1349873770,
     "ownerType": "Organization"
@@ -1935,6 +1956,7 @@
   {
    "repo": {
     "owner": "github",
+    "ownerId": 9919,
     "name": "spec-kit",
     "id": 1042367133,
     "ownerType": "Organization"
@@ -2040,6 +2062,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "frontier-ghcp-ttt-rvas",
     "id": 1362286474,
     "ownerType": "Organization"
@@ -2127,6 +2150,7 @@
   {
    "repo": {
     "owner": "FamilySearch",
+    "ownerId": 727935,
     "name": "pewpew",
     "id": 254659865,
     "ownerType": "Organization"
@@ -2242,6 +2266,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "scope",
     "id": 1315345051,
     "ownerType": "Organization"
@@ -2328,6 +2353,7 @@
   {
    "repo": {
     "owner": "nearaura",
+    "ownerId": 354159242,
     "name": "OnmyojiAutoScript",
     "id": 1450492861,
     "ownerType": "Organization"
@@ -2466,6 +2492,7 @@
   {
    "repo": {
     "owner": "opsmill",
+    "ownerId": 118297816,
     "name": "styrmin",
     "id": 1190764290,
     "ownerType": "Organization"
@@ -2566,6 +2593,7 @@
   {
    "repo": {
     "owner": "github",
+    "ownerId": 9919,
     "name": "gh-aw-mcpg",
     "id": 1114078059,
     "ownerType": "Organization"
@@ -2665,6 +2693,7 @@
   {
    "repo": {
     "owner": "eventua11y",
+    "ownerId": 168209209,
     "name": "eventua11y.com",
     "id": 484564067,
     "ownerType": "Organization"
@@ -2754,6 +2783,7 @@
   {
    "repo": {
     "owner": "adoptium",
+    "ownerId": 67165372,
     "name": "adoptium-support",
     "id": 226167176,
     "ownerType": "Organization"
@@ -2845,6 +2875,7 @@
   {
    "repo": {
     "owner": "EficodeDemoOrg",
+    "ownerId": 135233467,
     "name": "github-copilot-intermediate-webinar",
     "id": 1480719584,
     "ownerType": "Organization"
@@ -2930,6 +2961,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "testfx",
     "id": 65080725,
     "ownerType": "Organization"
@@ -3016,6 +3048,7 @@
   {
    "repo": {
     "owner": "elastic",
+    "ownerId": 6764390,
     "name": "terraform-provider-ec",
     "id": 263585905,
     "ownerType": "Organization"
@@ -3098,6 +3131,7 @@
   {
    "repo": {
     "owner": "opsmill",
+    "ownerId": 118297816,
     "name": "styrmin",
     "id": 1190764290,
     "ownerType": "Organization"
@@ -3188,6 +3222,7 @@
   {
    "repo": {
     "owner": "resq-software",
+    "ownerId": 256408498,
     "name": "dotnet",
     "id": 1333813133,
     "ownerType": "Organization"
@@ -3269,6 +3304,7 @@
   {
    "repo": {
     "owner": "SitoaderOrg",
+    "ownerId": 181100879,
     "name": "ForgeFlow",
     "id": 1395683603,
     "ownerType": "Organization"
@@ -3372,6 +3408,7 @@
   {
    "repo": {
     "owner": "The-weyland-yutani-corporation",
+    "ownerId": 264313301,
     "name": "project-krypto-dog",
     "id": 1189023287,
     "ownerType": "Organization"
@@ -3454,6 +3491,7 @@
   {
    "repo": {
     "owner": "githubnext",
+    "ownerId": 89615882,
     "name": "agentic-ops",
     "id": 1224830290,
     "ownerType": "Organization"
@@ -3530,6 +3568,7 @@
   {
    "repo": {
     "owner": "ruby-gtk-project",
+    "ownerId": 251924429,
     "name": ".github",
     "id": 1355120357,
     "ownerType": "Organization"
@@ -3605,6 +3644,7 @@
   {
    "repo": {
     "owner": "fideus-labs",
+    "ownerId": 183395872,
     "name": "ngff-zarr",
     "id": 541840158,
     "ownerType": "Organization"
@@ -3702,6 +3742,7 @@
   {
    "repo": {
     "owner": "Kong",
+    "ownerId": 962416,
     "name": "kongctl",
     "id": 842083564,
     "ownerType": "Organization"
@@ -3790,6 +3831,7 @@
   {
    "repo": {
     "owner": "kubewarden",
+    "ownerId": 80915497,
     "name": "gateway-protector",
     "id": 1311216298,
     "ownerType": "Organization"
@@ -3883,6 +3925,7 @@
   {
    "repo": {
     "owner": "LTRData",
+    "ownerId": 285069883,
     "name": "SystemTools",
     "id": 398617409,
     "ownerType": "Organization"
@@ -3979,6 +4022,7 @@
   {
    "repo": {
     "owner": "changelog-app",
+    "ownerId": 368456986,
     "name": "changelog",
     "id": 1492411414,
     "ownerType": "Organization"
@@ -4084,6 +4128,7 @@
   {
    "repo": {
     "owner": "PerfectThymeTech",
+    "ownerId": 98260977,
     "name": "allegro",
     "id": 1430241032,
     "ownerType": "Organization"
@@ -4222,6 +4267,7 @@
   {
    "repo": {
     "owner": "dkhautomation",
+    "ownerId": 338402006,
     "name": "FormTHcopilot",
     "id": 1406597535,
     "ownerType": "Organization"
@@ -4304,6 +4350,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "TokenEconomizer",
     "id": 1416442720,
     "ownerType": "Organization"
@@ -4394,6 +4441,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "frontier-agentic-devops-rvas",
     "id": 1271061222,
     "ownerType": "Organization"
@@ -4480,6 +4528,7 @@
   {
    "repo": {
     "owner": "githubnext",
+    "ownerId": 89615882,
     "name": "cracktro",
     "id": 1487537169,
     "ownerType": "Organization"
@@ -4589,6 +4638,7 @@
   {
    "repo": {
     "owner": "primer",
+    "ownerId": 7143434,
     "name": "react",
     "id": 121814210,
     "ownerType": "Organization"
@@ -4691,6 +4741,7 @@
   {
    "repo": {
     "owner": "adoptium",
+    "ownerId": 67165372,
     "name": "containers",
     "id": 380971085,
     "ownerType": "Organization"
@@ -4777,6 +4828,7 @@
   {
    "repo": {
     "owner": "ruby-gtk-project",
+    "ownerId": 251924429,
     "name": ".github",
     "id": 1355120357,
     "ownerType": "Organization"
@@ -4849,6 +4901,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "scope",
     "id": 1315345051,
     "ownerType": "Organization"
@@ -4933,6 +4986,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "apm",
     "id": 1059472549,
     "ownerType": "Organization"
@@ -5014,6 +5068,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "vstest",
     "id": 62774726,
     "ownerType": "Organization"
@@ -5119,6 +5174,7 @@
   {
    "repo": {
     "owner": "microsoft",
+    "ownerId": 6154722,
     "name": "waza",
     "id": 1168847385,
     "ownerType": "Organization"
@@ -5209,6 +5265,7 @@
   {
    "repo": {
     "owner": "SkylineCommunications",
+    "ownerId": 92541380,
     "name": "Skyline.DataMiner.Dev.Utils.Solutions.MediaOps.Plan",
     "id": 911248275,
     "ownerType": "Organization"
@@ -5302,6 +5359,7 @@
   {
    "repo": {
     "owner": "dotnet",
+    "ownerId": 9141961,
     "name": "msbuild",
     "id": 32051890,
     "ownerType": "Organization"
@@ -5400,6 +5458,7 @@
   {
    "repo": {
     "owner": "The-weyland-yutani-corporation",
+    "ownerId": 264313301,
     "name": "meme-sticker-e-commerce-store",
     "id": 1385623955,
     "ownerType": "Organization"

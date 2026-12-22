@@ -13,7 +13,7 @@ import { buildEntry, entryIdOf } from "../../src/api/public-source.ts";
 import { counts, type Exec } from "../../src/api/public-source-store.ts";
 import { CredentialRefused, RequestCap, SecondaryLimit, type GitHub } from "./github.ts";
 import { observeRun, pickRun, sourceGone, type RunPick } from "./observe.ts";
-import { isStored, isTombstoned, knownWriters, putEntry, setSourceStatus } from "./store-write.ts";
+import { isStored, knownWriters, putEntry, removedScope, setSourceStatus, type Place } from "./store-write.ts";
 import type { PublicSourceEntry } from "../../src/api/public-source.ts";
 
 export const MAX_WINDOW_DAYS = 7;
@@ -21,7 +21,7 @@ export const DEFAULTS = { maxEntries: 5400, maxRuns: 12_000, maxRequests: 45_000
 export const SAMPLE_RUNS = 5;
 const AT_ONCE = 4;
 
-export type Workflow = { owner: string; repo: string; repoId: number; path: string };
+export type Workflow = Omit<Place, "runId">;
 export type Options = { window: string; maxEntries: number; maxRuns: number; sample: number; seeds?: { repository: string; path: string }[] };
 
 /** The window's days, or a refusal: YYYY-MM-DD..YYYY-MM-DD, both days included, at most MAX_WINDOW_DAYS. */
@@ -82,7 +82,7 @@ async function frame(gh: GitHub) {
       const items = await search(size, `per_page=100&page=${page}`, (b) =>
         (b.items as any[]).map((it) => {
           const o = it.repository.owner.type === "Organization";
-          return { key: `${it.repository.id}:${it.path}`, use: String(it.path).endsWith(".lock.yml") && !it.repository.fork, wf: o ? { owner: String(it.repository.owner.login), repo: String(it.repository.name), repoId: Number(it.repository.id), path: String(it.path) } : null };
+          return { key: `${it.repository.id}:${it.path}`, use: String(it.path).endsWith(".lock.yml") && !it.repository.fork, wf: o ? { owner: String(it.repository.owner.login), ownerId: Number(it.repository.owner.id), repo: String(it.repository.name), repoId: Number(it.repository.id), path: String(it.path) } : null };
         }),
       );
       for (const it of items) {
@@ -109,6 +109,7 @@ async function frame(gh: GitHub) {
 
 type Stat = { group: "writer" | "sample"; runsInWindow: number; processed: number; entries: number };
 class Stop extends Error {}
+const REMOVED = "refused: removed";
 
 export async function ingestRun(o: Options, d: { gh: GitHub; x: Exec }) {
   windowDays(o.window);
@@ -126,11 +127,13 @@ export async function ingestRun(o: Options, d: { gh: GitHub; x: Exec }) {
   let stopped: string | null = null;
   const frameInfo = { org: 0, person: 0, sampled: 0, writers: 0 };
 
+  /** Inside a removed workflow, repository or organization, by what is known before a run is read. */
+  const removed = async (wf: Workflow) => (await removedScope(x, { ...wf, runId: 0 })) !== null;
   const verdict = async (run: RunPick) => {
     if (run.repo.ownerType !== "Organization") return { v: "refused: person-owned repository" };
     if (run.private) return { v: "refused: not a public repository" };
     const id = entryIdOf(run.id);
-    if (await isTombstoned(x, id)) return { v: "refused: removed" };
+    if (await removedScope(x, { runId: run.id, owner: run.repo.owner, ownerId: run.repo.ownerId, repo: run.repo.name, repoId: run.repo.id, path: run.path })) return { v: REMOVED };
     if (await isStored(x, id)) return { v: "entry already stored" };
     const b = buildEntry(await observeRun(gh, run));
     return b.ok ? { v: "entry", entry: b.entry } : { v: `refused: ${b.refused}: ${b.reason.split(";")[0]}` };
@@ -151,11 +154,14 @@ export async function ingestRun(o: Options, d: { gh: GitHub; x: Exec }) {
         let v = s.value.v;
         if (s.value.entry) {
           if (written >= o.maxEntries) v = "not written: entry cap";
-          else if ((await putEntry(x, s.value.entry)) === "written") {
-            v = "entry written";
-            written++;
-            stat.entries++;
-          } else v = "entry already stored";
+          else {
+            const put = await putEntry(x, s.value.entry);
+            v = put === "written" ? "entry written" : put === "removed" ? REMOVED : "entry already stored";
+            if (put === "written") {
+              written++;
+              stat.entries++;
+            }
+          }
         }
         add(v);
       }
@@ -166,6 +172,7 @@ export async function ingestRun(o: Options, d: { gh: GitHub; x: Exec }) {
   /** A workflow's completed runs in the window: all of them (GitHub lists at most 1,000), or `most` drawn from the first 100. */
   const workflow = async (wf: Workflow, group: Stat["group"], most?: number) => {
     if (written >= o.maxEntries) throw new Stop(`entry cap ${o.maxEntries} reached`);
+    if (await removed(wf)) return add(REMOVED); // nothing is asked of GitHub about it
     const stat: Stat = { group, runsInWindow: 0, processed: 0, entries: 0 };
     for (let page = 1; page <= 10; page++) {
       const r = await gh.read(
@@ -190,7 +197,12 @@ export async function ingestRun(o: Options, d: { gh: GitHub; x: Exec }) {
   const seeds: Workflow[] = [];
   try {
     for (const s of o.seeds ?? []) {
-      const r = await gh.read(`/repos/${s.repository}`, (b) => (b.owner.type === "Organization" && b.private === false ? { owner: String(b.owner.login), repo: String(b.name), repoId: Number(b.id) } : "refused"), { keep: true });
+      const [owner, repo] = s.repository.split("/");
+      if (await removed({ owner: owner ?? "", ownerId: 0, repo: repo ?? "", repoId: 0, path: s.path })) {
+        add(REMOVED);
+        continue;
+      }
+      const r = await gh.read(`/repos/${s.repository}`, (b) => (b.owner.type === "Organization" && b.private === false ? { owner: String(b.owner.login), ownerId: Number(b.owner.id), repo: String(b.name), repoId: Number(b.id) } : "refused"), { keep: true });
       if (r.value === "refused") add("seed refused: person-owned or not public");
       else if (r.value) seeds.push({ ...r.value, path: s.path });
       else add("seed not readable");
@@ -201,7 +213,11 @@ export async function ingestRun(o: Options, d: { gh: GitHub; x: Exec }) {
       Object.assign(frameInfo, { org: f.org.length, person: f.person });
       const known = new Set((await writers()).map(key));
       const others = f.org.filter((w) => !known.has(key(w))).sort((a, b) => a.repoId - b.repoId || a.path.localeCompare(b.path));
-      const drawn = shuffle(others, `public-source:sample:${o.window}`).slice(0, o.sample);
+      const drawn: Workflow[] = [];
+      for (const w of shuffle(others, `public-source:sample:${o.window}`)) {
+        if (drawn.length >= o.sample) break;
+        if (!(await removed(w))) drawn.push(w);
+      }
       frameInfo.sampled = drawn.length;
       for (const w of drawn) await workflow(w, "sample", SAMPLE_RUNS);
     }

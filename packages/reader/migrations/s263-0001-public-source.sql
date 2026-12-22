@@ -3,12 +3,14 @@
 -- NOT RUN by the PR that adds it: an operator runs it on the reader's database only when the feature is turned on
 -- (NABLAZ_PUBLIC_SOURCE=on). The same statements are PUBLIC_SOURCE_DDL in scripts/public-source/store-write.ts (the
 -- tests and the hand-run ingester run them from there); a test checks the two stay equal.
--- The second table holds removals: a fingerprint and a date. Only the ingester reads it; no route does.
+-- The second table holds removals (a run, a workflow, a repository or an organization): fingerprints and a date. Only the
+-- ingester reads it; no route does.
 
 create table if not exists public.nablaz_public_source_entries (
   id text primary key check (id ~ '^gh-aw-run-[0-9]{1,20}$'),
   source text not null check (source = 'gh-aw'),
   owner text not null,
+  owner_id bigint not null,
   repo text not null,
   repo_id bigint not null,
   owner_type text not null check (owner_type = 'Organization'),

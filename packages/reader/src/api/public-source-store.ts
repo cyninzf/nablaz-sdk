@@ -1,7 +1,7 @@
 // The public-source entries as the reader serves them: reads only, plain SQL with $n parameters, run through an Exec the
 // caller gives (Ponder's handle in src/api/index.ts, PGlite in the tests). Everything that writes, and the table of
 // removals, is the ingester's (scripts/public-source/store-write.ts): no route reads that table, so no answer can tell
-// an entry that was removed from one that was never listed.
+// what was removed (a run, a workflow, a repository or an organization) from what was never listed.
 
 import type { StoredEntry } from "./public-source.ts";
 

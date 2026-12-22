@@ -1,13 +1,13 @@
 // The reader's own app (read-route-harness.ts) over a database that also holds the public-source store, filled from the
-// fixtures, for the route tests with the flag on and off. Two entries are removed before anything is read, and the
-// removals table is then dropped: a route that reads it fails. Every statement the database gets is kept. Not a test
+// fixtures, for the route tests with the flag on and off. Two runs, a workflow, a repository and an organization are
+// removed before anything is read, and the removals table is then dropped: a route that reads it fails. Every statement the database gets is kept. Not a test
 // file itself.
 
 import { readFileSync } from "node:fs";
 import { CHAINS } from "../../src/chains.ts";
 import { buildEntry, type PublicSourceEntry, type RunObs } from "../../src/api/public-source.ts";
 import type { Exec } from "../../src/api/public-source-store.ts";
-import { TOMBSTONES, migrate, putEntry, removeEntry } from "../../scripts/public-source/store-write.ts";
+import { TOMBSTONES, migrate, putEntry, remove, type Removal } from "../../scripts/public-source/store-write.ts";
 import { harness, ponderApi } from "./read-route-harness.ts";
 import { SCHEMA, addr, externalPaymentRow, hash, insert, recordRow, vaultPaymentRow } from "./search-db.ts";
 
@@ -17,7 +17,13 @@ const perOwner = (o: string) => ENTRIES.filter((e) => e.subject.owner === o).len
 /** Removed: the only entry of its organization, and one of an organization that keeps others. */
 export const REMOVED_ALONE = ENTRIES.find((e) => perOwner(e.subject.owner) === 1)!;
 export const REMOVED_ONE = ENTRIES.find((e) => perOwner(e.subject.owner) > 1)!;
-export const LISTED = ENTRIES.filter((e) => e !== REMOVED_ALONE && e !== REMOVED_ONE);
+/** The wider removals, each with its neighbours: what is inside goes, what is beside it stays. */
+export const WIDER: { removal: Exclude<Removal, { scope: "run" }>; inside: (e: PublicSourceEntry) => boolean }[] = [
+  { removal: { scope: "workflow", repository: "dotnet/msbuild", path: ".github/workflows/dreaming.agent.lock.yml" }, inside: (e) => e.subject.repo === "msbuild" && e.run.workflowPath.endsWith("/dreaming.agent.lock.yml") },
+  { removal: { scope: "repository", repository: "microsoft/scope" }, inside: (e) => e.subject.owner === "microsoft" && e.subject.repo === "scope" },
+  { removal: { scope: "organization", organization: "githubnext" }, inside: (e) => e.subject.owner === "githubnext" },
+];
+export const LISTED = ENTRIES.filter((e) => e !== REMOVED_ALONE && e !== REMOVED_ONE && !WIDER.some((w) => w.inside(e)));
 export const newestFirst = (es: PublicSourceEntry[]) =>
   es.slice().sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt) || (a.id < b.id ? 1 : -1)).map((e) => e.id);
 
@@ -31,7 +37,8 @@ export async function publicSourceApi() {
   const x: Exec = async (text, params) => (await pg.query(text, params as unknown[])).rows as Record<string, unknown>[];
   await migrate(x);
   for (const e of ENTRIES) await putEntry(x, e);
-  for (const e of [REMOVED_ALONE, REMOVED_ONE]) await removeEntry(x, e.id);
+  for (const e of [REMOVED_ALONE, REMOVED_ONE]) await remove(x, { scope: "run", run: e.id });
+  for (const w of WIDER) await remove(x, w.removal);
   await pg.exec(`drop table ${TOMBSTONES}`);
   // The record itself: a few rows, and what /count waits for (Ponder's own two tables: ready, and each chain's checkpoint).
   const T0 = BigInt(Date.parse("2026-12-15T12:00:00Z") / 1000);

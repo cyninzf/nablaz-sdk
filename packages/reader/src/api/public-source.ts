@@ -85,7 +85,7 @@ export type PrObs = {
   url: string;
 };
 export type RunObs = {
-  repo: { owner: string; name: string; id: number; ownerType: string };
+  repo: { owner: string; ownerId: number; name: string; id: number; ownerType: string };
   run: { id: number; url: string; event: string; conclusion: string | null; createdAt: string; headSha: string; path: string; triggeringActor: Account };
   /** The lock file at the run's commit: its URL, SHA-256 and size, and the facts parsed from it (never its text). */
   lock: { url: string; sha256: string; bytes: number; facts: LockFacts } | null;
@@ -214,7 +214,7 @@ export type PublicSourceEntry = {
     workflowRevision: { path: string; commit: string; url: string; sha256: string };
     terms: string;
   };
-  subject: { kind: "github repository (organization-owned)"; owner: string; repo: string; repoId: number; url: string };
+  subject: { kind: "github repository (organization-owned)"; owner: string; ownerId: number; repo: string; repoId: number; url: string };
   occurredAt: string;
   /** When NablaZ read the source, UTC (ISO 8601, ending in Z). */
   readAt: string;
@@ -337,7 +337,7 @@ export function buildEntry(o: RunObs): Built {
       workflowRevision: { path: o.run.path, commit: o.run.headSha, url: lockUrl, sha256: o.lock!.sha256 },
       terms: SOURCE_TERMS,
     },
-    subject: { kind: "github repository (organization-owned)", owner: o.repo.owner, repo: o.repo.name, repoId: o.repo.id, url: repoUrl },
+    subject: { kind: "github repository (organization-owned)", owner: o.repo.owner, ownerId: o.repo.ownerId, repo: o.repo.name, repoId: o.repo.id, url: repoUrl },
     occurredAt: o.run.createdAt,
     readAt,
     run: { id: o.run.id, url: o.run.url, workflowPath: o.run.path, headSha: o.run.headSha, event: o.run.event, conclusion: o.run.conclusion },
