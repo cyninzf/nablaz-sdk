@@ -35,6 +35,7 @@ import { isV3Row, notDeterminableNotes, paymentFacts, railFacts, recordFacts, re
 import { permissionIdOf as permissionIdOfRow } from "./feed";
 import { subjectOf, type TxSubject } from "./tx";
 import { withUtc } from "./utc";
+import { withOwnParties } from "./own-subject";
 import { GRANT_NOT_IN_SEARCH, emptyTermsContext, type TermsContext } from "./permission-terms";
 
 export const SEARCH_ENV = "NABLAZ_SEARCH";
@@ -486,7 +487,8 @@ export function searchBody(q: SearchQuery, asOf: Map<number, bigint>, sel: Searc
     query: q.echo,
     chains: q.chains,
     asOfBlock: Object.fromEntries(q.chains.map((c) => [String(c), asOf.get(c)!.toString()])),
-    facts: withUtc(facts),
+    // NablaZ's own accounts (src/api/own-subject.ts): the label on a fact about one, or naming one as another party.
+    facts: withUtc(withOwnParties((f) => f.cite.chainId, facts)),
     more: sel.more,
     notes,
   };
