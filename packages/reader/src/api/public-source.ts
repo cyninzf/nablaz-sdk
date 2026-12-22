@@ -1,11 +1,11 @@
-// S263 phase 1: PUBLIC-SOURCE ENTRIES (docs/public-source-entry.md; CTO rulings on sdk #85). A public-source entry is
+// S263 phase 1: PUBLIC-SOURCE ENTRIES (docs/public-source-entry.md). A public-source entry is
 // what a stranger can read and re-check about one agent run from public data alone, labelled with its source and never
 // presented as signed by the owner. Phase 1 holds GitHub Agentic Workflows runs only, and only FULL entries: who asked
 // (a), the agent and the account it acted under (b), the permission the workflow publishes (c), the action (d) and its
 // outcome and who accepted it (e), every one read. A run with any of them not read is no entry (it is counted by the
-// ingester, never stored). A run in a person-owned repository is never an entry (ruling 5 ii).
+// ingester, never stored). A run in a person-owned repository is never an entry.
 //
-// Frozen at write (ruling 3): ids, public URLs and SHA-256 fingerprints (the lock file at the run's commit; each cited
+// Frozen at write: ids, public URLs and SHA-256 fingerprints (the lock file at the run's commit; each cited
 // output's body as GitHub served it), with the time read. No content: no code, no text of an issue, a PR or a comment.
 // The entry document is canonical JSON (RFC 8785, JCS) and its SHA-256 is kept beside it. If the source later answers
 // 404 the entry shows "source no longer available" and keeps its fingerprints.
@@ -37,10 +37,10 @@ export type PublicSourceFactKind = (typeof PUBLIC_SOURCE_FACT_KINDS)[number];
 /** The permission shape for (c): what the workflow file publishes, as facts. Not a labels.ts shape (those decode caveats). */
 export const PUBLISHED_PERMISSION_SHAPE = "published permission";
 
-// Ruling 2: a scheduled run asks through the organization's committed workflow, never the account that last set the schedule.
+// A scheduled run asks through the organization's committed workflow, never the account that last set the schedule.
 export const ASKED_BY_WORKFLOW = "the organization, through its committed workflow";
 export const PERSON = "a person's account (counted, not named)";
-// Ruling 4.
+// The merge wording.
 export const MERGED_THROUGH_AGENT = "merged through the agent's account";
 export const MERGED_BY_PERSON = "a person's account with merge rights (counted, not named)";
 export const NO_ACCEPTANCE = "no acceptance step: the output is live once posted";

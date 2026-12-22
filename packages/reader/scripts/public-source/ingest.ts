@@ -5,11 +5,11 @@
 //     --db <pglite dir> --window 2026-12-14..2026-12-20 [--seed-file <owner/repo path lines>] \
 //     [--max-entries 500] [--max-runs 3000] [--max-requests 20000] [--per-workflow 5] [--search-gap-ms 3000] [--report out.json]
 //   ... ingest.ts remove <gh-aw-run-id> --db <dir>        (removal on request: entry gone, tombstone kept)
-//   ... ingest.ts recheck --db <dir>                       (ruling 3: a run answering 404 marks "source no longer available")
+//   ... ingest.ts recheck --db <dir>                       (a run answering 404 marks "source no longer available")
 //   ... ingest.ts show <gh-aw-run-id> --db <dir>           (the entry as a visitor reads it)
 //
 // Frame (window mode): GitHub code search for compiled agentic workflows ("gh-aw-metadata", .lock.yml), split by size
-// under the 1,000-result cap; ORGANIZATION-owned only (a person-owned workflow is counted and dropped at once, ruling 5 ii).
+// under the 1,000-result cap; ORGANIZATION-owned only (a person-owned workflow is counted and dropped at once).
 // The workflows are shuffled by seed 263; for each, the completed runs created in the window (first 100), of which at
 // most --per-workflow are drawn by seed. Every run's verdict is tallied (entry written, or the refusal reason); the
 // report holds counts, calls and per-workflow run totals (for the run-weighted yield), never a person's login.

@@ -1,6 +1,6 @@
 -- S263 phase 1: PUBLIC-SOURCE ENTRIES (src/api/public-source.ts, src/api/public-source-store.ts). In public, outside
 -- Ponder's build schema, so a reindex or a new build id never drops it (as public.nablaz_saved_reads, S261).
--- NOT RUN by the PR that adds it: an operator runs it on the reader's database only when the CTO turns the feature on
+-- NOT RUN by the PR that adds it: an operator runs it on the reader's database only when the feature is turned on
 -- (NABLAZ_PUBLIC_SOURCE=on) after the legal read. Until then every public-source read answers 503.
 -- The same statements are PUBLIC_SOURCE_DDL in src/api/public-source-store.ts (the tests and the hand-run ingester's
 -- PGlite database run them from there); a test checks the two stay equal.

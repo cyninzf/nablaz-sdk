@@ -113,7 +113,7 @@ describe("the measure's full runs (fixtures)", () => {
     // The measure read these 59 as full in Dec; a re-observation can lose an output (deleted, edited) — counted, not hidden.
     expect(entries).toBeGreaterThanOrEqual(Math.floor(fx.org.length * 0.9));
   });
-  it("refuses all 104 person-owned full runs (ruling 5 ii)", () => {
+  it("refuses all 104 person-owned full runs", () => {
     const tmpl = fx.org[0]!;
     for (let i = 0; i < fx.personOwnedFull; i++) {
       const o: RunObs = { ...tmpl, repo: { owner: "(person-owned)", name: "(not stored)", id: 0, ownerType: "User" } };
@@ -139,7 +139,7 @@ describe("the measure's full runs (fixtures)", () => {
   });
 });
 
-describe("rulings 2-4", () => {
+describe("who asked, freeze, merge wording", () => {
   const sched = fx.org.find((o) => o.run.event === "schedule" && buildEntry(o).ok);
   it("a scheduled run: asked by the organization through its committed workflow, citing the lock file at the run's commit", () => {
     expect(sched).toBeDefined();

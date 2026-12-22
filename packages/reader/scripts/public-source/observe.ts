@@ -92,7 +92,7 @@ async function prOutcome(gh: GitHub, full: string, n: number): Promise<PrObs | n
   };
 }
 
-/** Ruling 3's later check: does the source still answer? The run answering 404 (or 410): gone. */
+/** The later check: does the source still answer? The run answering 404 (or 410): gone. */
 export async function sourceGone(gh: GitHub, e: { subject: { owner: string; repo: string }; run: { id: number }; freeze: { outputs: { url: string }[] } }): Promise<boolean> {
   const r = await gh.json(`/repos/${e.subject.owner}/${e.subject.repo}/actions/runs/${e.run.id}`);
   return r.status === 404 || r.status === 410;

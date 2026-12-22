@@ -1,6 +1,6 @@
 // S263 phase 1: the public-source store (migrations/s263-0001-public-source.sql). Plain SQL with $n parameters, run
 // through an Exec the caller gives: PGlite in the tests and in the hand-run ingester (scripts/public-source/), Ponder's
-// handle in the served reader (src/api/index.ts, reads only). Removal (CTO ruling): an entry id in, the entry gone from
+// handle in the served reader (src/api/index.ts, reads only). Removal: an entry id in, the entry gone from
 // every read, a tombstone kept with no facts (only tombstoneKey(id)), so a later ingest of the same run is refused.
 
 import { ENTRY_ID, jcs, sha256Hex, tombstoneKey, type PublicSourceEntry, type StoredEntry } from "./public-source.ts";
@@ -75,7 +75,7 @@ export async function removeEntry(x: Exec, id: string): Promise<{ removed: boole
   }
 }
 
-/** Ruling 3: a source answering 404 later marks the entry; its frozen body and fingerprints are kept. */
+/** A source answering 404 later marks the entry; its frozen body and fingerprints are kept. */
 export async function setSourceStatus(x: Exec, id: string, gone: boolean, at: string) {
   await x(`update ${ENTRIES} set source_status = $2, status_at = $3 where id = $1`, [id, gone ? "source no longer available" : "available", at]);
 }
