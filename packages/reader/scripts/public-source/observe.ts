@@ -3,13 +3,12 @@
 // find the run's link and to fingerprint them (SHA-256); no text leaves this function.
 
 import { createHash } from "node:crypto";
-import { parseLock, type Account, type OutputObs, type PrObs, type RunObs } from "../../src/api/public-source.ts";
+import { NEVER_RAN, parseLock, type Account, type OutputObs, type PrObs, type RunObs } from "../../src/api/public-source.ts";
 import type { GitHub } from "./github.ts";
 
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 const acct = (u: any): Account => (u && u.login ? { login: String(u.login), type: String(u.type ?? "") } : null);
-/** Conclusions of a run that never reached its agent: no output can cite it, so no call is spent on it. */
-export const NEVER_RAN = new Set(["skipped", "cancelled", "startup_failure", "action_required"]);
+export { NEVER_RAN };
 
 export type Workflow = { owner: string; repo: string; repoId: number; ownerType: string; path: string };
 

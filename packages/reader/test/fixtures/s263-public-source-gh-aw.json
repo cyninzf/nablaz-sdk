@@ -1,0 +1,5566 @@
+{
+ "about": "S263 measure: organization-owned full gh-aw runs re-observed (persons reduced to a class; no output text); person-owned full runs counted only",
+ "personOwnedFull": 104,
+ "missing": [],
+ "org": [
+  {
+   "repo": {
+    "owner": "github",
+    "name": "gh-aw",
+    "id": 1036865607,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48883014149,
+    "url": "https://github.com/github/gh-aw/actions/runs/48883014149",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-11T21:49:18Z",
+    "headSha": "e8594384e8642f70882749c9e12ad6edf9c643ab",
+    "path": ".github/workflows/duplicate-code-detector.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/github/gh-aw/blob/e8594384e8642f70882749c9e12ad6edf9c643ab/.github/workflows/duplicate-code-detector.lock.yml",
+    "sha256": "b0b584e2969ac032a2615eff41e535c7b788c9472a710103167a5433c5754d20",
+    "bytes": 198695,
+    "facts": {
+     "engine": "pi",
+     "compiler": null,
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "evals": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "push_evals_state": {
+       "contents": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 3,
+       "draft": true
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {},
+      "request_continuation": {
+       "max": 1
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 87401,
+     "id": 6954979167,
+     "commentId": null,
+     "url": "https://github.com/github/gh-aw/pull/87401",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "1cb845e94b5d6c46555c41dc409e4c3797147a4f3a8697b869acf3217b435179"
+    }
+   ],
+   "pr": {
+    "number": 87401,
+    "id": 5783802344,
+    "state": "merged",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": {
+     "login": "(person, not named)",
+     "type": "User"
+    },
+    "checkRuns": 130,
+    "checkConclusions": {
+     "skipped": 24,
+     "success": 76
+    },
+    "requiredChecks": null,
+    "url": "https://github.com/github/gh-aw/pull/87401"
+   },
+   "readAt": "2026-12-22T02:39:27.972Z"
+  },
+  {
+   "repo": {
+    "owner": "github",
+    "name": "gh-aw",
+    "id": 1036865607,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47071196146,
+    "url": "https://github.com/github/gh-aw/actions/runs/47071196146",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-03T08:56:50Z",
+    "headSha": "1baeaa0d7194db4a84458a54b462178d6528df5d",
+    "path": ".github/workflows/engine-conformance-opencode.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/github/gh-aw/blob/1baeaa0d7194db4a84458a54b462178d6528df5d/.github/workflows/engine-conformance-opencode.lock.yml",
+    "sha256": "6cc151021bcddfd3808dd2e62bfdae1980a7617e54199d0f97bb1147d3dc8c31",
+    "bytes": 157656,
+    "facts": {
+     "engine": "opencode",
+     "compiler": null,
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "write",
+       "id-token": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "safe_outputs": {
+       "actions": "write",
+       "contents": "write",
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 78341,
+     "id": null,
+     "commentId": 7373070180,
+     "url": "https://github.com/github/gh-aw/issues/78341#issuecomment-7373070180",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "f026fd17833d0adb01fe95a3075191615fb3b6b362d897076caecbc42920b793"
+    },
+    {
+     "kind": "comment on an issue",
+     "number": 78341,
+     "id": null,
+     "commentId": 7373117526,
+     "url": "https://github.com/github/gh-aw/issues/78341#issuecomment-7373117526",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "1bf1f093c5dc31947092a9aee0f16408951f7f38d36ed48de002f94c89b6c7f8"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:29.917Z"
+  },
+  {
+   "repo": {
+    "owner": "githubnext",
+    "name": "ado-aw",
+    "id": 1172852535,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45366991604,
+    "url": "https://github.com/githubnext/ado-aw/actions/runs/45366991604",
+    "event": "pull_request",
+    "conclusion": "success",
+    "createdAt": "2026-11-24T09:37:40Z",
+    "headSha": "33df11a39e52b3406915c8607d293be21f27537b",
+    "path": ".github/workflows/review-compiler-contract.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/githubnext/ado-aw/blob/33df11a39e52b3406915c8607d293be21f27537b/.github/workflows/review-compiler-contract.lock.yml",
+    "sha256": "0fd77cf106a612454a4707a0f7694b2a61127e9be50dfca5400f8b8fea46a126",
+    "bytes": 151824,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.86.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "evals": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "push_evals_state": {
+       "contents": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request_review_comment": null,
+      "submit_pull_request_review": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on a pull request",
+     "number": 2510,
+     "id": null,
+     "commentId": 7127686170,
+     "url": "https://github.com/githubnext/ado-aw/pull/2510#issuecomment-7127686170",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "87a9e1090183727c731fb87526c5a677202f2e07564cb776ce246e126c655547"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:32.099Z"
+  },
+  {
+   "repo": {
+    "owner": "github",
+    "name": "gh-aw-firewall",
+    "id": 1077889760,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48147775590,
+    "url": "https://github.com/github/gh-aw-firewall/actions/runs/48147775590",
+    "event": "pull_request",
+    "conclusion": "failure",
+    "createdAt": "2026-12-08T19:55:35Z",
+    "headSha": "f73713de7a002c1621d2dbed9389cd705e88ea69",
+    "path": ".github/workflows/smoke-cloud-hypervisor.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/github/gh-aw-firewall/blob/f73713de7a002c1621d2dbed9389cd705e88ea69/.github/workflows/smoke-cloud-hypervisor.lock.yml",
+    "sha256": "429358d1e9147b5363d65e1509aecd63eec95b2e9d48a26e32a2b1008cc3dae6",
+    "bytes": 162962,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.8",
+     "strict": null,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "verify_token_usage": {
+       "contents": "read"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1,
+       "target": "triggering"
+      },
+      "add_labels": {
+       "max": 1,
+       "allowed": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on a pull request",
+     "number": 12923,
+     "id": null,
+     "commentId": 7529357895,
+     "url": "https://github.com/github/gh-aw-firewall/pull/12923#issuecomment-7529357895",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "49f053ca2be8dab7956ed0a4b52c62b134bc95adc0173bf52eab86fbb4eb1f7b"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:35.279Z"
+  },
+  {
+   "repo": {
+    "owner": "resq-software",
+    "name": "viz",
+    "id": 1198275750,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48478501588,
+    "url": "https://github.com/resq-software/viz/actions/runs/48478501588",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-12-10T05:18:13Z",
+    "headSha": "9fa59ecfbe15d598fd5d663500d868d50dced47b",
+    "path": ".github/workflows/duplicate-code-detector.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/resq-software/viz/blob/9fa59ecfbe15d598fd5d663500d868d50dced47b/.github/workflows/duplicate-code-detector.lock.yml",
+    "sha256": "f474870e101f3b02565f70a7c17834bfe6201dd61d37e6018f6be84b0571a7da",
+    "bytes": 119276,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 3
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 329,
+     "id": 6912847899,
+     "commentId": null,
+     "url": "https://github.com/resq-software/viz/issues/329",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "543d658d6a3966d8226cc124473cadcb1c8b493f76dabc0ec8cdd71e6a4035a8"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:39.295Z"
+  },
+  {
+   "repo": {
+    "owner": "drasi-project",
+    "name": "drasi-server",
+    "id": 1044553333,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48434627391,
+    "url": "https://github.com/drasi-project/drasi-server/actions/runs/48434627391",
+    "event": "pull_request",
+    "conclusion": "failure",
+    "createdAt": "2026-12-09T23:52:58Z",
+    "headSha": "a8e782b86e05c29ce9dfdfddbd0f5ead21b77a58",
+    "path": ".github/workflows/validate-yaml-snippets.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/drasi-project/drasi-server/blob/a8e782b86e05c29ce9dfdfddbd0f5ead21b77a58/.github/workflows/validate-yaml-snippets.lock.yml",
+    "sha256": "e057706129dc061ea7867f3a532beb62b926cc271f358c0768d0e13f1faf1d0e",
+    "bytes": 126661,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "build_validation": {
+       "contents": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 257,
+     "id": 6908831972,
+     "commentId": null,
+     "url": "https://github.com/drasi-project/drasi-server/issues/257",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "d4c9c451c1577f48a4dba336323c80bafa71dc3ffb280a4ce75a76107df5af45"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:40.834Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "mcp",
+    "id": 963038660,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46309933889,
+    "url": "https://github.com/microsoft/mcp/actions/runs/46309933889",
+    "event": "issues",
+    "conclusion": "success",
+    "createdAt": "2026-11-29T21:03:13Z",
+    "headSha": "0d78308e957d633e6aa4f122a80549464704d2d6",
+    "path": ".github/workflows/issue-triage-agent.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/mcp/blob/0d78308e957d633e6aa4f122a80549464704d2d6/.github/workflows/issue-triage-agent.lock.yml",
+    "sha256": "005626885944276fe81ddf07649589a19b9aa613cbb9a9b927efcc6517476aa0",
+    "bytes": 147340,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.0.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1
+      },
+      "add_labels": {
+       "max": 10
+      },
+      "create_report_incomplete_issue": {
+       "max": 1
+      },
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {
+       "max": 1
+      },
+      "report_missing_data": {},
+      "report_missing_tool": {},
+      "set_issue_field": {
+       "max": 2
+      },
+      "set_issue_type": {
+       "max": 1
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 4248,
+     "id": null,
+     "commentId": 7262622162,
+     "url": "https://github.com/microsoft/mcp/issues/4248#issuecomment-7262622162",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "0176c031a2f69383fa40410c4ab564e83bef7188cdd3987acee12d5b7894435e"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:43.786Z"
+  },
+  {
+   "repo": {
+    "owner": "github",
+    "name": "gh-aw",
+    "id": 1036865607,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49511867080,
+    "url": "https://github.com/github/gh-aw/actions/runs/49511867080",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-15T09:49:52Z",
+    "headSha": "53e8736cddf51f81b6bed75a02e9ecbdb281965d",
+    "path": ".github/workflows/prompt-clustering-analysis.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/github/gh-aw/blob/53e8736cddf51f81b6bed75a02e9ecbdb281965d/.github/workflows/prompt-clustering-analysis.lock.yml",
+    "sha256": "b1fffd09429892d4fec9acd3ccfd618871ffc85c687b2c469a8e30cd5b9e5f62",
+    "bytes": 219324,
+    "facts": {
+     "engine": "pi",
+     "compiler": null,
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "write",
+       "id-token": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "actions": "write",
+       "contents": "write",
+       "discussions": "write",
+       "issues": "write"
+      },
+      "update_cache_memory": {
+       "actions": "write",
+       "contents": "read"
+      },
+      "work_queue_schedule": {
+       "actions": "read",
+       "contents": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_discussion": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {},
+      "upload_asset": {
+       "max": 5
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 88972,
+     "id": 7023302879,
+     "commentId": null,
+     "url": "https://github.com/github/gh-aw/issues/88972",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "060dcc262222963e546b3c00464d8fb69d62b0afa183d1954f9e8d69a00a9ccb"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:47.075Z"
+  },
+  {
+   "repo": {
+    "owner": "asbplayer",
+    "name": "asbplayer",
+    "id": 314731715,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47930095065,
+    "url": "https://github.com/asbplayer/asbplayer/actions/runs/47930095065",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-07T22:04:59Z",
+    "headSha": "3e734dfdb951c921ba9a6407641ad8cb815bee39",
+    "path": ".github/workflows/docs-drift.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/asbplayer/asbplayer/blob/3e734dfdb951c921ba9a6407641ad8cb815bee39/.github/workflows/docs-drift.lock.yml",
+    "sha256": "b257ca34ff72dec15175e8f9b4dea6c204f2a1e0f38a7f59bce3bb17d4388b3c",
+    "bytes": 109278,
+    "facts": {
+     "engine": "codex",
+     "compiler": "v0.93.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": "read-all",
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 1582,
+     "id": 6857248737,
+     "commentId": null,
+     "url": "https://github.com/asbplayer/asbplayer/issues/1582",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "1736e35f7e73fb8abc1d411fa9bde8cf8df67b58a94f0439c59a585aeaa3d612"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:49.797Z"
+  },
+  {
+   "repo": {
+    "owner": "dotnet",
+    "name": "msbuild",
+    "id": 32051890,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46384014013,
+    "url": "https://github.com/dotnet/msbuild/actions/runs/46384014013",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-11-30T08:42:33Z",
+    "headSha": "1d203d62a171e4b19b4323ec06dd000233687b61",
+    "path": ".github/workflows/close-stale-prs.agent.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/dotnet/msbuild/blob/1d203d62a171e4b19b4323ec06dd000233687b61/.github/workflows/close-stale-prs.agent.lock.yml",
+    "sha256": "ea96b65a62d05bf808880c4fecf503aa10a4715e85401ee623cdd572a47e108f",
+    "bytes": 175295,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 30
+      },
+      "close_pull_request": {
+       "max": 25
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 15721,
+     "id": 6692400229,
+     "commentId": null,
+     "url": "https://github.com/dotnet/msbuild/issues/15721",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "3bcdc680534f70bd9d245137d614e1d3fb895435cb1e4555dff4d8690604e792"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:53.887Z"
+  },
+  {
+   "repo": {
+    "owner": "dkhautomation",
+    "name": "FormTHcopilot",
+    "id": 1406597535,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45329845321,
+    "url": "https://github.com/dkhautomation/FormTHcopilot/actions/runs/45329845321",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-11-24T04:56:41Z",
+    "headSha": "e62fd1dc8cbeed5d6a96655b6ada2a3a58c09b3d",
+    "path": ".github/workflows/learning-hub-updater.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/dkhautomation/FormTHcopilot/blob/e62fd1dc8cbeed5d6a96655b6ada2a3a58c09b3d/.github/workflows/learning-hub-updater.lock.yml",
+    "sha256": "3b6472d02d4952b1bd7bf93b64a75ec3e232e1a62e8e1044efdad93c5d57dda4",
+    "bytes": 128635,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "close_pull_request": {
+       "max": 5,
+       "target": "*"
+      },
+      "create_pull_request": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "push_to_pull_request_branch": {
+       "target": "*"
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 119,
+     "id": 6574971166,
+     "commentId": null,
+     "url": "https://github.com/dkhautomation/FormTHcopilot/issues/119",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "8f5c54bf1df83a1601bbde2bd353c5820477597af5026f5620634f0332537784"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:55.848Z"
+  },
+  {
+   "repo": {
+    "owner": "thaw-app",
+    "name": "Thaw",
+    "id": 1145374818,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47121742980,
+    "url": "https://github.com/thaw-app/Thaw/actions/runs/47121742980",
+    "event": "issues",
+    "conclusion": "success",
+    "createdAt": "2026-12-03T14:00:14Z",
+    "headSha": "87584bab544e74b8c4f7116c65303a0f1dbdb0c6",
+    "path": ".github/workflows/issue-triage.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/thaw-app/Thaw/blob/87584bab544e74b8c4f7116c65303a0f1dbdb0c6/.github/workflows/issue-triage.lock.yml",
+    "sha256": "56938a195728e64e06b832206c3edc6b9fd1b780d0c148bd57e74372fe16f0e7",
+    "bytes": 149975,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.0.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1
+      },
+      "add_labels": {
+       "max": 7,
+       "allowed": 29
+      },
+      "close_issue": {
+       "max": 1
+      },
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {},
+      "set_issue_field": {
+       "max": 1
+      },
+      "set_issue_type": {
+       "max": 1,
+       "allowed": 3
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 1766,
+     "id": null,
+     "commentId": 7380875930,
+     "url": "https://github.com/thaw-app/Thaw/issues/1766#issuecomment-7380875930",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "41c8f79e2435b019e03eeb9ed2a1dd44324e1a0f4d2173184338a1e05d7e1be7"
+    },
+    {
+     "kind": "comment on an issue",
+     "number": 1766,
+     "id": null,
+     "commentId": 7382832222,
+     "url": "https://github.com/thaw-app/Thaw/issues/1766#issuecomment-7382832222",
+     "author": {
+      "login": "(person, not named)",
+      "type": "User"
+     },
+     "bodySha256": "482a8aca9775650e83658de7e6e3e74aacff9514aff6ed89ae676446bf23d1db"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:39:58.853Z"
+  },
+  {
+   "repo": {
+    "owner": "opencollective",
+    "name": "opencollective-frontend",
+    "id": 76222279,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 50616035600,
+    "url": "https://github.com/opencollective/opencollective-frontend/actions/runs/50616035600",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-12-20T10:55:36Z",
+    "headSha": "69892d882defedb8bd366819a09124553e98d417",
+    "path": ".github/workflows/i18n-translate-fr.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/opencollective/opencollective-frontend/blob/69892d882defedb8bd366819a09124553e98d417/.github/workflows/i18n-translate-fr.lock.yml",
+    "sha256": "b3919e968feffa6c052f7bcfafc54c20d426443ae5f0e34b2ed9364410f8fd1c",
+    "bytes": 185187,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "none",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "evals": {
+       "contents": "read"
+      },
+      "push_evals_state": {
+       "contents": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": false
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "post-slack-summary": {},
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 13009,
+     "id": 7135683886,
+     "commentId": null,
+     "url": "https://github.com/opencollective/opencollective-frontend/issues/13009",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "cb243719e122ec2fe086f7792cb26d5cd8cff7059a6a16167b96cc08034b09c1"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:02.151Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "AI-Engineering-Coach",
+    "id": 1231291764,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49722108437,
+    "url": "https://github.com/microsoft/AI-Engineering-Coach/actions/runs/49722108437",
+    "event": "issues",
+    "conclusion": "failure",
+    "createdAt": "2026-12-16T04:55:18Z",
+    "headSha": "f8117e9a53ddbcf09b7ddc4fa079d09b310c32ed",
+    "path": ".github/workflows/issue-triage.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/AI-Engineering-Coach/blob/f8117e9a53ddbcf09b7ddc4fa079d09b310c32ed/.github/workflows/issue-triage.lock.yml",
+    "sha256": "eb60b90f9dc76bb8a81184669bb7055bde2ce720289c13ac0cbb7cf041731141",
+    "bytes": 99631,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.79.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": "read-all",
+      "conclusion": {
+       "contents": "read",
+       "discussions": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "read",
+       "discussions": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": null,
+      "close_issue": null,
+      "add_labels": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 426,
+     "id": 7044128164,
+     "commentId": null,
+     "url": "https://github.com/microsoft/AI-Engineering-Coach/issues/426",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "bbd426505a551c935af515a6519f742c5284c5f13429b5dd75a5f903557a888b"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:04.941Z"
+  },
+  {
+   "repo": {
+    "owner": "github",
+    "name": "gh-aw-mcpg",
+    "id": 1114078059,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48250000540,
+    "url": "https://github.com/github/gh-aw-mcpg/actions/runs/48250000540",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-09T07:12:14Z",
+    "headSha": "da53ff27ab8490354854320b64cb9b9c9b832382",
+    "path": ".github/workflows/go-fan.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/github/gh-aw-mcpg/blob/da53ff27ab8490354854320b64cb9b9c9b832382/.github/workflows/go-fan.lock.yml",
+    "sha256": "f278d97db4dee6cb23accf375377e75003f22c0b86755cd1040676d783106ec5",
+    "bytes": 139391,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "discussions": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 18218,
+     "id": 6889750953,
+     "commentId": null,
+     "url": "https://github.com/github/gh-aw-mcpg/issues/18218",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "08c23a1d9486b6e5c8c3662e9045151e5fc69085ff3e88e393193d9e76a24150"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:07.961Z"
+  },
+  {
+   "repo": {
+    "owner": "baizhiheizi",
+    "name": "mixin-builder",
+    "id": 1414198938,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 44907061859,
+    "url": "https://github.com/baizhiheizi/mixin-builder/actions/runs/44907061859",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-11-21T13:04:58Z",
+    "headSha": "4338e8dde644e51341e5aa95c5d7144a27b537c0",
+    "path": ".github/workflows/keep-skill-current.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/baizhiheizi/mixin-builder/blob/4338e8dde644e51341e5aa95c5d7144a27b537c0/.github/workflows/keep-skill-current.lock.yml",
+    "sha256": "5978078e5096e33bce53fb9210fbdac7d5ace08c43f101910612439018c52ec8",
+    "bytes": 152096,
+    "facts": {
+     "engine": "claude",
+     "compiler": "v1.0.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": false
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 9,
+     "id": 6529427427,
+     "commentId": null,
+     "url": "https://github.com/baizhiheizi/mixin-builder/issues/9",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "b295b0ac1fa37c5601d078aa78cb6a2f7d7e1af6bf047c9e05d41877119f0f73"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:10.913Z"
+  },
+  {
+   "repo": {
+    "owner": "githubnext",
+    "name": "gh-aw-test",
+    "id": 1054829197,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45948650934,
+    "url": "https://github.com/githubnext/gh-aw-test/actions/runs/45948650934",
+    "event": "workflow_dispatch",
+    "conclusion": "failure",
+    "createdAt": "2026-11-27T05:55:25Z",
+    "headSha": "b860f6407e72c0a5039d7a3bd58b1bd8e0bf37c9",
+    "path": ".github/workflows/test-copilot-push-to-pull-request-branch-no-fallback.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/githubnext/gh-aw-test/blob/b860f6407e72c0a5039d7a3bd58b1bd8e0bf37c9/.github/workflows/test-copilot-push-to-pull-request-branch-no-fallback.lock.yml",
+    "sha256": "4f564131f38f90ea24e861c07b089227ba610c4ab4f234d80a8e90f46b920bce",
+    "bytes": 111731,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "read"
+      }
+     },
+     "safeOutputs": {
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "push_to_pull_request_branch": {
+       "target": "${GH_AW_INPUT_PULL_REQUEST_NUMBER}"
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 32565,
+     "id": null,
+     "commentId": 7211088867,
+     "url": "https://github.com/githubnext/gh-aw-test/issues/32565#issuecomment-7211088867",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "83b913571011368d9f3cd220e678aa13127389d9ac4ece2b561824461472ad77"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:13.832Z"
+  },
+  {
+   "repo": {
+    "owner": "duckduckgo",
+    "name": "Android",
+    "id": 78869127,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45943434057,
+    "url": "https://github.com/duckduckgo/Android/actions/runs/45943434057",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-11-27T05:02:49Z",
+    "headSha": "8c092af846381aabb92f5f5a770af792a9724030",
+    "path": ".github/workflows/android-maintenance-worker.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/duckduckgo/Android/blob/8c092af846381aabb92f5f5a770af792a9724030/.github/workflows/android-maintenance-worker.lock.yml",
+    "sha256": "02d1f8f3962e60de46b632e547646d53584da368d661ed21ab98c50ae03da0b1",
+    "bytes": 72621,
+    "facts": {
+     "engine": "claude",
+     "compiler": "v0.64.4",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 8693,
+     "id": null,
+     "commentId": 7210326584,
+     "url": "https://github.com/duckduckgo/Android/issues/8693#issuecomment-7210326584",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "4092a800bc56a6cf3ad88125c20b6e79f3ca26d85c7963d451ed6fbc857a1a59"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:17.188Z"
+  },
+  {
+   "repo": {
+    "owner": "openvinotoolkit",
+    "name": "openvino_notebooks",
+    "id": 346639494,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46351749312,
+    "url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46351749312",
+    "event": "workflow_run",
+    "conclusion": "success",
+    "createdAt": "2026-11-30T04:12:17Z",
+    "headSha": "b464d9830c6c6eb9ae3c15adfa1dbb0a0e09bcb5",
+    "path": ".github/workflows/nightly-issue-remediator.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/openvinotoolkit/openvino_notebooks/blob/b464d9830c6c6eb9ae3c15adfa1dbb0a0e09bcb5/.github/workflows/nightly-issue-remediator.lock.yml",
+    "sha256": "9c2202ce65e54b17afef305fccb9e5fb15b6e6cd16ee111cebef572e6e004d3c",
+    "bytes": 209959,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": "read-all",
+      "collect_nightly_failures": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "push_repo_memory": {
+       "contents": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 5
+      },
+      "create_pull_request": {
+       "max": 3,
+       "draft": true
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "push_repo_memory": {},
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 3948,
+     "id": 6688795543,
+     "commentId": null,
+     "url": "https://github.com/openvinotoolkit/openvino_notebooks/issues/3948",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "5a015aab406f488096687798a95b6dd5f9924a7749ea11da2d073ee7cf96710a"
+    },
+    {
+     "kind": "issue opened",
+     "number": 3946,
+     "id": 6688794932,
+     "commentId": null,
+     "url": "https://github.com/openvinotoolkit/openvino_notebooks/issues/3946",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "7fc5d12d5c7eb9a2952e880738c7aa1fb3713d63d8a44a9040536d96227b1aaf"
+    },
+    {
+     "kind": "issue opened",
+     "number": 3947,
+     "id": 6688795232,
+     "commentId": null,
+     "url": "https://github.com/openvinotoolkit/openvino_notebooks/issues/3947",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "34d9d3e76dbe5dc2953b6008552b1e1ce1ad600277a7b7f0070bcd2858bb3f7f"
+    },
+    {
+     "kind": "issue opened",
+     "number": 3945,
+     "id": 6688794643,
+     "commentId": null,
+     "url": "https://github.com/openvinotoolkit/openvino_notebooks/issues/3945",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "f6ead46f5a5a175d48ee6b20fe69c0f6645b6b7633595fe7f4b08c172ff0d94a"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:20.337Z"
+  },
+  {
+   "repo": {
+    "owner": "elastic",
+    "name": "ai-github-actions",
+    "id": 1142711363,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45843336399,
+    "url": "https://github.com/elastic/ai-github-actions/actions/runs/45843336399",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-11-26T14:52:17Z",
+    "headSha": "8b371d5f8026fed254576428cb2a4a944a698228",
+    "path": ".github/workflows/agent-deep-dive.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/elastic/ai-github-actions/blob/8b371d5f8026fed254576428cb2a4a944a698228/.github/workflows/agent-deep-dive.lock.yml",
+    "sha256": "3f822e9c6da077387da4c5677bcbef76f315bd8500545340c2dcd4112be455f7",
+    "bytes": 163549,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.92.5",
+     "strict": null,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 2568,
+     "id": 6629411994,
+     "commentId": null,
+     "url": "https://github.com/elastic/ai-github-actions/issues/2568",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "22560e987feb7f923bfe80d2a22bcc6a589bb7322d518b565c4c367bc5a90885"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:23.020Z"
+  },
+  {
+   "repo": {
+    "owner": "fsprojects",
+    "name": "fsharp-automation",
+    "id": 1349873770,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45550298858,
+    "url": "https://github.com/fsprojects/fsharp-automation/actions/runs/45550298858",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-11-25T04:57:59Z",
+    "headSha": "199945ab34433a3ec257e35e1fd30577a89ae350",
+    "path": ".github/workflows/msbuild-quality-review.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/fsprojects/fsharp-automation/blob/199945ab34433a3ec257e35e1fd30577a89ae350/.github/workflows/msbuild-quality-review.lock.yml",
+    "sha256": "fb0127038d9f2c3bf2e0fe12fc8a2c449d568bae54130b5cb9b3e7088858a612",
+    "bytes": 91348,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.76.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": "read-all",
+      "conclusion": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": null,
+      "create_issue": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 20,
+     "id": null,
+     "commentId": 7153354223,
+     "url": "https://github.com/fsprojects/fsharp-automation/issues/20#issuecomment-7153354223",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "3c525853266c182dd12d066f8854e0aa9f0b1ce459e2eb4469569f14a2d44695"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:25.948Z"
+  },
+  {
+   "repo": {
+    "owner": "github",
+    "name": "spec-kit",
+    "id": 1042367133,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49313453096,
+    "url": "https://github.com/github/spec-kit/actions/runs/49313453096",
+    "event": "issues",
+    "conclusion": "success",
+    "createdAt": "2026-12-14T14:48:24Z",
+    "headSha": "425e9b14305d3e19547f36b9371c849c96fe6a74",
+    "path": ".github/workflows/add-community-extension.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/github/spec-kit/blob/425e9b14305d3e19547f36b9371c849c96fe6a74/.github/workflows/add-community-extension.lock.yml",
+    "sha256": "97a0f7199fe9e587687e8ff595f485c0c0c9e15a9a998a68f2917552e150a222",
+    "bytes": 136678,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.7",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 2
+      },
+      "add_labels": {
+       "max": 3,
+       "allowed": 4
+      },
+      "create_pull_request": {
+       "max": 1,
+       "draft": true
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "remove_labels": {
+       "allowed": 2
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 5843,
+     "id": 7003602483,
+     "commentId": null,
+     "url": "https://github.com/github/spec-kit/pull/5843",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "2d09fbb638a2735ce09fcfc76a182146dcb76ec732b73c22765def3f77f9e352"
+    }
+   ],
+   "pr": {
+    "number": 5843,
+    "id": 5824002849,
+    "state": "merged",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": {
+     "login": "(person, not named)",
+     "type": "User"
+    },
+    "checkRuns": 16,
+    "checkConclusions": {
+     "success": 15,
+     "skipped": 1
+    },
+    "requiredChecks": null,
+    "url": "https://github.com/github/spec-kit/pull/5843"
+   },
+   "readAt": "2026-12-22T02:40:29.083Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "frontier-ghcp-ttt-rvas",
+    "id": 1362286474,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46614600936,
+    "url": "https://github.com/microsoft/frontier-ghcp-ttt-rvas/actions/runs/46614600936",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-01T09:15:10Z",
+    "headSha": "e4d1b96afa01720b460720ba31196744edcf7d62",
+    "path": ".github/workflows/plan.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/frontier-ghcp-ttt-rvas/blob/e4d1b96afa01720b460720ba31196744edcf7d62/.github/workflows/plan.lock.yml",
+    "sha256": "1526405412268e522e5ad404c59801567792aabd72bd612557f5c22205386c7d",
+    "bytes": 109165,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.86.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "actions": "read",
+       "attestations": "read",
+       "checks": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "deployments": "read",
+       "issues": "read",
+       "models": "read",
+       "packages": "read",
+       "pages": "read",
+       "pull-requests": "read",
+       "repository-projects": "read",
+       "security-events": "read",
+       "statuses": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 25,
+     "id": 6716850992,
+     "commentId": null,
+     "url": "https://github.com/microsoft/frontier-ghcp-ttt-rvas/issues/25",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "853bdd9dde225ed7d912d53164a4ff7c0de5234205f0650430867af833d286cd"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:33.220Z"
+  },
+  {
+   "repo": {
+    "owner": "FamilySearch",
+    "name": "pewpew",
+    "id": 254659865,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46682985355,
+    "url": "https://github.com/FamilySearch/pewpew/actions/runs/46682985355",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-01T15:45:48Z",
+    "headSha": "14c0ce760ea4c73b49d08dd3ff2aae17df7898d1",
+    "path": ".github/workflows/sync-scripting-agent.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/FamilySearch/pewpew/blob/14c0ce760ea4c73b49d08dd3ff2aae17df7898d1/.github/workflows/sync-scripting-agent.lock.yml",
+    "sha256": "2075f5aea3429c2d6a45b4f9bf282dce2026227bc27b61d8a7cf8abe4225f4cf",
+    "bytes": 135520,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 2
+      },
+      "create_report_incomplete_issue": {},
+      "mark_pull_request_as_ready_for_review": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "push_to_pull_request_branch": {
+       "target": "triggering"
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on a pull request",
+     "number": 449,
+     "id": null,
+     "commentId": 7317231878,
+     "url": "https://github.com/FamilySearch/pewpew/pull/449#issuecomment-7317231878",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "9e3774216bf1336db225992ca8f98a44fdc9f5df1c428d84edff2095368bcd24"
+    },
+    {
+     "kind": "comment on a pull request",
+     "number": 449,
+     "id": null,
+     "commentId": 7317232616,
+     "url": "https://github.com/FamilySearch/pewpew/pull/449#issuecomment-7317232616",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "4d81d9b53eec502f672661a5a0f35d71ee581f97367af5edbbe9a4795b5efece"
+    },
+    {
+     "kind": "comment on a pull request",
+     "number": 449,
+     "id": null,
+     "commentId": 7317233976,
+     "url": "https://github.com/FamilySearch/pewpew/pull/449#issuecomment-7317233976",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "6a3911190618356d203f6393882871ea3b9e9cc9bab871b2da0136bbc9f81257"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:34.933Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "scope",
+    "id": 1315345051,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 50455672000,
+    "url": "https://github.com/microsoft/scope/actions/runs/50455672000",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-19T06:41:07Z",
+    "headSha": "f624e461d7b79f8f971c7c9b9c8ab9a8d971f706",
+    "path": ".github/workflows/repo-status.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/scope/blob/f624e461d7b79f8f971c7c9b9c8ab9a8d971f706/.github/workflows/repo-status.lock.yml",
+    "sha256": "305346e730feecbb2760bdf1cb84326054d9e5f5edd1cc612c507e5443d4baa5",
+    "bytes": 155660,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "none",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "mentions": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 1824,
+     "id": 7117843532,
+     "commentId": null,
+     "url": "https://github.com/microsoft/scope/issues/1824",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "a4637eb11f3bdc01152057fcc508baa8bc00a30f2fd68366c83a9c7ad027bc98"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:38.214Z"
+  },
+  {
+   "repo": {
+    "owner": "nearaura",
+    "name": "OnmyojiAutoScript",
+    "id": 1450492861,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49508922208,
+    "url": "https://github.com/nearaura/OnmyojiAutoScript/actions/runs/49508922208",
+    "event": "issues",
+    "conclusion": "success",
+    "createdAt": "2026-12-15T09:33:23Z",
+    "headSha": "a9732b93bc643705496fec3d7fbc354e5c6f8bc4",
+    "path": ".github/workflows/issue-triage.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/nearaura/OnmyojiAutoScript/blob/a9732b93bc643705496fec3d7fbc354e5c6f8bc4/.github/workflows/issue-triage.lock.yml",
+    "sha256": "02199430c3ecafdfecb81cc515088352b7b14ff70b4a790f88198bbc0eb45c70",
+    "bytes": 159220,
+    "facts": {
+     "engine": "codex",
+     "compiler": "v1.0.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "discussions": "read",
+       "issues": "read",
+       "pull-requests": "read",
+       "statuses": "read"
+      },
+      "call-issue-handle-bug": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "discussions": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write",
+       "statuses": "read"
+      },
+      "call-issue-handle-enhancement": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "discussions": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write",
+       "statuses": "read"
+      },
+      "call-issue-handle-other": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "discussions": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write",
+       "statuses": "read"
+      },
+      "call-issue-handle-question": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "discussions": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write",
+       "statuses": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1,
+       "target": "an expression"
+      },
+      "add_labels": {
+       "max": 2,
+       "target": "an expression",
+       "allowed": 4
+      },
+      "call_workflow": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 99,
+     "id": null,
+     "commentId": 7730618243,
+     "url": "https://github.com/nearaura/OnmyojiAutoScript/issues/99#issuecomment-7730618243",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "2d8e9916fcb186384e7f5d77a18d28685d060babdc48e47e32ce0a99d9397e37"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:40.833Z"
+  },
+  {
+   "repo": {
+    "owner": "opsmill",
+    "name": "styrmin",
+    "id": 1190764290,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46017659719,
+    "url": "https://github.com/opsmill/styrmin/actions/runs/46017659719",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-11-27T14:37:53Z",
+    "headSha": "19667dcba53d9badd55c837051fce6743d76a4f1",
+    "path": ".github/workflows/bug-agent-test.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/opsmill/styrmin/blob/19667dcba53d9badd55c837051fce6743d76a4f1/.github/workflows/bug-agent-test.lock.yml",
+    "sha256": "884217eaa5aa044d2cd4f7cc03a11a8cfed18fcf7116b8ec0a3199ad72899925",
+    "bytes": 175507,
+    "facts": {
+     "engine": "claude",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 3,
+       "target": "an expression"
+      },
+      "add_labels": {
+       "max": 2,
+       "target": "an expression"
+      },
+      "create_pull_request": {
+       "max": 1,
+       "draft": true
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "push_to_pull_request_branch": {
+       "max": 3,
+       "target": "an expression"
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 620,
+     "id": null,
+     "commentId": 7221162513,
+     "url": "https://github.com/opsmill/styrmin/issues/620#issuecomment-7221162513",
+     "author": {
+      "login": "opsmill-bug-pipeline[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "4a3f2b749509c9056356d8090eca294ffe9942de212a37411c9be5fbd962449e"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:44.179Z"
+  },
+  {
+   "repo": {
+    "owner": "github",
+    "name": "gh-aw-mcpg",
+    "id": 1114078059,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47242464396,
+    "url": "https://github.com/github/gh-aw-mcpg/actions/runs/47242464396",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-04T01:19:28Z",
+    "headSha": "52f64f2457e3bab5691ee4efb83e107ad3072633",
+    "path": ".github/workflows/smoke-safeoutputs-reviews.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/github/gh-aw-mcpg/blob/52f64f2457e3bab5691ee4efb83e107ad3072633/.github/workflows/smoke-safeoutputs-reviews.lock.yml",
+    "sha256": "65b633e624e3f9b6c4fed7001ebf969e0c72a575fd5d80bea51319164688e4e1",
+    "bytes": 150733,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.5",
+     "strict": null,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_pull_request_review_comment": {
+       "max": 2,
+       "target": "triggering"
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "reply_to_pull_request_review_comment": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {},
+      "resolve_pull_request_review_thread": {
+       "max": 2
+      },
+      "submit_pull_request_review": {
+       "max": 1
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 17892,
+     "id": 6782355963,
+     "commentId": null,
+     "url": "https://github.com/github/gh-aw-mcpg/issues/17892",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "ff94f7d84e0791892cd99f9523cff851553b590a0d98ac8690467200e095ba3c"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:46.989Z"
+  },
+  {
+   "repo": {
+    "owner": "eventua11y",
+    "name": "eventua11y.com",
+    "id": 484564067,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47786519069,
+    "url": "https://github.com/eventua11y/eventua11y.com/actions/runs/47786519069",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-07T09:05:50Z",
+    "headSha": "a6a265aa1ed77d3bad146a1634113bd73a7d90c8",
+    "path": ".github/workflows/event-freshness.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/eventua11y/eventua11y.com/blob/a6a265aa1ed77d3bad146a1634113bd73a7d90c8/.github/workflows/event-freshness.lock.yml",
+    "sha256": "e89e614cb4e3cd3865722c66b1e02cf517138943729f45219ee626eb227f1c40",
+    "bytes": 154292,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "none"
+      },
+      "call-publish-freshness-report": {
+       "contents": "read",
+       "copilot-requests": "none",
+       "issues": "write"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      },
+      "verify-report": "{}"
+     },
+     "safeOutputs": {
+      "call_workflow": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 1041,
+     "id": 6842312830,
+     "commentId": null,
+     "url": "https://github.com/eventua11y/eventua11y.com/issues/1041",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "0d44d7987c1734b46a7725d93991e9c78cb7cea00923b98c6a5aa5da202046f5"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:49.903Z"
+  },
+  {
+   "repo": {
+    "owner": "adoptium",
+    "name": "adoptium-support",
+    "id": 226167176,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45158097789,
+    "url": "https://github.com/adoptium/adoptium-support/actions/runs/45158097789",
+    "event": "issues",
+    "conclusion": "success",
+    "createdAt": "2026-11-23T10:39:28Z",
+    "headSha": "ec6f3f4c14a479afe62d3db8a1e2c61aa4837ea1",
+    "path": ".github/workflows/triage-issues.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/adoptium/adoptium-support/blob/ec6f3f4c14a479afe62d3db8a1e2c61aa4837ea1/.github/workflows/triage-issues.lock.yml",
+    "sha256": "37ecc85118047c28a1effbbdf62ef95762c6f6aea4a07ebd448b087fbbd9c0b4",
+    "bytes": 138506,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.92.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1
+      },
+      "add_labels": {
+       "max": 5
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "update_issue": {
+       "max": 1
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 1590,
+     "id": null,
+     "commentId": 7098380437,
+     "url": "https://github.com/adoptium/adoptium-support/issues/1590#issuecomment-7098380437",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "3f4cd5fc5d3a11205182ea3d3cd2eddb61081f2ef81a7af4733393d10b7309da"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:52.888Z"
+  },
+  {
+   "repo": {
+    "owner": "EficodeDemoOrg",
+    "name": "github-copilot-intermediate-webinar",
+    "id": 1480719584,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46897857500,
+    "url": "https://github.com/EficodeDemoOrg/github-copilot-intermediate-webinar/actions/runs/46897857500",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-02T14:01:27Z",
+    "headSha": "35d47793ff4e2cb4e9897dfc70020e799c29e6cd",
+    "path": ".github/workflows/simple-agentic-workflow.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/EficodeDemoOrg/github-copilot-intermediate-webinar/blob/35d47793ff4e2cb4e9897dfc70020e799c29e6cd/.github/workflows/simple-agentic-workflow.lock.yml",
+    "sha256": "8fed8c3d20c96b7be9e0316133fdefbdc8448020f57c017fa9c69e398cf82a43",
+    "bytes": 139165,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.0.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 1,
+     "id": 6746667102,
+     "commentId": null,
+     "url": "https://github.com/EficodeDemoOrg/github-copilot-intermediate-webinar/issues/1",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "48329230a190cfb8a83923282d78df0729bddb942f71d3e4ceb5385978ea3ebc"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:56.056Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "testfx",
+    "id": 65080725,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45878996725,
+    "url": "https://github.com/microsoft/testfx/actions/runs/45878996725",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-11-26T18:49:48Z",
+    "headSha": "ea3238ea465ae2e1e72a04a023ffdf127bcd9a00",
+    "path": ".github/workflows/daily-file-diet.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/testfx/blob/ea3238ea465ae2e1e72a04a023ffdf127bcd9a00/.github/workflows/daily-file-diet.lock.yml",
+    "sha256": "efb99747e37333bd9a019c11f41ecf906c261d4514e9fa6cc7dbb304fc2be160",
+    "bytes": 160348,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 12649,
+     "id": 6633243966,
+     "commentId": null,
+     "url": "https://github.com/microsoft/testfx/issues/12649",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "791b284b56668ba3bb4ab9238de939797dbb1138bcb5615895912e83857f76cb"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:40:58.939Z"
+  },
+  {
+   "repo": {
+    "owner": "elastic",
+    "name": "terraform-provider-ec",
+    "id": 263585905,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46043235032,
+    "url": "https://github.com/elastic/terraform-provider-ec/actions/runs/46043235032",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-11-27T17:36:58Z",
+    "headSha": "fc3d3527bf396feef5b742b8080c8afd8ce5c0e6",
+    "path": ".github/workflows/research-factory-issue.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/elastic/terraform-provider-ec/blob/fc3d3527bf396feef5b742b8080c8afd8ce5c0e6/.github/workflows/research-factory-issue.lock.yml",
+    "sha256": "c640a340385fbc3dbfa16997633328fe19c4e452fdbc0ca95fa757b497b691ef",
+    "bytes": 171341,
+    "facts": {
+     "engine": "claude",
+     "compiler": "v0.92.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "pre_activation": {
+       "contents": "read",
+       "issues": "write"
+      },
+      "update_research_comment": {
+       "contents": "read",
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "noop": {
+       "max": 1
+      },
+      "update-research-comment": {
+       "max": 1
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 1109,
+     "id": null,
+     "commentId": 7225247714,
+     "url": "https://github.com/elastic/terraform-provider-ec/issues/1109#issuecomment-7225247714",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "3877af6e9b8286c86e10c4a6daf6d0001b42bc0c0bf3027eed1bdb11ec1cce97"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:02.008Z"
+  },
+  {
+   "repo": {
+    "owner": "opsmill",
+    "name": "styrmin",
+    "id": 1190764290,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47780908543,
+    "url": "https://github.com/opsmill/styrmin/actions/runs/47780908543",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-07T08:30:01Z",
+    "headSha": "1ff6305ede852ffa255c9f9294e76a1f64a3a374",
+    "path": ".github/workflows/bug-agent-analyst.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/opsmill/styrmin/blob/1ff6305ede852ffa255c9f9294e76a1f64a3a374/.github/workflows/bug-agent-analyst.lock.yml",
+    "sha256": "396515cc332b3efbb25abd0e8baaa7d7c8b394e17e4698d39c3a8ddf586a7e81",
+    "bytes": 160081,
+    "facts": {
+     "engine": "claude",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 3,
+       "target": "an expression"
+      },
+      "add_labels": {
+       "max": 2,
+       "target": "an expression"
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 635,
+     "id": null,
+     "commentId": 7476440449,
+     "url": "https://github.com/opsmill/styrmin/issues/635#issuecomment-7476440449",
+     "author": {
+      "login": "opsmill-bug-pipeline[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "783ee23646e31a205d2812b3dbcbed56c6714a71fa12ab62db070ae5a333045c"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:05.075Z"
+  },
+  {
+   "repo": {
+    "owner": "resq-software",
+    "name": "dotnet",
+    "id": 1333813133,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47600726344,
+    "url": "https://github.com/resq-software/dotnet/actions/runs/47600726344",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-12-06T02:56:27Z",
+    "headSha": "0d91be17ab206e99acef402ec03d8b28a25f6ca5",
+    "path": ".github/workflows/duplicate-code-detector.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/resq-software/dotnet/blob/0d91be17ab206e99acef402ec03d8b28a25f6ca5/.github/workflows/duplicate-code-detector.lock.yml",
+    "sha256": "4d4c3fbeb9d5b64561272d2b2d6c588fffc2eb543e4cb936d4464b9a499c18a3",
+    "bytes": 118145,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.7",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 3
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 116,
+     "id": 6821268205,
+     "commentId": null,
+     "url": "https://github.com/resq-software/dotnet/issues/116",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "b13f0999bad31edc6de6461cf8d2b0b034e96e061c167a1b4804fa7b7cc8f678"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:08.068Z"
+  },
+  {
+   "repo": {
+    "owner": "SitoaderOrg",
+    "name": "ForgeFlow",
+    "id": 1395683603,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49851854074,
+    "url": "https://github.com/SitoaderOrg/ForgeFlow/actions/runs/49851854074",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-16T16:53:15Z",
+    "headSha": "41a149af65145a51a32863096d06c4b64407014c",
+    "path": ".github/workflows/fix-review-comments.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/SitoaderOrg/ForgeFlow/blob/41a149af65145a51a32863096d06c4b64407014c/.github/workflows/fix-review-comments.lock.yml",
+    "sha256": "1f180e89a9db6699dce1905f3943645b542c41e081686e3cc166dff0f7547a05",
+    "bytes": 131538,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.89.21",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "write",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1,
+       "target": "*"
+      },
+      "create_pull_request": {
+       "max": 1,
+       "draft": false
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 115,
+     "id": 7058044650,
+     "commentId": null,
+     "url": "https://github.com/SitoaderOrg/ForgeFlow/pull/115",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "2f47f40bce5215185f39e8b7e9489eb3518413c06acf51675b3b10f0d6ec0d75"
+    }
+   ],
+   "pr": {
+    "number": 115,
+    "id": 5869953218,
+    "state": "merged",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": {
+     "login": "pr-lifecycle-gh-app[bot]",
+     "type": "Bot"
+    },
+    "checkRuns": 0,
+    "checkConclusions": {},
+    "requiredChecks": null,
+    "url": "https://github.com/SitoaderOrg/ForgeFlow/pull/115"
+   },
+   "readAt": "2026-12-22T02:41:10.897Z"
+  },
+  {
+   "repo": {
+    "owner": "The-weyland-yutani-corporation",
+    "name": "project-krypto-dog",
+    "id": 1189023287,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45555151625,
+    "url": "https://github.com/The-weyland-yutani-corporation/project-krypto-dog/actions/runs/45555151625",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-11-25T05:40:01Z",
+    "headSha": "d31a597e4b33f8b2f143a1fcb7c050fa51a659f7",
+    "path": ".github/workflows/daily-repo-status.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/The-weyland-yutani-corporation/project-krypto-dog/blob/d31a597e4b33f8b2f143a1fcb7c050fa51a659f7/.github/workflows/daily-repo-status.lock.yml",
+    "sha256": "4adedee34bcbd124b7e4f8e4256745f0c0067f4c685a851707a1cab1606affc2",
+    "bytes": 108657,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.81.6",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "contents": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "read",
+       "issues": "write"
+      },
+      "update_cache_memory": "{}"
+     },
+     "safeOutputs": {
+      "create_issue": null,
+      "update_issue": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 419,
+     "id": null,
+     "commentId": 7154050101,
+     "url": "https://github.com/The-weyland-yutani-corporation/project-krypto-dog/issues/419#issuecomment-7154050101",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "421a85c6e812a60045821c073606ecf8458c70ef6c527235061ff17da7080d95"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:14.941Z"
+  },
+  {
+   "repo": {
+    "owner": "githubnext",
+    "name": "agentic-ops",
+    "id": 1224830290,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47788792086,
+    "url": "https://github.com/githubnext/agentic-ops/actions/runs/47788792086",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-12-07T09:19:34Z",
+    "headSha": "a9d6edd33b21bbbc0cce4e5273559a49392397cc",
+    "path": ".github/workflows/daily-xkcd.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/githubnext/agentic-ops/blob/a9d6edd33b21bbbc0cce4e5273559a49392397cc/.github/workflows/daily-xkcd.lock.yml",
+    "sha256": "871dccd6f0c10cf0c71198694c2b671492789b3fb3ba916b9eaa6e4fa0c60a05",
+    "bytes": 96813,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.79.6",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read"
+      },
+      "conclusion": {
+       "contents": "read",
+       "discussions": "write",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "read",
+       "discussions": "write",
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_discussion": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 774,
+     "id": 6842513504,
+     "commentId": null,
+     "url": "https://github.com/githubnext/agentic-ops/issues/774",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "e107dc1e5848be264df795b77ccc2d289f69a2c141c7339cf7f365bd63b90e07"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:17.055Z"
+  },
+  {
+   "repo": {
+    "owner": "ruby-gtk-project",
+    "name": ".github",
+    "id": 1355120357,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46676471854,
+    "url": "https://github.com/ruby-gtk-project/.github/actions/runs/46676471854",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-12-01T15:13:18Z",
+    "headSha": "7b89086e4e4ba13211e51513c3f9b3e7cbc0d480",
+    "path": ".github/workflows/find-new-gtk-apps-gnome.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/ruby-gtk-project/.github/blob/7b89086e4e4ba13211e51513c3f9b3e7cbc0d480/.github/workflows/find-new-gtk-apps-gnome.lock.yml",
+    "sha256": "5ae097a8ee8ac55e4b4031243fadc3586fca648cc40e90bec1325ce6ba334806",
+    "bytes": 115430,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.86.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": "read-all",
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 372,
+     "id": 6723798070,
+     "commentId": null,
+     "url": "https://github.com/ruby-gtk-project/.github/issues/372",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "0e9d38db5b07ef72aeb0daf9e6089f1ec1c995f30e60ad1dcbf9fa2dd0c1f3a1"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:19.893Z"
+  },
+  {
+   "repo": {
+    "owner": "fideus-labs",
+    "name": "ngff-zarr",
+    "id": 541840158,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45597110302,
+    "url": "https://github.com/fideus-labs/ngff-zarr/actions/runs/45597110302",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-11-25T10:39:44Z",
+    "headSha": "f7d00dbebb2652a09ccdc519d3201ca7d6776ba6",
+    "path": ".github/workflows/daily-doc-updater.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/fideus-labs/ngff-zarr/blob/f7d00dbebb2652a09ccdc519d3201ca7d6776ba6/.github/workflows/daily-doc-updater.lock.yml",
+    "sha256": "f79c48a8c70278e62ece0bdf14c0f35a43a3240863e36af030f7ef7cf1ab639e",
+    "bytes": 154217,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.93.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "update_cache_memory": {
+       "actions": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": false
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 860,
+     "id": 6602662078,
+     "commentId": null,
+     "url": "https://github.com/fideus-labs/ngff-zarr/pull/860",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "032112f767a4c52df2b825dc45a6de26503fa8a2dd1515a6e48d88a2ba6e25e4"
+    }
+   ],
+   "pr": {
+    "number": 860,
+    "id": 5489772694,
+    "state": "closed",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": null,
+    "checkRuns": 1,
+    "checkConclusions": {
+     "skipped": 1
+    },
+    "requiredChecks": null,
+    "url": "https://github.com/fideus-labs/ngff-zarr/pull/860"
+   },
+   "readAt": "2026-12-22T02:41:22.924Z"
+  },
+  {
+   "repo": {
+    "owner": "Kong",
+    "name": "kongctl",
+    "id": 842083564,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49465281650,
+    "url": "https://github.com/Kong/kongctl/actions/runs/49465281650",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-15T04:43:25Z",
+    "headSha": "d1054130172aaf94206822193f8627f6643bea44",
+    "path": ".github/workflows/e2e-coverage-scanner.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/Kong/kongctl/blob/d1054130172aaf94206822193f8627f6643bea44/.github/workflows/e2e-coverage-scanner.lock.yml",
+    "sha256": "fe4f7de5bd1b9be3f3fd03faed1c93d48587726a7387faa17d36e819ee100f94",
+    "bytes": 149537,
+    "facts": {
+     "engine": "claude",
+     "compiler": "v1.0.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "id-token": "write",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "detection": {
+       "contents": "read",
+       "id-token": "write"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      },
+      "update_cache_memory": {
+       "actions": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 2
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 3002,
+     "id": 7018473311,
+     "commentId": null,
+     "url": "https://github.com/Kong/kongctl/issues/3002",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "29ce695872b5065ec6aa1bb8ac5e4f714e843f79029c43298257ed5dab10a33c"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:26.770Z"
+  },
+  {
+   "repo": {
+    "owner": "kubewarden",
+    "name": "gateway-protector",
+    "id": 1311216298,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49215908221,
+    "url": "https://github.com/kubewarden/gateway-protector/actions/runs/49215908221",
+    "event": "workflow_run",
+    "conclusion": "success",
+    "createdAt": "2026-12-14T04:57:41Z",
+    "headSha": "14fa4de09a01a71dcc44eb7a1a833499c8671276",
+    "path": ".github/workflows/ai-fix.lock.yml",
+    "triggeringActor": {
+     "login": "renovate[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/kubewarden/gateway-protector/blob/14fa4de09a01a71dcc44eb7a1a833499c8671276/.github/workflows/ai-fix.lock.yml",
+    "sha256": "22ab4bd5f634841c7e15f25ade90e0801b6ff0507ae68a13b391bd10225f8953",
+    "bytes": 180570,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1,
+       "target": "an expression"
+      },
+      "create_pull_request": {
+       "max": 1,
+       "draft": true
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on a pull request",
+     "number": 38,
+     "id": null,
+     "commentId": 7688169907,
+     "url": "https://github.com/kubewarden/gateway-protector/pull/38#issuecomment-7688169907",
+     "author": {
+      "login": "kubewarden-auth-token-generator[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "55305a145ff67017005bce5e3cc07ec5960af3f56b93e92501fa455bc2e20970"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:28.847Z"
+  },
+  {
+   "repo": {
+    "owner": "LTRData",
+    "name": "SystemTools",
+    "id": 398617409,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49250834125,
+    "url": "https://github.com/LTRData/SystemTools/actions/runs/49250834125",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-14T09:07:22Z",
+    "headSha": "4558a347907a732989081ac844b832cffc309a65",
+    "path": ".github/workflows/docs-maintenance.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/LTRData/SystemTools/blob/4558a347907a732989081ac844b832cffc309a65/.github/workflows/docs-maintenance.lock.yml",
+    "sha256": "f61e87c04ef114431205573986c2fec7c00f747fc29c51893b2dee3e60ff474a",
+    "bytes": 161223,
+    "facts": {
+     "engine": "codex",
+     "compiler": "v1.4.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "pre_activation": {
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": true
+      },
+      "noop": {
+       "max": 2
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 5,
+     "id": 6996661808,
+     "commentId": null,
+     "url": "https://github.com/LTRData/SystemTools/pull/5",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "33c6305bfc3265c52788023c7655ee2e0160e43e2530f8b44bc023443fcd1379"
+    }
+   ],
+   "pr": {
+    "number": 5,
+    "id": 5818101103,
+    "state": "merged",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": {
+     "login": "(person, not named)",
+     "type": "User"
+    },
+    "checkRuns": 2,
+    "checkConclusions": {
+     "success": 2
+    },
+    "requiredChecks": null,
+    "url": "https://github.com/LTRData/SystemTools/pull/5"
+   },
+   "readAt": "2026-12-22T02:41:32.247Z"
+  },
+  {
+   "repo": {
+    "owner": "changelog-app",
+    "name": "changelog",
+    "id": 1492411414,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 49948420713,
+    "url": "https://github.com/changelog-app/changelog/actions/runs/49948420713",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-17T01:11:59Z",
+    "headSha": "e2f10ea363e437277914993104c81cc85e8b573a",
+    "path": ".github/workflows/factory-qa-judge.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/changelog-app/changelog/blob/e2f10ea363e437277914993104c81cc85e8b573a/.github/workflows/factory-qa-judge.lock.yml",
+    "sha256": "948e0f3c35f5c14b2c7d7b368b67ce012a86e2f3bb6e376503b19e25b295b69b",
+    "bytes": 137346,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read"
+      },
+      "collect": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1,
+       "target": "147"
+      },
+      "create_issue": {
+       "max": 5
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 353,
+     "id": 7067005035,
+     "commentId": null,
+     "url": "https://github.com/changelog-app/changelog/issues/353",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "b521577202146e8127243bd090edf8c528be841ea3ed68c39f2620bf89ca35c1"
+    },
+    {
+     "kind": "comment on an issue",
+     "number": 147,
+     "id": null,
+     "commentId": 7791482878,
+     "url": "https://github.com/changelog-app/changelog/issues/147#issuecomment-7791482878",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "9b8c60e413c3e08ba70844a94d9231a7e4c1af9a97e703b1ce8234d25b203c06"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:35.546Z"
+  },
+  {
+   "repo": {
+    "owner": "PerfectThymeTech",
+    "name": "allegro",
+    "id": 1430241032,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 50282802631,
+    "url": "https://github.com/PerfectThymeTech/allegro/actions/runs/50282802631",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-18T11:09:17Z",
+    "headSha": "5b59f4897c0a8c3eb07dd66803dd598e8d6f5f60",
+    "path": ".github/workflows/sdd-review-triage.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/PerfectThymeTech/allegro/blob/5b59f4897c0a8c3eb07dd66803dd598e8d6f5f60/.github/workflows/sdd-review-triage.lock.yml",
+    "sha256": "d8662758287e02d9eb9e5a1739bac30e6c230b9c5a288187ec22d41df9d06366",
+    "bytes": 271745,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "denied": {
+       "contents": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "finish": {
+       "actions": "write",
+       "checks": "read",
+       "contents": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "lock": {
+       "actions": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "pre_activation": {
+       "pull-requests": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1,
+       "target": "an expression"
+      },
+      "add_labels": {
+       "max": 2,
+       "target": "an expression",
+       "allowed": 2
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "push_to_pull_request_branch": {
+       "target": "an expression"
+      },
+      "reply_to_pull_request_review_comment": {
+       "max": 30,
+       "target": "an expression"
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {},
+      "resolve_pull_request_review_thread": {
+       "max": 30,
+       "target": "an expression"
+      }
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on a pull request",
+     "number": 193,
+     "id": null,
+     "commentId": 7838736356,
+     "url": "https://github.com/PerfectThymeTech/allegro/pull/193#issuecomment-7838736356",
+     "author": {
+      "login": "(person, not named)",
+      "type": "User"
+     },
+     "bodySha256": "e6db7a293126d6da32a239751346bc629ee4681318b1191d3437f0fc52abcb2d"
+    },
+    {
+     "kind": "comment on a pull request",
+     "number": 193,
+     "id": null,
+     "commentId": 7838737325,
+     "url": "https://github.com/PerfectThymeTech/allegro/pull/193#issuecomment-7838737325",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "dd244d0cc0cec607038dc8c3d2ea402e93e3c82a6f7af9f7ab5e86e1c789e3dc"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:38.644Z"
+  },
+  {
+   "repo": {
+    "owner": "dkhautomation",
+    "name": "FormTHcopilot",
+    "id": 1406597535,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45936339003,
+    "url": "https://github.com/dkhautomation/FormTHcopilot/actions/runs/45936339003",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-11-27T03:48:57Z",
+    "headSha": "e62fd1dc8cbeed5d6a96655b6ada2a3a58c09b3d",
+    "path": ".github/workflows/duplicate-resource-detector.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/dkhautomation/FormTHcopilot/blob/e62fd1dc8cbeed5d6a96655b6ada2a3a58c09b3d/.github/workflows/duplicate-resource-detector.lock.yml",
+    "sha256": "50869c3a7bd25c065d661b6bbebcf9e6da8497df939c07cc1e2047b9f783e22f",
+    "bytes": 116838,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 127,
+     "id": 6639586349,
+     "commentId": null,
+     "url": "https://github.com/dkhautomation/FormTHcopilot/issues/127",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "37af0c58491077099503323b54631b5b5144dfbfefeef8edf108320717c6a703"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:41.465Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "TokenEconomizer",
+    "id": 1416442720,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46046625487,
+    "url": "https://github.com/microsoft/TokenEconomizer/actions/runs/46046625487",
+    "event": "issues",
+    "conclusion": "success",
+    "createdAt": "2026-11-27T18:04:04Z",
+    "headSha": "747b8016538c13da7ba9d455b89e5e6595bf5294",
+    "path": ".github/workflows/scout.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/TokenEconomizer/blob/747b8016538c13da7ba9d455b89e5e6595bf5294/.github/workflows/scout.lock.yml",
+    "sha256": "e7f719c52d97e423e1ceeb64064f9e0e86ebc3da6e02a97c2698deb1952cb459",
+    "bytes": 159181,
+    "facts": {
+     "engine": "claude",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "pre_activation": {
+       "actions": "read"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on an issue",
+     "number": 343,
+     "id": null,
+     "commentId": 7225166251,
+     "url": "https://github.com/microsoft/TokenEconomizer/issues/343#issuecomment-7225166251",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "c837abb46572e2fa10787a944419cde962f38df6ab973e9e867c8c46823ea05f"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:43.786Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "frontier-agentic-devops-rvas",
+    "id": 1271061222,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46665144065,
+    "url": "https://github.com/microsoft/frontier-agentic-devops-rvas/actions/runs/46665144065",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-01T14:14:39Z",
+    "headSha": "0ebff83c41b2249dd5ed8d5b18bf9428734a8a82",
+    "path": ".github/workflows/gh-aw-drift-sentinel.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/frontier-agentic-devops-rvas/blob/0ebff83c41b2249dd5ed8d5b18bf9428734a8a82/.github/workflows/gh-aw-drift-sentinel.lock.yml",
+    "sha256": "41b7b8ca111fc22d5f27ed717df55eba5edf280d52b842c1af54f8c50aeb44c4",
+    "bytes": 133627,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.91.11",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1
+      },
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 50,
+     "id": 6722542253,
+     "commentId": null,
+     "url": "https://github.com/microsoft/frontier-agentic-devops-rvas/issues/50",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "8196c31ecbd03e0f0cd13a342beab7e752faaa073c8d42a25d4c566a3879a2fa"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:47.146Z"
+  },
+  {
+   "repo": {
+    "owner": "githubnext",
+    "name": "cracktro",
+    "id": 1487537169,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 50575514943,
+    "url": "https://github.com/githubnext/cracktro/actions/runs/50575514943",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-20T03:25:35Z",
+    "headSha": "171e493e9fe1cca08841a6bd68e4d106cb0feed3",
+    "path": ".github/workflows/daily-cracktro-debug.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/githubnext/cracktro/blob/171e493e9fe1cca08841a6bd68e4d106cb0feed3/.github/workflows/daily-cracktro-debug.lock.yml",
+    "sha256": "d74842dd09a1c9d0bd398759a1ec2965e4f4b78624df599eb9c7f6407fa1f76d",
+    "bytes": 179065,
+    "facts": {
+     "engine": "pi",
+     "compiler": "v1.4.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "pre_activation": {
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "push_repo_memory": {
+       "contents": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": true
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "push_repo_memory": {},
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 401,
+     "id": 7131495512,
+     "commentId": null,
+     "url": "https://github.com/githubnext/cracktro/pull/401",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "d8d37d3fdde83b19c3d4430f184f52fd57fe6e9921d4e5d9ff928ec0ae0e0d15"
+    }
+   ],
+   "pr": {
+    "number": 401,
+    "id": 5931550795,
+    "state": "merged",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": {
+     "login": "(person, not named)",
+     "type": "User"
+    },
+    "checkRuns": 11,
+    "checkConclusions": {
+     "success": 11
+    },
+    "requiredChecks": null,
+    "url": "https://github.com/githubnext/cracktro/pull/401"
+   },
+   "readAt": "2026-12-22T02:41:49.870Z"
+  },
+  {
+   "repo": {
+    "owner": "primer",
+    "name": "react",
+    "id": 121814210,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 47608099854,
+    "url": "https://github.com/primer/react/actions/runs/47608099854",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-12-06T04:25:00Z",
+    "headSha": "d30788340f93878bb945ecd312e5537d681362b7",
+    "path": ".github/workflows/cleanup-feature-flags.lock.yml",
+    "triggeringActor": {
+     "login": "github-merge-queue[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/primer/react/blob/d30788340f93878bb945ecd312e5537d681362b7/.github/workflows/cleanup-feature-flags.lock.yml",
+    "sha256": "17cf61d3ea4658922c71efb8cf6dec292e8b6d147da101a4c1110ecc3eef9d44",
+    "bytes": 171686,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "pre_activation": {
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": true
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 8976,
+     "id": 6822338440,
+     "commentId": null,
+     "url": "https://github.com/primer/react/pull/8976",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "76f90f9a2b328d5a737f883e0476b42d25709795c89413155ca9dbbe22a8e8ff"
+    }
+   ],
+   "pr": {
+    "number": 8976,
+    "id": 5671737263,
+    "state": "open",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": null,
+    "checkRuns": 1,
+    "checkConclusions": {
+     "success": 1
+    },
+    "requiredChecks": true,
+    "url": "https://github.com/primer/react/pull/8976"
+   },
+   "readAt": "2026-12-22T02:41:53.711Z"
+  },
+  {
+   "repo": {
+    "owner": "adoptium",
+    "name": "containers",
+    "id": 380971085,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45354309527,
+    "url": "https://github.com/adoptium/containers/actions/runs/45354309527",
+    "event": "pull_request",
+    "conclusion": "success",
+    "createdAt": "2026-11-24T08:13:56Z",
+    "headSha": "94e6375a128374d75836f007ebfee7fa9c643070",
+    "path": ".github/workflows/dockerfile-readiness.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/adoptium/containers/blob/94e6375a128374d75836f007ebfee7fa9c643070/.github/workflows/dockerfile-readiness.lock.yml",
+    "sha256": "dc274bb25e618e1e1ac6f6ff5b2d89b65da453165c3ca0683733dfac5d11e418",
+    "bytes": 144761,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.0.1",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on a pull request",
+     "number": 1151,
+     "id": null,
+     "commentId": 7126059356,
+     "url": "https://github.com/adoptium/containers/pull/1151#issuecomment-7126059356",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "93cd54c4790c8d86bfdd243eedb0e965ffcee5afaacff275cdd85adfcf88386a"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:57.354Z"
+  },
+  {
+   "repo": {
+    "owner": "ruby-gtk-project",
+    "name": ".github",
+    "id": 1355120357,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48729932412,
+    "url": "https://github.com/ruby-gtk-project/.github/actions/runs/48729932412",
+    "event": "schedule",
+    "conclusion": "failure",
+    "createdAt": "2026-12-11T06:38:49Z",
+    "headSha": "7b89086e4e4ba13211e51513c3f9b3e7cbc0d480",
+    "path": ".github/workflows/report-excuse-audit.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/ruby-gtk-project/.github/blob/7b89086e4e4ba13211e51513c3f9b3e7cbc0d480/.github/workflows/report-excuse-audit.lock.yml",
+    "sha256": "38ca90b9cd87fa74c0956d2734e50b8ba6ca2f7bf9dd4341745c3196444b0d41",
+    "bytes": 116540,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.86.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": "read-all",
+      "conclusion": {
+       "actions": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": null,
+      "update_project": null,
+      "missing_tool": null,
+      "missing_data": null,
+      "noop": null
+     },
+     "safeOutputsHow": "kinds named in the lock file (no config block)"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 386,
+     "id": 6938801457,
+     "commentId": null,
+     "url": "https://github.com/ruby-gtk-project/.github/issues/386",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "885be625e223346ab1f2b5b4259a63d9d9431fa08e1ba4e0fd42d55ad0bdbe3a"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:41:59.052Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "scope",
+    "id": 1315345051,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48651480425,
+    "url": "https://github.com/microsoft/scope/actions/runs/48651480425",
+    "event": "workflow_dispatch",
+    "conclusion": "failure",
+    "createdAt": "2026-12-10T21:27:09Z",
+    "headSha": "4831a75abd5696735d406a5bf1d0c43bc38401b3",
+    "path": ".github/workflows/worker-version-upgrade.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/scope/blob/4831a75abd5696735d406a5bf1d0c43bc38401b3/.github/workflows/worker-version-upgrade.lock.yml",
+    "sha256": "fffb784ab576527ba086f5a3e9f2c59e189276afc2fcb5cef9d6a1d0a90b01ce",
+    "bytes": 157387,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "issues": "write",
+       "pull-requests": "read"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "assign_to_agent": {
+       "max": 1,
+       "target": "triggering"
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 1780,
+     "id": 6930942411,
+     "commentId": null,
+     "url": "https://github.com/microsoft/scope/issues/1780",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "b9d3e3c05ce51ec95552bbc294a9985acd234aeaa3927807370a8375d097d164"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:42:01.798Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "apm",
+    "id": 1059472549,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45399011950,
+    "url": "https://github.com/microsoft/apm/actions/runs/45399011950",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-11-24T13:00:29Z",
+    "headSha": "d85f43b6830f805c9264ed4718136ccd14000a0c",
+    "path": ".github/workflows/cli-consistency-checker.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/apm/blob/d85f43b6830f805c9264ed4718136ccd14000a0c/.github/workflows/cli-consistency-checker.lock.yml",
+    "sha256": "54ac8f89ded4388db874b35182c1101409887945342a693d8d4b0a9ad33be8c6",
+    "bytes": 122065,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.89.15",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 5359,
+     "id": 6582440866,
+     "commentId": null,
+     "url": "https://github.com/microsoft/apm/issues/5359",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "d95eb26210b2256903307a7f51979e9ae4465c5dfad74c15c5e67abf08efb4cc"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:42:04.846Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "vstest",
+    "id": 62774726,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 45949396918,
+    "url": "https://github.com/microsoft/vstest/actions/runs/45949396918",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-11-27T06:03:04Z",
+    "headSha": "9b5dc68cd112d61fa019529a86ebdded37b78495",
+    "path": ".github/workflows/http-link-checker.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/vstest/blob/9b5dc68cd112d61fa019529a86ebdded37b78495/.github/workflows/http-link-checker.lock.yml",
+    "sha256": "db95e4f966078b05b6de56019ed8ce7ca7f33214b65f423576622db7d131fb48",
+    "bytes": 165258,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.2.2",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "issues": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "attestations": "read",
+       "checks": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "deployments": "read",
+       "discussions": "read",
+       "issues": "read",
+       "models": "read",
+       "packages": "read",
+       "pages": "read",
+       "pull-requests": "read",
+       "repository-projects": "read",
+       "security-events": "read",
+       "statuses": "read",
+       "vulnerability-alerts": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "update_cache_memory": {
+       "actions": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": false
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 16792,
+     "id": 6641263893,
+     "commentId": null,
+     "url": "https://github.com/microsoft/vstest/issues/16792",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "b437376dfaf35dc08221cde87b8c1aaada162edd9e1358eeea36ef142030df03"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:42:07.872Z"
+  },
+  {
+   "repo": {
+    "owner": "microsoft",
+    "name": "waza",
+    "id": 1168847385,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 48449286944,
+    "url": "https://github.com/microsoft/waza/actions/runs/48449286944",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-12-10T01:32:47Z",
+    "headSha": "e02b37219e4395de2b97dd562132eb083f1a9428",
+    "path": ".github/workflows/repository-quality-reviewer.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/microsoft/waza/blob/e02b37219e4395de2b97dd562132eb083f1a9428/.github/workflows/repository-quality-reviewer.lock.yml",
+    "sha256": "5eae20b6063a5f5e9e0b2df70445170b9210ae40c775b68279792cd1e2879ca8",
+    "bytes": 155999,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "pre_activation": {
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "safe_outputs": {
+       "issues": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_issue": {
+       "max": 1
+      },
+      "create_report_incomplete_issue": {},
+      "max_bot_mentions": null,
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 1269,
+     "id": 6909966923,
+     "commentId": null,
+     "url": "https://github.com/microsoft/waza/issues/1269",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "5f1a69d24f5cab1fe91f035c198d812a6fe93e809e9b2f54bc4c782b58728093"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:42:10.931Z"
+  },
+  {
+   "repo": {
+    "owner": "SkylineCommunications",
+    "name": "Skyline.DataMiner.Dev.Utils.Solutions.MediaOps.Plan",
+    "id": 911248275,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46853908078,
+    "url": "https://github.com/SkylineCommunications/Skyline.DataMiner.Dev.Utils.Solutions.MediaOps.Plan/actions/runs/46853908078",
+    "event": "pull_request_target",
+    "conclusion": "success",
+    "createdAt": "2026-12-02T09:43:43Z",
+    "headSha": "5c22ded036641418a262aa889f9f9d2d04992666",
+    "path": ".github/workflows/rn-write.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/SkylineCommunications/Skyline.DataMiner.Dev.Utils.Solutions.MediaOps.Plan/blob/5c22ded036641418a262aa889f9f9d2d04992666/.github/workflows/rn-write.lock.yml",
+    "sha256": "af718f0786d0f90f7c0992951e65c488d12d2daf78fdf929f62ebbaa64bea9fc",
+    "bytes": 122493,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.7",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "add_comment": {
+       "max": 5
+      },
+      "add_labels": {
+       "max": 1,
+       "allowed": 1
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "remove_labels": {
+       "max": 1,
+       "allowed": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "comment on a pull request",
+     "number": 482,
+     "id": null,
+     "commentId": 7341491751,
+     "url": "https://github.com/SkylineCommunications/Skyline.DataMiner.Dev.Utils.Solutions.MediaOps.Plan/pull/482#issuecomment-7341491751",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "436b4c9e3882554b6645b7de828aa4632ec2351a7c8717424423674b3041da5d"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:42:13.910Z"
+  },
+  {
+   "repo": {
+    "owner": "dotnet",
+    "name": "msbuild",
+    "id": 32051890,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 46497910921,
+    "url": "https://github.com/dotnet/msbuild/actions/runs/46497910921",
+    "event": "schedule",
+    "conclusion": "success",
+    "createdAt": "2026-11-30T19:41:03Z",
+    "headSha": "b377727e7031317b9d841a71d088c902121ec81b",
+    "path": ".github/workflows/dreaming.agent.lock.yml",
+    "triggeringActor": {
+     "login": "(person, not named)",
+     "type": "User"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/dotnet/msbuild/blob/b377727e7031317b9d841a71d088c902121ec81b/.github/workflows/dreaming.agent.lock.yml",
+    "sha256": "479b0ba306d04e82673aad3f4fd6637ca6deb534df9b8f44280fff5561cac5ea",
+    "bytes": 179758,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v1.4.0",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read",
+       "id-token": "write",
+       "issues": "write"
+      },
+      "agent": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "read",
+       "issues": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "checks": "read",
+       "contents": "write",
+       "id-token": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 3,
+       "draft": false
+      },
+      "create_report_incomplete_issue": {},
+      "noop": {
+       "max": 2
+      },
+      "report_incomplete": {},
+      "report_missing_data": {},
+      "report_missing_tool": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "pull request opened",
+     "number": 15731,
+     "id": 6704864971,
+     "commentId": null,
+     "url": "https://github.com/dotnet/msbuild/pull/15731",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "3c7b60bf52c8265c888195d441db5a25f196e60acc459453a50bf7573533419d"
+    }
+   ],
+   "pr": {
+    "number": 15731,
+    "id": 5572581190,
+    "state": "open",
+    "author": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    },
+    "mergedBy": null,
+    "checkRuns": 1,
+    "checkConclusions": {
+     "success": 1
+    },
+    "requiredChecks": true,
+    "url": "https://github.com/dotnet/msbuild/pull/15731"
+   },
+   "readAt": "2026-12-22T02:42:17.071Z"
+  },
+  {
+   "repo": {
+    "owner": "The-weyland-yutani-corporation",
+    "name": "meme-sticker-e-commerce-store",
+    "id": 1385623955,
+    "ownerType": "Organization"
+   },
+   "run": {
+    "id": 44970520628,
+    "url": "https://github.com/The-weyland-yutani-corporation/meme-sticker-e-commerce-store/actions/runs/44970520628",
+    "event": "workflow_dispatch",
+    "conclusion": "success",
+    "createdAt": "2026-11-22T01:14:39Z",
+    "headSha": "b77ea35d23777d07edeede7453952b456fa2bbeb",
+    "path": ".github/workflows/factory-implement.lock.yml",
+    "triggeringActor": {
+     "login": "github-actions[bot]",
+     "type": "Bot"
+    }
+   },
+   "lock": {
+    "url": "https://github.com/The-weyland-yutani-corporation/meme-sticker-e-commerce-store/blob/b77ea35d23777d07edeede7453952b456fa2bbeb/.github/workflows/factory-implement.lock.yml",
+    "sha256": "092c1afbfdb3f464cbd75fbc9a38d483f334d2c147b31aea58d625be1bb77fde",
+    "bytes": 125601,
+    "facts": {
+     "engine": "copilot",
+     "compiler": "v0.88.8",
+     "strict": true,
+     "jobs": {
+      "activation": {
+       "actions": "read",
+       "contents": "read"
+      },
+      "agent": {
+       "actions": "read",
+       "contents": "read",
+       "copilot-requests": "write",
+       "issues": "read",
+       "pull-requests": "read"
+      },
+      "conclusion": {
+       "actions": "read",
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      },
+      "detection": {
+       "contents": "read",
+       "copilot-requests": "write"
+      },
+      "safe_outputs": {
+       "contents": "write",
+       "issues": "write",
+       "pull-requests": "write"
+      }
+     },
+     "safeOutputs": {
+      "create_pull_request": {
+       "max": 1,
+       "draft": false
+      },
+      "create_report_incomplete_issue": {},
+      "missing_data": {},
+      "missing_tool": {},
+      "noop": {
+       "max": 1
+      },
+      "report_incomplete": {}
+     },
+     "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+    }
+   },
+   "outputs": [
+    {
+     "kind": "issue opened",
+     "number": 122,
+     "id": 6536777755,
+     "commentId": null,
+     "url": "https://github.com/The-weyland-yutani-corporation/meme-sticker-e-commerce-store/issues/122",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "d3b1ed1e96e1e11635ba0c468648f74f9746f06e1e4b8daa968d7b62952e2e01"
+    },
+    {
+     "kind": "comment on an issue",
+     "number": 121,
+     "id": null,
+     "commentId": 7072357881,
+     "url": "https://github.com/The-weyland-yutani-corporation/meme-sticker-e-commerce-store/issues/121#issuecomment-7072357881",
+     "author": {
+      "login": "github-actions[bot]",
+      "type": "Bot"
+     },
+     "bodySha256": "70d90fef83fc07a1b8c8e41e75c19481d3ea1334d96955e29fd2962ee320518b"
+    }
+   ],
+   "pr": null,
+   "readAt": "2026-12-22T02:42:21.021Z"
+  }
+ ]
+}

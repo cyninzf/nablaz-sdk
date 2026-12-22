@@ -183,6 +183,26 @@ describe("who asked, freeze, merge wording", () => {
   });
 });
 
+describe("the frozen fingerprint", () => {
+  it("is stable: the same observation builds the same bytes, and a re-ingest keeps the first write", async () => {
+    const o = fx.org.find((x) => buildEntry(x).ok)!;
+    expect(jcs(built(o))).toBe(jcs(built(JSON.parse(JSON.stringify(o)) as RunObs)));
+    const { x, pg } = await store();
+    const first = built(o);
+    await putEntry(x, first);
+    const later = built({ ...o, readAt: "2027-01-01T00:00:00.000Z", lock: { ...o.lock!, sha256: "0".repeat(64) } });
+    expect(await putEntry(x, later)).toBe("unchanged");
+    const s = (await entryById(x, first.id))!;
+    expect(s.bodySha256).toBe(sha256Hex(jcs(first)));
+    expect(readView(s).entry.freeze).toEqual(first.freeze);
+    await pg.close();
+  });
+  it("a run that never reached its agent is refused with that reason", () => {
+    const o = fx.org[0]!;
+    expect(buildEntry({ ...o, run: { ...o.run, conclusion: "skipped" }, lock: null, outputs: [] })).toEqual({ ok: false, refused: "not-full", reason: "the run never reached its agent (skipped)" });
+  });
+});
+
 describe("a run whose source is gone", () => {
   it("shows 'source no longer available' and keeps its fingerprints", async () => {
     const { x, pg } = await store();

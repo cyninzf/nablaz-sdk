@@ -213,6 +213,9 @@ export type PublicSourceEntry = {
 export type Built = { ok: true; entry: PublicSourceEntry } | { ok: false; refused: Refusal; reason: string };
 export type Refusal = "person-owned" | "not-full" | "tombstoned";
 
+/** Conclusions of a run that never reached its agent: no output can cite it. */
+export const NEVER_RAN = new Set(["skipped", "cancelled", "startup_failure", "action_required"]);
+
 export const entryIdOf = (runId: number | string) => `gh-aw-run-${String(runId)}`;
 export const ENTRY_ID = /^gh-aw-run-[0-9]{1,20}$/;
 export const sha256Hex = (s: string | Uint8Array) => createHash("sha256").update(s).digest("hex");
@@ -245,12 +248,13 @@ export function buildEntry(o: RunObs): Built {
   const outs = o.outputs ?? [];
   const actedAs = [...new Set(outs.map((x) => x.author).filter((a) => bot(a) || org(a)).map((a) => a!.login))].sort();
   const missing: string[] = [];
-  if (!o.run.triggeringActor && o.run.event !== "schedule") missing.push("(a) the run carries no actor");
-  if (!lock || !lock.engine) missing.push("(b) the lock file at the run's commit is not readable or names no engine");
-  else if (!actedAs.length) missing.push("(b) no public output shows the account it acted under");
-  if (!lock || (!Object.keys(lock.jobs).length && !lock.safeOutputs)) missing.push("(c) no permissions block or safe-outputs config in the lock file");
+  if (NEVER_RAN.has(String(o.run.conclusion))) return { ok: false, refused: "not-full", reason: `the run never reached its agent (${o.run.conclusion})` };
   if (o.outputs === null) missing.push("(d) the run's outputs could not be searched");
   else if (!outs.length) missing.push("(d) no public issue, PR or comment cites the run");
+  if (!o.run.triggeringActor && o.run.event !== "schedule") missing.push("(a) the run carries no actor");
+  if (!lock || !lock.engine) missing.push("(b) the lock file at the run's commit is not readable or names no engine");
+  else if (outs.length && !actedAs.length) missing.push("(b) no public output shows the account it acted under (only persons' accounts)");
+  if (!lock || (!Object.keys(lock.jobs).length && !lock.safeOutputs)) missing.push("(c) no permissions block or safe-outputs config in the lock file");
   const prOut = outs.find((x) => x.kind === "pull request opened");
   if (prOut && !o.pr) missing.push("(e) the PR the run opened is not readable");
   if (missing.length) return { ok: false, refused: "not-full", reason: missing.join("; ") };

@@ -62,3 +62,42 @@ So the first entries are gh-aw runs (as ruled). An AgentLogs or #80 entry can on
 3. Deletion. GH Archive carried the outputs of 7 of 166 runs, so a deleted repository takes the evidence with it. Should each entry freeze a saved read (ids and facts only) when written?
 4. "The agent itself" as merger (62 cases) may hide a person who pressed merge through the agent's app. Keep the wording, or "merged through the agent's account"?
 5. The AUP's research clause ("public, non-personal information … only if any publications … are open access") vs a commercial record of facts needs a legal read [ASSUMED low risk for ids and facts].
+
+## Phase 1, built (draft; flag off everywhere)
+
+Built on this branch, behind `NABLAZ_PUBLIC_SOURCE` (only the exact value `on` enables it; unset everywhere):
+
+- `packages/reader/src/api/public-source.ts`: the entry. Label "public source: GitHub Agentic Workflows"; every fact carries its evidence label ("matched on a public source") and its public URL; kinds REQUESTED_BY, AGENT, PUBLISHED_PERMISSION (each job's permissions block and the safe-outputs config, as facts), ACTION and OUTCOME. A scheduled run reads "the organization, through its committed workflow", citing the lock file at the run's commit. A merge by the agent's own login reads "merged through the agent's account". Full entries only; a person-owned repository is refused. Frozen at write: ids, URLs, SHA-256 of the lock file and of each cited output, and the time read; canonical JSON (RFC 8785) and its SHA-256.
+- `packages/reader/src/api/public-source-store.ts` and `packages/reader/migrations/s263-0001-public-source.sql` (not run): two tables in `public`, outside Ponder's schema. Removal deletes the entry and keeps a tombstone holding only a hash of the id; a later ingest of that run is refused. A source answering 404 marks the entry "source no longer available" and keeps its fingerprints.
+- `packages/reader/src/api/public-source-routes.ts` and `index.ts`: `GET /read/public-source/:owner[?repo=&entry=]`, a separate `publicSource` block on the first page of `/feed`, and a separate `publicSource` population on `/count`. With the flag off: the read answers 503 `{"ready":false}` with no statement, and `/feed` and `/count` are unchanged.
+- `packages/reader/scripts/public-source/`: the ingester, run by hand only. It takes a date window or a seed list, hard caps (entries, runs, requests), at most 4 requests in flight, searches paced at 3 s, and stops on a secondary rate limit. It also has `remove`, `recheck` and `show` commands.
+- Tests: `packages/reader/test/unit/public-source.test.ts` with `packages/reader/test/fixtures/s263-public-source-gh-aw.json`, the measure's 59 organization-owned full runs observed again (persons reduced to a class, no output text). The 104 person-owned full runs are refusal cases.
+
+### The 500-entry hand run (2026-12-22, window 2026-12-15..2026-12-21, local PGlite)
+
+`docs/measurements/s263-public-source/ingest-500.json` holds counts only.
+
+- Frame: 2,882 organization-owned lock files; 4,537 person-owned were dropped at once.
+- Drawn: 960 workflows (436 had runs in the window); 1,760 runs processed, at most 5 per workflow.
+- Written: 502 entries from 183 workflows in 53 organizations.
+- Cost: 78 min; 3,841 requests (2,413 core, 1,323 search, 105 code search); no secondary limit; no primary wait.
+
+Refusals:
+
+| Count | Reason |
+|---|---|
+| 821 | No output cited the run, or the outputs were by persons only. |
+| 437 | The run never reached its agent (skipped, cancelled, startup failure, awaiting approval). |
+| 3 | The workflow's runs were not readable. |
+
+Yield:
+
+- Per drawn run: 28.5%.
+- Per run that reached its agent: 37.9%.
+- Weighted by each workflow's run volume: 3.8%. High-volume workflows mostly write nothing.
+
+First week, organization-owned only:
+
+- About 142,500 runs a week, giving about 5,400 entries a week at the weighted yield.
+- At the paced rate (about 1,350 runs an hour), covering every run would take about 105 hours of ingest a week.
+- Reading only the workflows that have ever written an output would cut that. This is an open question.
