@@ -6,7 +6,7 @@ run's trigger and actor class, the issues / PRs / comments that cite the run's U
 import concurrent.futures as cf, datetime as dt, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh
-from common import FIELDS, OUR_OWNERS, actor_class, nd, pr_outcome, read, rng
+from common import FIELDS, OUR_OWNERS, actor_class, nd, partly, pr_outcome, read, rng
 
 WORK = os.environ["S263_WORK"]
 N, PER_REPO = 400, 3
@@ -167,9 +167,12 @@ def measure(item):
     lk = parse_lock(text) if s == 200 else None
     outs, oerr = outputs(repo, run)
     bots = sorted({o["by"]["login"] for o in (outs or []) if o.get("by") and o["by"].get("login")})
-    if lk and lk["engine"]:
-        b = read({"product": "GitHub Agentic Workflows", "engine": lk["engine"], "compiler": lk["compiler"], "actedAs": bots or None}, lock_url,
-                 "engine from the lock file's gh-aw metadata; identity from the authors of the run's outputs" if bots else "engine from the lock file; no public output shows the identity it acted under")
+    if lk and lk["engine"] and bots:
+        b = read({"product": "GitHub Agentic Workflows", "engine": lk["engine"], "compiler": lk["compiler"], "actedAs": bots}, lock_url,
+                 "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs")
+    elif lk and lk["engine"]:
+        b = partly({"product": "GitHub Agentic Workflows", "engine": lk["engine"], "compiler": lk["compiler"], "actedAs": None}, lock_url,
+                   "engine read from the lock file; no public output shows the account it acted under")
     else:
         b = nd(f"lock file at the run's commit not readable (HTTP {s}) or names no engine", lock_url)
     if lk and (lk["jobs"] or lk["safeOutputs"]):
@@ -194,7 +197,8 @@ def measure(item):
             summ, _, e = pr_outcome(repo, prs[0]["number"], tuple(bots))
             row["pr"] = summ
         else:
-            e = read({"outcome": "posted (" + ", ".join(sorted({o["kind"] for o in outs})) + ")", "acceptedBy": "no acceptance step: the output is live once posted"}, outs[0]["url"])
+            e = read({"outcome": "posted (" + ", ".join(sorted({o["kind"] for o in outs})) + ")", "acceptedBy": "no acceptance step: the output is live once posted"}, outs[0]["url"],
+                     "the output is public; no one accepts a comment or an issue")
     row.update({"a": a, "b": b, "c": c, "d": d, "e": e, "outputs": len(outs or [])})
     row["f"] = {
         "noLogin": {"a": True, "b": lk is not None, "c": lk is not None, "d": d["status"] == "read", "e": e["status"] == "read"},

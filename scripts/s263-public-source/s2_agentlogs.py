@@ -5,7 +5,7 @@ type, and its numeric id is used only in memory to test whether the PR shows the
 import concurrent.futures as cf, hashlib, json, os, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh
-from common import FIELDS, OUR_OWNERS, actor_class, nd, pr_outcome, read, redact, rng
+from common import FIELDS, OUR_OWNERS, actor_class, nd, partly, pr_outcome, read, redact, rng
 
 N_ROWS, N = 363624, 400
 WORKERS = int(os.environ.get("S263_WORKERS", "4"))
@@ -13,7 +13,8 @@ LIMIT = int(os.environ.get("S263_LIMIT", "0"))
 WORK, CACHE = os.environ["S263_WORK"], os.environ["S263_CACHE"]
 HF = "https://datasets-server.huggingface.co/rows?dataset=risenlab/agentlogs&config=agent_tasks&split=train&offset={}&length=1"
 DS = "https://huggingface.co/datasets/risenlab/agentlogs"
-AGENT_BOTS = {"Copilot", "copilot-swe-agent[bot]", "claude[bot]", "chatgpt-codex-connector[bot]", "anthropic-code-agent[bot]", "openai-code-agent[bot]"}
+# The cloud agents' accounts on GitHub's agent platform (type Bot), as their PRs show them.
+AGENT_BOTS = {"Copilot", "Claude", "Codex", "copilot-swe-agent[bot]", "claude[bot]", "chatgpt-codex-connector[bot]"}
 hf_calls = {"calls": 0, "cached": 0}
 
 
@@ -75,11 +76,12 @@ def measure(off):
         a = nd("no creator in the dataset row", row["datasetUrl"])
     # (b) which agent: the agent collaborator recorded by GitHub, and the PR author account it acted under
     slugs = sorted({c.get("slug") for c in t.get("agent_collaborators") or [] if c.get("slug")})
-    ident = (summ or {}).get("author")
-    if ident and ident.get("class") in ("the agent", "a bot"):
-        b = read({"product": slugs or None, "customAgent": bool(t.get("custom_agent")), "actedAs": ident.get("login")}, f"https://github.com/{prrepo}/pull/{pr['number']}")
+    if summ is not None and summ.get("byAgent"):
+        b = read({"product": slugs or None, "customAgent": bool(t.get("custom_agent")), "actedAs": summ["author"].get("login")}, f"https://github.com/{prrepo}/pull/{pr['number']}",
+                 "agent recorded in AgentLogs; the account it acted under is the PR's author")
     elif slugs:
-        b = read({"product": slugs, "customAgent": bool(t.get("custom_agent")), "actedAs": None}, row["datasetUrl"], "recorded in AgentLogs; the identity it acted under is not on a live public object")
+        b = partly({"product": slugs, "customAgent": bool(t.get("custom_agent")), "actedAs": None}, row["datasetUrl"],
+                   "product recorded in AgentLogs; the account it acted under is not shown (the agent worked on a PR it did not open, or there is no PR)")
     else:
         b = nd("no agent collaborator in the row and no agent-authored PR", row["datasetUrl"])
     # (c) the permission: GitHub publishes the cloud agent's product-wide limits, not what this repository granted

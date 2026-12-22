@@ -5,7 +5,7 @@ to test for a stated requester; nothing of it is kept."""
 import base64, concurrent.futures as cf, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh
-from common import FIELDS, OUR_OWNERS, actor_class, nd, pr_outcome, read, rng
+from common import FIELDS, OUR_OWNERS, actor_class, nd, partly, pr_outcome, read, rng
 
 WORK = os.environ["S263_WORK"]
 AGENTS = json.load(open(os.environ["GHSRC_AGENTS"]))["agents"]
@@ -32,26 +32,44 @@ def draw(prs):
     return out
 
 
-def claude_workflow(repo, sha):
-    """A published permission for claude[bot]: a workflow in the repo that runs anthropics/claude-code-action."""
-    s, ls = gh.get(f"/repos/{repo}/contents/.github/workflows", {"ref": sha})
-    if s != 200 or not isinstance(ls, list):
+def workflow_perms(repo, path, sha):
+    """The permissions block of one workflow file at one commit, and whether it lists the agent's allowed tools."""
+    s, body = gh.get(f"/repos/{repo}/contents/{path}", {"ref": sha}, accept="application/vnd.github.raw", raw=True)
+    if s != 200:
         return None
-    for f in ls[:20]:
-        if not f["name"].endswith((".yml", ".yaml")):
-            continue
-        s2, body = gh.get(f"/repos/{repo}/contents/{f['path']}", {"ref": sha}, accept="application/vnd.github.raw", raw=True)
-        if s2 == 200 and "anthropics/claude-code-action" in body:
-            perms = {}
-            m = re.search(r"^\s*permissions:\s*\n((?:\s+[a-z-]+:\s*\w+\s*\n)+)", body, re.M)
-            if m:
-                for line in m.group(1).strip().splitlines():
-                    k, v = line.strip().split(":", 1)
-                    perms[k.strip()] = v.strip()
-            tools = bool(re.search(r"allowed[_-]?tools|--allowedTools", body, re.I))
-            return {"path": f["path"], "permissions": perms or None, "allowedToolsListed": tools,
-                    "url": f"https://github.com/{repo}/blob/{sha}/{f['path']}"}
-    return None
+    perms = {}
+    m = re.search(r"^\s*permissions:\s*\n((?:\s+[a-z-]+:\s*[\w-]+\s*\n)+)", body, re.M)
+    if m:
+        for line in m.group(1).strip().splitlines():
+            k, v = line.strip().split(":", 1)
+            perms[k.strip()] = v.strip()
+    return {"path": path, "runsClaudeAction": "anthropics/claude-code-action" in body, "permissions": perms or None,
+            "allowedToolsListed": bool(re.search(r"allowed[_-]?tools|--allowedTools", body, re.I)),
+            "url": f"https://github.com/{repo}/blob/{sha}/{path}"}
+
+
+def claude_permission(repo, number, body, base_sha):
+    """(c) for claude[bot]: read only when the PR links the exact Actions run (so the workflow file at that commit is the
+    grant); partly when the repository merely has claude-code-action workflows; else not determinable."""
+    url = f"https://github.com/{repo}/pull/{number}"
+    for rid in re.findall(r"github\.com/" + re.escape(repo) + r"/actions/runs/(\d+)", body, re.I)[:3]:
+        s, run = gh.get(f"/repos/{repo}/actions/runs/{rid}")
+        if s == 200:
+            w = workflow_perms(repo, run["path"], run["head_sha"])
+            if w and w["runsClaudeAction"]:
+                return read({"workflow": w["path"], "permissions": w["permissions"], "allowedToolsListed": w["allowedToolsListed"], "runId": int(rid)}, w["url"],
+                            "the PR links its Actions run; the run's workflow file at its commit publishes the permissions")
+    s, ls = gh.get(f"/repos/{repo}/contents/.github/workflows", {"ref": base_sha})
+    cands = []
+    if s == 200 and isinstance(ls, list):
+        for f in ls[:20]:
+            if f["name"].endswith((".yml", ".yaml")):
+                w = workflow_perms(repo, f["path"], base_sha)
+                if w and w["runsClaudeAction"]:
+                    cands.append(w["path"])
+    if cands:
+        return partly({"candidateWorkflows": cands}, url, "the repository publishes claude-code-action workflows, but nothing public ties this PR to a run of one (it may also come from Claude outside Actions)")
+    return nd("no claude-code-action workflow in the repository and no run linked: the grant is not public", url)
 
 
 def measure(p):
@@ -79,6 +97,7 @@ def measure(p):
             e = nd("PR not readable today and no merge/close event in the archive window")
     # (a) who asked
     a = nd("no public record names the requester: the PR is opened by the agent's account and neither GitHub nor the PR states who asked")
+    c = nd("the repository's grant to this app is not public; the app's requested permissions are not the grant")
     if summ is not None:
         _, pr = gh.get(f"/repos/{repo}/pulls/{p['number']}")
         body = pr.get("body") or ""
@@ -87,13 +106,9 @@ def measure(p):
             a = read({"class": "a person's account (counted, not named)"}, f"https://github.com/{repo}/pull/{p['number']}", "the PR's assignee/requested reviewer (the Copilot agent's convention)")
         elif STATED.search(body):
             a = read({"class": "a person's account (counted, not named)"}, f"https://github.com/{repo}/pull/{p['number']}", "stated by the agent in the PR text")
+        if p["agent"] == "claude":
+            c = claude_permission(repo, p["number"], body, pr["base"]["sha"])
         body = None
-    # (c) the permission
-    c = nd("the repository's grant to this app is not public; the app's requested permissions are not the grant")
-    if p["agent"] == "claude" and summ is not None:
-        w = claude_workflow(repo, pr["base"]["sha"])
-        if w:
-            c = read({"workflow": w["path"], "permissions": w["permissions"], "allowedToolsListed": w["allowedToolsListed"]}, w["url"], "published in the repository's workflow file that runs the agent")
     row.update({"a": a, "b": b, "c": c, "d": d, "e": e, "pr": summ})
     live = summ is not None
     row["f"] = {

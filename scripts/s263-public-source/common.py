@@ -16,6 +16,11 @@ def nd(reason, url=None):
     return {"status": "not determinable", "reason": reason, "url": url}
 
 
+def partly(value, url, reason):
+    """Part of the answer is read, not all of it: counted as not read, with what is missing."""
+    return {"status": "partly", "value": value, "url": url, "reason": reason}
+
+
 def actor_class(u, agent_logins=()):
     """A GitHub account reduced to a class; only bots and organizations keep their login."""
     if not u:
@@ -57,11 +62,13 @@ def pr_outcome(repo, number, agent_logins=()):
     if s != 200:
         return None, nd(f"pull request not readable today (HTTP {s})", url), nd(f"pull request not readable today (HTTP {s})", url)
     author = actor_class(p.get("user"), agent_logins)
+    by_agent = (author or {}).get("class") == "the agent"
     merged = bool(p.get("merged"))
     st = "merged" if merged else p.get("state")
-    summ = {"prId": p["id"], "number": number, "state": st, "author": author, "createdAt": p.get("created_at"),
+    summ = {"prId": p["id"], "number": number, "state": st, "author": author, "byAgent": by_agent, "createdAt": p.get("created_at"),
             "mergedAt": p.get("merged_at"), "closedAt": p.get("closed_at"), "base": p["base"]["ref"], "headSha": p["head"]["sha"]}
-    d = read({"kind": "pull request opened", "prId": p["id"], "number": number}, url)
+    kind = "pull request opened by the agent" if by_agent else f"worked on a pull request opened by {(author or {}).get('class', 'an unknown account')}"
+    d = read({"kind": kind, "prId": p["id"], "number": number}, url)
     cs, c = gh.get(f"/repos/{repo}/commits/{p['head']['sha']}/check-runs", {"per_page": 100})
     checks = None
     if cs == 200:
@@ -79,7 +86,9 @@ def pr_outcome(repo, number, agent_logins=()):
             e = nd("merged, but GitHub does not show who merged it", url)
         else:
             if p.get("user") and mb and mb.get("id") == p["user"].get("id"):
-                mc = {"class": "the agent itself", "login": mb.get("login")}
+                mc = {"class": "the agent itself", "login": mb.get("login")} if by_agent else {"class": "the PR's own author, " + author["class"], "login": author.get("login")}
+            elif mc["class"] == "a person's account (counted, not named)":
+                mc = {"class": "a person's account with merge rights (counted, not named)"}
             summ["mergedBy"] = mc
             e = read({"outcome": "merged", "acceptedBy": mc["class"], "checks": checks, "requiredChecks": req.get("required")}, url)
     elif st == "closed":
