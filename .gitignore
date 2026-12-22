@@ -22,3 +22,6 @@ generated/schema.graphql
 .vscode/
 .idea/
 docs/reader/*.proposed.csv
+
+# Python
+__pycache__/
