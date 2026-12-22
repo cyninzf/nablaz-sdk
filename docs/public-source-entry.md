@@ -56,6 +56,7 @@ With the flag off the read route is absent (its path answers as any other unknow
 - **Who can ask.** Anyone, about any entry, by its id or URL, at the removal contact.
 - **What happens.** The entry is deleted. A fingerprint of its id and the date stay in a table of their own.
 - **Who can tell.** No route reads that table. A removed entry and one never listed get the same plain not-found, and `/count` says nothing of removals. Only the ingester reads it, so that the run is not listed again.
+- **What it covers.** One run. A later run of the same workflow is a new entry and can still be listed; a removal for a whole repository or organization is not built.
 - **The source deletes it.** The entry then shows "source no longer available" and keeps its fingerprints.
 
 ## The ingester
