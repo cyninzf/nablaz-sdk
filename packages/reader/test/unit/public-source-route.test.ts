@@ -105,7 +105,12 @@ describe("GET /feed", () => {
         process.env.NABLAZ_PUBLIC_SOURCE = "on";
       }
       expect(rest.items).toHaveLength(4);
-      expect((await get(`/feed?before=${Date.parse("2026-12-15T12:00:03Z") / 1000}`, dated)).body).not.toHaveProperty("publicSource");
+      const first = await get("/feed?limit=2", dated);
+      expect(first.body).toHaveProperty("publicSource");
+      const second = await get(`/feed?limit=2&before=${encodeURIComponent(first.body.nextBefore)}`, dated);
+      expect(second.status).toBe(200);
+      expect(second.body.items).toHaveLength(2);
+      expect(second.body).not.toHaveProperty("publicSource");
     });
 });
 
