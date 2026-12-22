@@ -165,6 +165,12 @@ describe("the caps", () => {
       expect(requests.stopped).toContain(`request cap ${most} reached`);
       expect(g.paths).toHaveLength(most);
     }
+    // Searches waiting for their turn count too: four asked at once under a cap of two send two.
+    const g = fakeGitHub(wfs);
+    const paced = github({ token: "t", searchGapMs: 20, maxRequests: 2, fetch: g.f });
+    const four = await Promise.allSettled([1000, 1001, 1002, 1003].map((id) => paced.read(`/search/issues?q=${encodeURIComponent(`repo:an-org/one ${id} (is:issue OR is:pr)`)}`, () => null)));
+    expect(four.map((r) => r.status).sort()).toEqual(["fulfilled", "fulfilled", "rejected", "rejected"]);
+    expect(g.paths).toHaveLength(2);
   });
 });
 
