@@ -105,7 +105,10 @@ credit-line events and ERC-8004 feedback are not searched. They are read on a su
   reproducing command are all the same. A fact that R11 lowered or marked incomplete reads exactly as on `/read`.
   Finding it through search never upgrades it. `subject` and `subjectField` name the subject whose `/read` page
   carries the fact, as on the tx door. `subjectForm` names its form: `address` (20 bytes) or `key-or-set` (a
-  NablaRecordV3 key or set id, 32 bytes, kept so the fact links to `GET /read/:chainId/:id`).
+  NablaRecordV3 key or set id, 32 bytes, kept so the fact links to `GET /read/:chainId/:id`). When the subject is an
+  account NablaZ operates itself, the fact also carries `ownSubject`; when a fact names one as another party, `/search`,
+  `/read` and the tx door all carry `ownCounterparties` on it, one row per field (`src/api/own-subject.ts`). Both are
+  labels NablaZ states; neither changes the fact.
 - **Labels.** A search makes at most 5 provider (RPC) calls for NablaZ labels, **counted as made** (S255 round 2): a
   chain's canonical mandate code hashes once (2 calls), then one per distinct (chain, mandate, block) not read yet, the
   mandate being the one in force at the row (its latest counted DEPENDENCY_SET before the row's log, else the one it was

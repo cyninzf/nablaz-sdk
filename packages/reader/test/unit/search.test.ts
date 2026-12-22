@@ -114,7 +114,7 @@ afterAll(() => t?.close());
 const search = (o: Record<string, string>, labels: Map<string, NablaLabel> = new Map()) => runSearch(ok(o), testDeps(t, ASOF, labels));
 const ids = (body: { facts: { cite: { chainId: number; tx: string; logIndex: number } }[] }) => body.facts.map((f) => `${f.cite.chainId}-${f.cite.tx}-${f.cite.logIndex}`);
 const strip = <T extends Record<string, unknown>>(f: T) => {
-  const { subject: _s, subjectField: _f, subjectReason: _r, subjectForm: _sf, ...rest } = f as Record<string, unknown>;
+  const { subject: _s, subjectField: _f, subjectReason: _r, subjectForm: _sf, ownSubject: _o, ...rest } = f as Record<string, unknown>;
   return rest;
 };
 
@@ -223,6 +223,7 @@ describe("search over the test database", () => {
     expect(f.cite).toMatchObject({ chainId: 42161, block: "518234369", tx: HOME.tx, logIndex: 0, time: String(HOME.ts) });
     expect(f.terms).toMatchObject({ value: "10000", token: ARB_USDC, payee: HOME_PAYEE, vault: HOME_VAULT });
     expect([f.subject, f.subjectField]).toEqual([HOME_ACCOUNT, "account"]);
+    expect(f).toHaveProperty("ownSubject.label", "NablaZ's test account"); // src/api/own-subject.ts: this account is NablaZ's
     const [row] = await readBack(t, "vault_payments", [homeRow.id]);
     expect(strip(f)).toEqual(withUtc(vaultPaymentFacts([row], HOME_LABEL))[0]);
     expect(body.more).toBe(false);
@@ -316,6 +317,8 @@ describe("search over the test database", () => {
     const [rec] = await readBack(t, "record_entries", [`42161-${hash(0x6f5a)}-6`]);
     // No label given here: the account's own entry reads as GET /read reads it for a subject that is not a NablaZ account.
     expect(strip(byTx(hash(0x6f5a)))).toEqual(withUtc(recordFacts([rec], null))[0]);
+    expect(byTx(hash(0x6f5a))).toHaveProperty("ownSubject.label", "NablaZ's test account");
+    expect(byTx(hash(0xa12))).not.toHaveProperty("ownSubject");
   });
 });
 
