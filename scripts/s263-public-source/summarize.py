@@ -66,13 +66,18 @@ def table(rows):
 
 
 def examples(src, rows):
+    """5 org-owned rows: the most-read tier first, drawn by seed within each tier, one per repository."""
     org = [r for r in rows if r.get("ownerClass") == "org"]
-    full = [r for r in org if all(r[k]["status"] == "read" for k in FIELDS)]
-    pool = full if len(full) >= 5 else full + sorted([r for r in org if r not in full], key=lambda r: -sum(r[k]["status"] == "read" for k in FIELDS))
-    pool = sorted(pool, key=lambda r: json.dumps([r.get("repo"), r.get("runId"), r.get("taskId"), r.get("number")], default=str))
-    if len(pool) > 5 and len(full) >= 5:
-        pool = rng("examples:" + src).sample(pool, 5)
-    return pool[:5]
+    score = lambda r: sum(r[k]["status"] == "read" for k in FIELDS)
+    out, repos = [], set()
+    for s in sorted({score(r) for r in org}, reverse=True):
+        tier = sorted([r for r in org if score(r) == s], key=lambda r: json.dumps([r.get("repo"), r.get("runId"), r.get("taskId"), r.get("number")], default=str))
+        rng(f"examples:{src}:{s}").shuffle(tier)
+        for r in tier:
+            if len(out) < 5 and r.get("repo") not in repos:
+                out.append(r)
+                repos.add(r.get("repo"))
+    return out
 
 
 def stranger(ex):

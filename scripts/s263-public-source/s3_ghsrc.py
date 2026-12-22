@@ -13,7 +13,8 @@ BY_KEY = {a["key"]: a for a in AGENTS}
 LOGINS = {a["login"] for a in AGENTS}
 WORKERS = int(os.environ.get("S263_WORKERS", "4"))
 LIMIT = int(os.environ.get("S263_LIMIT", "0"))
-STATED = re.compile(r"(requested by|on behalf of|triggered by|asked by|requested in|requester)\s*[:@]?", re.I)
+# A requester the agent states: "Requested by: @login" (Devin) or "Requested by **Name**" (Claude via a chat thread).
+STATED = re.compile(r"(requested by|on behalf of|triggered by|asked by)\s*:?\s*(@[A-Za-z0-9-]+|\*\*[^*\n]{1,60}\*\*)", re.I)
 
 
 def draw(prs):

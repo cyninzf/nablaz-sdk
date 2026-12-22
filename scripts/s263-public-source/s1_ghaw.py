@@ -49,7 +49,7 @@ def parse_lock(text):
                 if pm.group(1):
                     out["jobs"][name] = pm.group(1).strip()
                 else:
-                    out["jobs"][name] = {l.split(":", 1)[0].strip(): l.split(":", 1)[1].strip() for l in pm.group(2).splitlines() if ":" in l}
+                    out["jobs"][name] = {l.split(":", 1)[0].strip(): l.split(":", 1)[1].split("#")[0].strip() for l in pm.group(2).splitlines() if ":" in l}
     m = re.search(r'GH_AW_SAFE_OUTPUTS_CONFIG:\s*"((?:[^"\\]|\\.)*)"', text)
     if m:
         try:
@@ -57,9 +57,11 @@ def parse_lock(text):
             so = {}
             for k, v in cfg.items():
                 if isinstance(v, dict):
-                    keep = {kk: vv for kk, vv in v.items() if kk in ("max", "target", "draft", "allowed", "base-branch")}
+                    keep = {kk: vv for kk, vv in v.items() if kk in ("max", "target", "draft", "allowed")}
                     if isinstance(keep.get("allowed"), list):
                         keep["allowed"] = len(keep["allowed"])
+                    if isinstance(keep.get("target"), str) and "${{" in keep["target"]:
+                        keep["target"] = "an expression"
                     so[k] = keep
                 else:
                     so[k] = v
