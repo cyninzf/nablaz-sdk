@@ -133,7 +133,7 @@ import {
 
 const app = new Hono();
 
-// S263 phase 1: public-source entries (src/api/public-source*.ts), OFF unless NABLAZ_PUBLIC_SOURCE=on. The store's
+// Public-source entries (src/api/public-source*.ts), OFF unless NABLAZ_PUBLIC_SOURCE=on. The store's
 // statements, through Ponder's handle (reads only): each $n placeholder becomes a bound parameter.
 const psExec: PsExec = async (text, params = []) => {
   const parts = text.split(/\$(\d+)/);
@@ -505,7 +505,7 @@ app.get("/feed", async (c) => {
   await withActorIdentity(items);
   if (include.settledValue) attachSettledValues(items, settledValues(vpays, xpays));
   const asOfBlock = Object.fromEntries(chains.map((ch) => [String(ch.chainId), asOf.get(ch.chainId)!.toString()]));
-  // S263: public-source entries in their own block, on the first page only, and only with NABLAZ_PUBLIC_SOURCE=on.
+  // Public-source entries in their own block, on the first page only, and only with NABLAZ_PUBLIC_SOURCE=on.
   const psBlock = q.before === null ? await feedPublicSource({ exec: psExec }, q.limit) : undefined;
   const ps = psBlock ? { publicSource: psBlock } : {};
   if (datedRequested(c.req.header(SERVE_HEADER))) {
@@ -555,7 +555,7 @@ app.get("/count", (c) => {
   if (!liveCount) return c.json({ ready: false }, 503);
   const counted = countBody(liveCount.snapshot());
   const cacheControl = counted.cacheControl;
-  // S263: public-source entries as their own population (flag on only), never added to live or dated.
+  // Public-source entries as their own population (flag on only), never added to live or dated.
   const psCount = publicSourceCount.snapshot();
   const body = psCount ? { ...counted.body, publicSource: psCount } : counted.body;
   if (datedRequested(c.req.header(SERVE_HEADER))) {
@@ -832,10 +832,11 @@ async function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): Promise<stri
   return recordCoverageNotes([], v3)[0]!.replace("about this address", "about this id");
 }
 
-// S263 phase 1: one organization's public-source entries (src/api/public-source-routes.ts). Registered before
-// /read/:chainId/:address, which would otherwise take the path. Off: 503 {"ready":false}, no statement.
-app.get(PUBLIC_SOURCE_READ_PATH, async (c) => {
+// One organization's public-source entries (src/api/public-source-routes.ts). Registered before /read/:chainId/:address,
+// which takes the path with the flag off: the reader then answers as if this route were not here.
+app.get(PUBLIC_SOURCE_READ_PATH, async (c, next) => {
   const a = await publicSourceRead({ exec: psExec }, c.req.param("owner"), { repo: c.req.query("repo"), entry: c.req.query("entry") });
+  if (a === null) return next();
   return c.body(json(a.body), a.status, { "content-type": "application/json" });
 });
 

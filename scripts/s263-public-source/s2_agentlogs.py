@@ -8,9 +8,9 @@ import gh
 from common import FIELDS, OUR_OWNERS, actor_class, nd, partly, pr_outcome, read, redact, rng
 
 N_ROWS, N = 363624, 400
-WORKERS = int(os.environ.get("S263_WORKERS", "4"))
-LIMIT = int(os.environ.get("S263_LIMIT", "0"))
-WORK, CACHE = os.environ["S263_WORK"], os.environ["S263_CACHE"]
+WORKERS = int(os.environ.get("MEASURE_WORKERS", "4"))
+LIMIT = int(os.environ.get("MEASURE_LIMIT", "0"))
+WORK, CACHE = os.environ["MEASURE_WORK"], os.environ["MEASURE_CACHE"]
 HF = "https://datasets-server.huggingface.co/rows?dataset=risenlab/agentlogs&config=agent_tasks&split=train&offset={}&length=1"
 DS = "https://huggingface.co/datasets/risenlab/agentlogs"
 # The cloud agents' accounts on GitHub's agent platform (type Bot), as their PRs show them.

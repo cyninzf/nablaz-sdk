@@ -1,16 +1,16 @@
-"""Cached, rate-aware GitHub REST reader for the S263 public-source measure.
+"""Cached, rate-aware GitHub REST reader for the public-source measure.
 
 - Token: GITHUB_TOKEN from the environment; never printed or written.
 - At most 4 requests in flight (one shared semaphore); search and code search paced under their per-minute limits.
 - A secondary rate limit stops the run (SecondaryLimit is raised and the stop is recorded), it is never retried hard.
-- Responses are cached under $S263_CACHE (outside the repo, deleted after the run) keyed by URL.
+- Responses are cached under $MEASURE_CACHE (outside the repo, deleted after the run) keyed by URL.
 """
 import hashlib, json, os, threading, time, urllib.error, urllib.parse, urllib.request
 
 API = "https://api.github.com"
-CACHE = os.environ.get("S263_CACHE", "/tmp/s263-cache")
+CACHE = os.environ.get("MEASURE_CACHE", "/tmp/s263-cache")
 os.makedirs(CACHE, exist_ok=True)
-_sem = threading.Semaphore(int(os.environ.get("S263_WORKERS", "4")))
+_sem = threading.Semaphore(int(os.environ.get("MEASURE_WORKERS", "4")))
 _lock = threading.Lock()
 _last = {"search": 0.0, "code": 0.0}
 _gap = {"search": 2.2, "code": 6.5}

@@ -1,62 +1,76 @@
-// S263 phase 1 ingester: one gh-aw run observed from public data (src/api/public-source.ts RunObs), the measure's method
-// (scripts/s263-public-source/s1_ghaw.py) in TypeScript. Bodies of issues, PRs and comments are read in memory only, to
-// find the run's link and to fingerprint them (SHA-256); no text leaves this function.
+// The ingester: one gh-aw run observed from public data (src/api/public-source.ts RunObs), the measure's method
+// (scripts/s263-public-source/s1_ghaw.py) in TypeScript. Each answer is reduced where it is read (the pick* functions
+// below, inside github.ts read) to the fields an entry stores and the few that find them (a time, a match): an output's
+// text is only searched for the run's link and fingerprinted (SHA-256), and a person's account becomes PERSON_ACCOUNT, so
+// no text and no person's login is ever held outside the read.
 
 import { createHash } from "node:crypto";
-import { NEVER_RAN, parseLock, type Account, type OutputObs, type PrObs, type RunObs } from "../../src/api/public-source.ts";
+import { NEVER_RAN, PERSON_ACCOUNT, parseLock, type Account, type OutputObs, type PrObs, type RunObs } from "../../src/api/public-source.ts";
 import type { GitHub } from "./github.ts";
 
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
-const acct = (u: any): Account => (u && u.login ? { login: String(u.login), type: String(u.type ?? "") } : null);
-export { NEVER_RAN };
+export function pickAccount(u: any): Account {
+  if (!u?.login) return null;
+  const type = String(u.type ?? "");
+  return ["bot", "organization"].includes(type.toLowerCase()) ? { login: String(u.login), type } : { ...PERSON_ACCOUNT };
+}
 
-export type Workflow = { owner: string; repo: string; repoId: number; ownerType: string; path: string };
-
-export async function observeRun(gh: GitHub, wf: Workflow, run: any): Promise<RunObs> {
-  const full = `${wf.owner}/${wf.repo}`;
-  const readAt = new Date().toISOString();
-  const obs: RunObs = {
-    repo: { owner: wf.owner, name: wf.repo, id: wf.repoId, ownerType: wf.ownerType },
-    run: {
-      id: Number(run.id),
-      url: String(run.html_url),
-      event: String(run.event),
-      conclusion: run.conclusion ?? null,
-      createdAt: String(run.created_at),
-      headSha: String(run.head_sha),
-      path: String(run.path ?? wf.path),
-      triggeringActor: acct(run.triggering_actor ?? run.actor),
-    },
-    lock: null,
-    outputs: null,
-    pr: null,
-    readAt,
+/** A run as listed: what an entry stores of it, its repository as GitHub names it now, and its time span (to match outputs). */
+export type RunPick = RunObs["run"] & { repo: RunObs["repo"]; private: boolean; startedAt: string; updatedAt: string };
+export function pickRun(r: any): RunPick {
+  const type = String(r.repository?.owner?.type ?? "unknown");
+  // Only an organization's repository is ever read further, so only its name is kept.
+  const org = type === "Organization";
+  return {
+    id: Number(r.id),
+    url: org ? String(r.html_url) : "",
+    event: String(r.event),
+    conclusion: r.conclusion ?? null,
+    createdAt: String(r.created_at),
+    headSha: String(r.head_sha),
+    path: String(r.path),
+    triggeringActor: pickAccount(r.triggering_actor ?? r.actor),
+    repo: { owner: org ? String(r.repository.owner.login) : "", name: org ? String(r.repository.name) : "", id: Number(r.repository?.id ?? 0), ownerType: type },
+    private: r.repository?.private !== false,
+    startedAt: String(r.run_started_at ?? r.created_at),
+    updatedAt: String(r.updated_at),
   };
+}
+
+type Found = { number: number; isPr: boolean; createdAt: string; id: number; url: string; author: Account; bodySha256: string | null };
+/** An issue, PR or comment: fingerprinted when its text cites the run, else null; the text goes no further. */
+const pickCite = (needle: string) => (x: any) => {
+  const text = String(x.body ?? "");
+  return { id: Number(x.id), url: String(x.html_url), author: pickAccount(x.user), bodySha256: text.includes(needle) ? sha(text) : null };
+};
+
+export async function observeRun(gh: GitHub, r: RunPick): Promise<RunObs> {
+  const full = `${r.repo.owner}/${r.repo.name}`;
+  const { repo, private: _p, startedAt, updatedAt, ...run } = r;
+  const obs: RunObs = { repo, run, lock: null, outputs: null, pr: null, readAt: new Date().toISOString() };
   if (NEVER_RAN.has(String(run.conclusion))) return { ...obs, outputs: [] };
-  const lock = await gh.raw(`/repos/${full}/contents/${obs.run.path}?ref=${obs.run.headSha}`, "application/vnd.github.raw");
-  if (lock.status === 200)
-    obs.lock = { url: `https://github.com/${full}/blob/${obs.run.headSha}/${obs.run.path}`, sha256: sha(lock.text), bytes: Buffer.byteLength(lock.text, "utf8"), facts: parseLock(lock.text) };
-  const rid = String(run.id);
-  const q = encodeURIComponent(`repo:${full} ${rid} (is:issue OR is:pr)`);
-  const s = await gh.json<{ items: any[] }>(`/search/issues?q=${q}&advanced_search=true&per_page=50`);
-  if (s.status !== 200 || !s.body) return obs;
-  const needle = `/actions/runs/${rid}`;
-  const start = Date.parse(run.run_started_at ?? run.created_at);
-  const end = Date.parse(run.updated_at) + 30 * 60_000;
+  const lock = await gh.read(`/repos/${full}/contents/${run.path}?ref=${run.headSha}`, (text: string) => ({ sha256: sha(text), bytes: Buffer.byteLength(text, "utf8"), facts: parseLock(text) }), { as: "text", keep: true });
+  if (lock.value) obs.lock = { url: `https://github.com/${full}/blob/${run.headSha}/${run.path}`, ...lock.value };
+  const needle = `/actions/runs/${run.id}`;
+  const cite = pickCite(needle);
+  const q = encodeURIComponent(`repo:${full} ${run.id} (is:issue OR is:pr)`);
+  const s = await gh.read(`/search/issues?q=${q}&advanced_search=true&per_page=50`, (b): Found[] =>
+    (b.items as any[]).map((it) => ({ ...cite(it), number: Number(it.number), isPr: it.pull_request !== undefined && it.pull_request !== null, createdAt: String(it.created_at) })),
+  );
+  if (!s.value) return obs;
+  const start = Date.parse(startedAt);
+  const end = Date.parse(updatedAt) + 30 * 60_000;
+  const since = new Date(start).toISOString().replace(/\.\d{3}Z$/, "Z");
   const outs: OutputObs[] = [];
-  for (const it of s.body.items) {
-    const body = String(it.body ?? "");
-    const isPr = it.pull_request !== undefined && it.pull_request !== null;
-    const t = Date.parse(it.created_at);
-    if (body.includes(needle) && t >= start && t <= end) {
-      outs.push({ kind: isPr ? "pull request opened" : "issue opened", number: it.number, id: it.id, commentId: null, url: it.html_url, author: acct(it.user), bodySha256: sha(body) });
+  for (const it of s.value) {
+    const t = Date.parse(it.createdAt);
+    if (it.bodySha256 && t >= start && t <= end) {
+      outs.push({ kind: it.isPr ? "pull request opened" : "issue opened", number: it.number, id: it.id, commentId: null, url: it.url, author: it.author, bodySha256: it.bodySha256 });
       continue;
     }
-    const since = new Date(start).toISOString().replace(/\.\d{3}Z$/, "Z");
-    const cs = await gh.json<any[]>(`/repos/${full}/issues/${it.number}/comments?since=${since}&per_page=100`);
-    for (const c of cs.body ?? [])
-      if (String(c.body ?? "").includes(needle))
-        outs.push({ kind: isPr ? "comment on a pull request" : "comment on an issue", number: it.number, id: null, commentId: c.id, url: c.html_url, author: acct(c.user), bodySha256: sha(String(c.body ?? "")) });
+    const cs = await gh.read(`/repos/${full}/issues/${it.number}/comments?since=${since}&per_page=100`, (b) => (b as any[]).map(cite).filter((c) => c.bodySha256));
+    for (const c of cs.value ?? [])
+      outs.push({ kind: it.isPr ? "comment on a pull request" : "comment on an issue", number: it.number, id: null, commentId: c.id, url: c.url, author: c.author, bodySha256: c.bodySha256! });
   }
   obs.outputs = outs;
   const pr = outs.find((o) => o.kind === "pull request opened");
@@ -64,35 +78,23 @@ export async function observeRun(gh: GitHub, wf: Workflow, run: any): Promise<Ru
   return obs;
 }
 
-const rules = new Map<string, Promise<true | null>>();
 async function prOutcome(gh: GitHub, full: string, n: number): Promise<PrObs | null> {
-  const r = await gh.json<any>(`/repos/${full}/pulls/${n}`);
-  if (r.status !== 200 || !r.body) return null;
-  const p = r.body;
-  const cr = await gh.json<{ total_count: number; check_runs: any[] }>(`/repos/${full}/commits/${p.head.sha}/check-runs?per_page=100`);
-  const conclusions: Record<string, number> = {};
-  for (const c of cr.body?.check_runs ?? []) conclusions[c.conclusion ?? c.status] = (conclusions[c.conclusion ?? c.status] ?? 0) + 1;
-  const key = `${full}#${p.base.ref}`;
-  if (!rules.has(key))
-    rules.set(
-      key,
-      gh.json<any[]>(`/repos/${full}/rules/branches/${encodeURIComponent(p.base.ref)}`).then((x) => (x.body ?? []).some((y) => y.type === "required_status_checks") || null),
-    );
-  return {
-    number: n,
-    id: p.id,
-    state: p.merged ? "merged" : p.state,
-    author: acct(p.user),
-    mergedBy: acct(p.merged_by),
-    checkRuns: cr.body?.total_count ?? 0,
-    checkConclusions: conclusions,
-    requiredChecks: (await rules.get(key)!) ?? null,
-    url: p.html_url,
-  };
+  const p = await gh.read(`/repos/${full}/pulls/${n}`, (b) => ({
+    state: (b.merged ? "merged" : String(b.state)) as PrObs["state"],
+    mergedBy: pickAccount(b.merged_by),
+    url: String(b.html_url),
+    head: String(b.head.sha),
+    base: String(b.base.ref),
+  }));
+  if (!p.value) return null;
+  const { head, base, ...pr } = p.value;
+  const checks = await gh.read(`/repos/${full}/commits/${head}/check-runs?per_page=1`, (b) => Number(b.total_count));
+  const required = await gh.read(`/repos/${full}/rules/branches/${encodeURIComponent(base)}`, (b) => (b as any[]).some((y) => y.type === "required_status_checks"), { keep: true });
+  return { number: n, ...pr, checkRuns: checks.value ?? 0, requiredChecks: required.value || null };
 }
 
 /** The later check: does the source still answer? The run answering 404 (or 410): gone. */
-export async function sourceGone(gh: GitHub, e: { subject: { owner: string; repo: string }; run: { id: number }; freeze: { outputs: { url: string }[] } }): Promise<boolean> {
-  const r = await gh.json(`/repos/${e.subject.owner}/${e.subject.repo}/actions/runs/${e.run.id}`);
-  return r.status === 404 || r.status === 410;
+export async function sourceGone(gh: GitHub, e: { subject: { owner: string; repo: string }; run: { id: number } }): Promise<boolean> {
+  const { status } = await gh.read(`/repos/${e.subject.owner}/${e.subject.repo}/actions/runs/${e.run.id}`, () => null);
+  return status === 404 || status === 410;
 }

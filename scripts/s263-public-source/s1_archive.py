@@ -3,7 +3,7 @@ Looks in the hour files from the run's start to two hours after, for an IssuesEv
 PullRequestEvent carrying the output's id. Writes per-row found counts into the work file; no line is kept."""
 import concurrent.futures as cf, datetime as dt, gzip, json, os, urllib.request
 
-WORK = os.environ["S263_WORK"]
+WORK = os.environ["MEASURE_WORK"]
 TYPES = ('"IssuesEvent"', '"IssueCommentEvent"', '"PullRequestEvent"')
 
 

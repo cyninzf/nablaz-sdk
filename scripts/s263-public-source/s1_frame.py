@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh
 
 Q = '"gh-aw-metadata" path:.github/workflows extension:yml'
-WORK = os.environ["S263_WORK"]
+WORK = os.environ["MEASURE_WORK"]
 seen, rows, log = set(), [], []
 
 

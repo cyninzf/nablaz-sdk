@@ -8,11 +8,11 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh
 from common import FIELDS, OUR_OWNERS, actor_class, nd, partly, pr_outcome, read, rng
 
-WORK = os.environ["S263_WORK"]
+WORK = os.environ["MEASURE_WORK"]
 N, PER_REPO = 400, 3
 WINDOW = "2026-11-21..2026-12-20"
-WORKERS = int(os.environ.get("S263_WORKERS", "4"))
-LIMIT = int(os.environ.get("S263_LIMIT", "0"))
+WORKERS = int(os.environ.get("MEASURE_WORKERS", "4"))
+LIMIT = int(os.environ.get("MEASURE_LIMIT", "0"))
 SAFE_KINDS = ["create_pull_request", "push_to_pull_request_branch", "create_issue", "add_comment", "update_issue", "close_issue",
               "add_labels", "remove_labels", "create_discussion", "close_discussion", "update_pull_request", "close_pull_request",
               "create_pull_request_review_comment", "submit_pull_request_review", "add_reviewer", "assign_milestone",

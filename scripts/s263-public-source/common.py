@@ -1,4 +1,4 @@
-"""Shared pieces of the S263 measure: verdict shapes, the PR outcome reader, redaction of person-owned rows."""
+"""Shared pieces of the public-source measure: verdict shapes, the PR outcome reader, redaction of person-owned rows."""
 import json, os, random, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh

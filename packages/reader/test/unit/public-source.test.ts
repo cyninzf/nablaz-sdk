@@ -1,4 +1,4 @@
-// S263 phase 1: public-source entries (src/api/public-source*.ts). Fixtures: the measure's full gh-aw runs
+// Public-source entries (src/api/public-source*.ts, scripts/public-source/store-write.ts). Fixtures: the measure's full gh-aw runs
 // (test/fixtures/s263-public-source-gh-aw.json, scripts/public-source/fixtures.ts): ids, public URLs, facts and
 // fingerprints; persons reduced to a class; no output text.
 
@@ -7,12 +7,17 @@ import { PGlite } from "@electric-sql/pglite";
 import { describe, expect, it } from "vitest";
 import {
   ASKED_BY_WORKFLOW,
+  FACTS_NOTE,
   GH_AW_LABEL,
+  INDEPENDENCE,
   MATCHED,
+  MERGED_BY_PERSON,
   MERGED_THROUGH_AGENT,
   NOT_OWNER_SIGNED,
   PERSON,
+  PERSON_ACCOUNT,
   PUBLIC_SOURCE_ENV,
+  REMOVAL_CONTACT,
   SOURCE_GONE,
   buildEntry,
   jcs,
@@ -20,12 +25,12 @@ import {
   publicSourceEnabled,
   readView,
   sha256Hex,
-  tombstoneKey,
   visitorText,
   type PublicSourceEntry,
   type RunObs,
 } from "../../src/api/public-source";
-import { PUBLIC_SOURCE_DDL, counts, entriesOf, entryById, isTombstoned, migrate, putEntry, removeEntry, setSourceStatus, type Exec } from "../../src/api/public-source-store";
+import { counts, entriesOf, entryById, type Exec } from "../../src/api/public-source-store";
+import { PUBLIC_SOURCE_DDL, isTombstoned, migrate, putEntry, removeEntry, setSourceStatus, tombstoneKey } from "../../scripts/public-source/store-write";
 import { feedPublicSource, publicSourceCounter, publicSourceRead } from "../../src/api/public-source-routes";
 
 const fx = JSON.parse(readFileSync(new URL("../fixtures/s263-public-source-gh-aw.json", import.meta.url), "utf8")) as {
@@ -48,7 +53,7 @@ const built = (o: RunObs): PublicSourceEntry => {
   return b.entry;
 };
 /** A person's login never in an entry: every account in the fixtures that is a person reads "(person, not named)". */
-const PERSON_PLACEHOLDER = "(person, not named)";
+const PERSON_PLACEHOLDER = PERSON_ACCOUNT.login;
 
 describe("the flag", () => {
   it("is off unless NABLAZ_PUBLIC_SOURCE is exactly on", () => {
@@ -57,13 +62,13 @@ describe("the flag", () => {
     for (const v of ["1", "true", "ON", "yes", ""]) expect(publicSourceEnabled({ NABLAZ_PUBLIC_SOURCE: v })).toBe(false);
     expect(publicSourceEnabled({ NABLAZ_PUBLIC_SOURCE: "on" })).toBe(true);
   });
-  it("off: the read answers 503 {ready:false} and issues no statement; /feed and /count carry nothing", async () => {
+  it("off: there is no read (null: the route passes the request on) and no statement; /feed and /count carry nothing", async () => {
     let calls = 0;
     const exec: Exec = async () => {
       calls++;
       return [];
     };
-    expect(await publicSourceRead({ enabled: off, exec }, "github", {})).toEqual({ status: 503, body: { ready: false } });
+    expect(await publicSourceRead({ enabled: off, exec }, "github", {})).toBeNull();
     expect(await feedPublicSource({ enabled: off, exec }, 20)).toBeUndefined();
     const c = publicSourceCounter({ enabled: off, exec });
     await c.refresh();
@@ -80,7 +85,7 @@ describe("the measure's full runs (fixtures)", () => {
   it("keeps no person's login and no output text in the fixtures", () => {
     const s = JSON.stringify(fx.org);
     for (const o of fx.org) {
-      for (const a of [o.run.triggeringActor, ...(o.outputs ?? []).map((x) => x.author), o.pr?.author ?? null, o.pr?.mergedBy ?? null])
+      for (const a of [o.run.triggeringActor, ...(o.outputs ?? []).map((x) => x.author), o.pr?.mergedBy ?? null])
         if (a && a.type === "User") expect(a.login).toBe(PERSON_PLACEHOLDER);
       expect(o.lock && "text" in o.lock).toBe(false);
     }
@@ -113,14 +118,34 @@ describe("the measure's full runs (fixtures)", () => {
     // The measure read these 59 as full in Dec; a re-observation can lose an output (deleted, edited) — counted, not hidden.
     expect(entries).toBeGreaterThanOrEqual(Math.floor(fx.org.length * 0.9));
   });
-  it("refuses all 104 person-owned full runs", () => {
-    const tmpl = fx.org[0]!;
-    for (let i = 0; i < fx.personOwnedFull; i++) {
-      const o: RunObs = { ...tmpl, repo: { owner: "(person-owned)", name: "(not stored)", id: 0, ownerType: "User" } };
+  it("refuses each distinct person-owned full run of the committed rows for its owner alone", () => {
+    // The rows keep no id of a person-owned run, only how each answer was read, so the 104 rows hold 12 distinct ones.
+    // Each becomes a run of its own event and outcome kind: an entry when an organization owns the repository, else refused.
+    type Row = { ownerClass: string } & Record<"a" | "b" | "c" | "d" | "e", { status: string; how: string }>;
+    const rows = JSON.parse(readFileSync(new URL("../../../../docs/measurements/s263-public-source/rows-gh-aw.json", import.meta.url), "utf8")) as Row[];
+    const person = rows.filter((r) => r.ownerClass !== "org" && (["a", "b", "c", "d", "e"] as const).every((k) => r[k].status === "read"));
+    expect(person).toHaveLength(fx.personOwnedFull);
+    const distinct = [...new Map(person.map((r) => [JSON.stringify(r), r])).values()];
+    expect(distinct).toHaveLength(12);
+    const full = fx.org.filter((o) => buildEntry(o).ok);
+    const withPr = full.find((o) => o.pr)!;
+    const noPr = full.find((o) => !(o.outputs ?? []).some((y) => y.kind === "pull request opened"))!;
+    const seen = new Set<string>();
+    for (const r of distinct) {
+      const event = r.a.how.startsWith("scheduled run") ? "schedule" : /\((\w+)\)$/.exec(r.a.how)![1]!;
+      const pr = r.e.how === MATCHED;
+      const t = pr ? withPr : noPr;
+      const o: RunObs = { ...t, run: { ...t.run, event, triggeringActor: PERSON_ACCOUNT } };
       const b = buildEntry(o);
-      expect(b.ok).toBe(false);
-      if (!b.ok) expect(b.refused).toBe("person-owned");
+      expect(b.ok, `${event}, organization-owned`).toBe(true);
+      if (b.ok) {
+        expect(b.entry.run.event).toBe(event);
+        expect(b.entry.facts.outcome.value.prNumber === null).toBe(!pr);
+      }
+      expect(buildEntry({ ...o, repo: { ...o.repo, ownerType: "User" } }), `${event}, person-owned`).toEqual({ ok: false, refused: "person-owned", reason: "person-owned repository: never an entry" });
+      seen.add(`${event} ${pr}`);
     }
+    expect(seen.size).toBeGreaterThan(5);
   });
   it("writes them all to the store and reads them back byte-for-byte", async () => {
     const { x, pg } = await store();
@@ -160,6 +185,32 @@ describe("who asked, freeze, merge wording", () => {
     expect(e.facts.requestedBy.value.class).toBe(PERSON);
     expect(JSON.stringify(e)).not.toContain("someone");
   });
+  it("a person is 'a person's account', with nothing beside it", () => {
+    expect(PERSON).toBe("a person's account");
+    expect(MERGED_BY_PERSON).toBe("a person's account with merge rights");
+    for (const o of fx.org) {
+      const b = buildEntry(o);
+      if (b.ok) expect(jcs(b.entry)).not.toContain(PERSON_ACCOUNT.login);
+    }
+  });
+  it("says its source, when it was read (UTC), that NablaZ is independent of GitHub, and where to ask for removal", () => {
+    for (const o of fx.org) {
+      const b = buildEntry({ ...o, readAt: "2026-12-22T01:02:03+02:00" });
+      if (!b.ok) continue;
+      const e = b.entry;
+      expect(e.source).toMatchObject({
+        repository: `${o.repo.owner}/${o.repo.name}`,
+        run: { id: o.run.id, url: o.run.url },
+        workflowRevision: { path: o.run.path, commit: o.run.headSha, url: o.lock!.url, sha256: o.lock!.sha256 },
+      });
+      expect(e.readAt).toBe("2026-12-21T23:02:03.000Z");
+      expect(e).toMatchObject({ note: FACTS_NOTE, independence: INDEPENDENCE, removalContact: REMOVAL_CONTACT });
+      for (const s of [FACTS_NOTE, INDEPENDENCE, REMOVAL_CONTACT, o.run.headSha, e.readAt]) expect(visitorText(e)).toContain(s);
+    }
+    expect(FACTS_NOTE).toBe("Each fact matched on a public source; not signed by the owner");
+    expect(INDEPENDENCE).toBe("NablaZ is independent of GitHub and is not endorsed by GitHub");
+    expect(REMOVAL_CONTACT).toBe("support@nablaz.io");
+  });
   it("freeze at write: ids, URLs and SHA-256 fingerprints with the time read; no content", () => {
     const o = fx.org.find((x) => buildEntry(x).ok)!;
     const e = built(o);
@@ -173,7 +224,8 @@ describe("who asked, freeze, merge wording", () => {
     const e = built({ ...o, pr: { ...o.pr!, state: "merged", mergedBy: agent } });
     expect(e.facts.outcome.value.acceptedBy).toBe(MERGED_THROUGH_AGENT);
     const p = built({ ...o, pr: { ...o.pr!, state: "merged", mergedBy: { login: "someone", type: "User" } } });
-    expect(p.facts.outcome.value.acceptedBy).not.toContain("someone");
+    expect(p.facts.outcome.value.acceptedBy).toBe(MERGED_BY_PERSON);
+    expect(JSON.stringify(p)).not.toContain("someone");
   });
   it("refuses a run with any of (a)-(e) not read (phase 1: full entries only)", () => {
     const o = fx.org.find((x) => buildEntry(x).ok)!;
@@ -226,20 +278,20 @@ describe("removal", () => {
     const e = built(fx.org.find((o) => buildEntry(o).ok)!);
     await putEntry(x, e);
     const d = { enabled: on, exec: x };
-    expect((await publicSourceRead(d, e.subject.owner, {})).body).toMatchObject({ entries: [{ entry: { id: e.id } }] });
+    expect((await publicSourceRead(d, e.subject.owner, {}))!.body).toMatchObject({ entries: [{ entry: { id: e.id } }] });
     expect(await removeEntry(x, e.id)).toEqual({ removed: true, tombstone: tombstoneKey(e.id) });
     expect(await entryById(x, e.id)).toBeNull();
     expect(await entriesOf(x, e.subject.owner, null)).toEqual([]);
-    expect((await publicSourceRead(d, e.subject.owner, { entry: e.id })).status).toBe(404);
+    expect((await publicSourceRead(d, e.subject.owner, { entry: e.id }))!.status).toBe(404);
     expect((await feedPublicSource(d, 50))!.items).toEqual([]);
     const tomb = await x("select * from public.nablaz_public_source_tombstones");
     expect(tomb).toHaveLength(1);
-    expect(Object.keys(tomb[0]!).sort()).toEqual(["key", "reason", "removed_at"]);
+    expect(Object.keys(tomb[0]!).sort()).toEqual(["key", "removed_at"]);
     expect(JSON.stringify(tomb)).not.toContain(e.subject.owner);
     expect(JSON.stringify(tomb)).not.toContain(String(e.run.id));
     expect(await isTombstoned(x, e.id)).toBe(true);
     expect(await putEntry(x, e)).toBe("tombstoned");
-    expect((await counts(x)).tombstones).toBe(1);
+    expect(await counts(x)).toEqual({ entries: 0, actions: 0, outcomes: 0 });
     await pg.close();
   });
 });
@@ -251,19 +303,19 @@ describe("reads with the flag on", () => {
     for (const e of es) await putEntry(x, e);
     const d = { enabled: on, exec: x };
     const e = es[0]!;
-    const r = await publicSourceRead(d, e.subject.owner, { repo: e.subject.repo });
+    const r = (await publicSourceRead(d, e.subject.owner, { repo: e.subject.repo }))!;
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({ label: GH_AW_LABEL, ownerSigned: false });
     for (const v of (r.body as { entries: { label: string }[] }).entries) expect(v.label).toBe(GH_AW_LABEL);
-    expect((await publicSourceRead(d, "bad/owner", {})).status).toBe(400);
-    expect((await publicSourceRead(d, e.subject.owner, { entry: "x" })).status).toBe(400);
+    expect((await publicSourceRead(d, "bad/owner", {}))!.status).toBe(400);
+    expect((await publicSourceRead(d, e.subject.owner, { entry: "x" }))!.status).toBe(400);
     const f = (await feedPublicSource(d, 20))!;
     expect(f.label).toBe(GH_AW_LABEL);
     expect(f.items.length).toBe(Math.min(20, es.length));
     for (const i of f.items) expect(i).toMatchObject({ kind: "public-source entry", label: GH_AW_LABEL });
     const c = publicSourceCounter(d);
     await c.refresh();
-    expect(c.snapshot()).toMatchObject({ kind: "public-source entry", entries: es.length, removedOnRequest: 0 });
+    expect(c.snapshot()).toMatchObject({ kind: "public-source entry", entries: es.length });
     await pg.close();
   });
   it("an unmigrated database answers 503 not ready, not a 500", async () => {

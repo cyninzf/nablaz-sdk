@@ -1,13 +1,15 @@
-// S263 phase 1: what GET /read, GET /feed and GET /count serve of public-source entries (src/api/public-source.ts),
-// each only with NABLAZ_PUBLIC_SOURCE=on. Off: the read answers 503 {"ready":false} with no statement issued, and /feed
-// and /count carry no public-source key at all. On: every answer carries the label, and the entries are never mixed
-// into the record's own items or counts (the feed gives them their own block; /count their own population).
+// What GET /read, GET /feed and GET /count serve of public-source entries (src/api/public-source.ts), each only with
+// NABLAZ_PUBLIC_SOURCE=on. Off: the read's route is not there (publicSourceRead gives null and the path falls through to
+// what the reader answers without it), no statement is issued, and /feed and /count carry no public-source key at all.
+// On: every answer carries the label and the notices (NOTICES), and the entries are never mixed into the record's own
+// items or counts (the feed gives them their own block; /count their own population).
 //
 // GET /read/public-source/:owner[?repo=<name>][&entry=gh-aw-run-<id>]: one organization's entries (or one repository's,
-// or one entry), newest first, at most READ_MAX. The path has the front's /read/<x>/<y> shape (packages/mcp/src/http.ts
+// or one entry), newest first, at most READ_MAX. An entry that is not there answers a plain not-found, the same bytes
+// whether it was never listed or was removed. The path has the front's /read/<x>/<y> shape (packages/mcp/src/http.ts
 // READ_PATH), so the front needs no change: it relays, and the reader decides.
 
-import { ENTRY_ID, GH_AW_LABEL, NOT_OWNER_SIGNED, countBlock, publicSourceEnabled, readView } from "./public-source.ts";
+import { ENTRY_ID, GH_AW_LABEL, NOTICES, countBlock, publicSourceEnabled, readView } from "./public-source.ts";
 import { READ_MAX, counts, entriesOf, entryById, recentEntries, type Exec } from "./public-source-store.ts";
 
 export const PUBLIC_SOURCE_READ_PATH = "/read/public-source/:owner";
@@ -22,8 +24,11 @@ type Answer = { status: 200 | 400 | 404 | 503; body: unknown };
 
 const missingTable = (e: unknown) => /does not exist|undefined_table|42P01/.test(String((e as { message?: unknown })?.message ?? e) + String((e as { code?: unknown })?.code ?? ""));
 
-export async function publicSourceRead(d: PublicSourceDeps, owner: string, q: { repo?: string; entry?: string }): Promise<Answer> {
-  if (!(d.enabled ?? publicSourceEnabled)()) return { status: 503, body: { ready: false } };
+export const NOT_FOUND = { error: "not found" } as const;
+
+/** The answer, or null with the flag off: no such route. */
+export async function publicSourceRead(d: PublicSourceDeps, owner: string, q: { repo?: string; entry?: string }): Promise<Answer | null> {
+  if (!(d.enabled ?? publicSourceEnabled)()) return null;
   if (!OWNER.test(owner)) return { status: 400, body: { error: "not a GitHub organization login" } };
   if (q.repo !== undefined && !REPO.test(q.repo)) return { status: 400, body: { error: "not a GitHub repository name" } };
   if (q.entry !== undefined && !ENTRY_ID.test(q.entry)) return { status: 400, body: { error: "not a public-source entry id (gh-aw-run-<run id>)" } };
@@ -33,13 +38,13 @@ export async function publicSourceRead(d: PublicSourceDeps, owner: string, q: { 
       const e = JSON.parse(r.body) as { subject: { owner: string; repo: string } };
       return e.subject.owner.toLowerCase() === owner.toLowerCase() && (q.repo === undefined || e.subject.repo.toLowerCase() === q.repo.toLowerCase());
     });
-    if (q.entry && !mine.length) return { status: 404, body: { error: "no such public-source entry here (never written, or removed on request)" } };
+    if (q.entry && !mine.length) return { status: 404, body: NOT_FOUND };
     return {
       status: 200,
       body: {
         label: GH_AW_LABEL,
         ownerSigned: false,
-        note: NOT_OWNER_SIGNED,
+        ...NOTICES,
         subject: { owner, repo: q.repo ?? null },
         entries: mine.map(readView),
         more: !q.entry && rows.length >= READ_MAX,
@@ -58,7 +63,8 @@ export async function feedPublicSource(d: PublicSourceDeps, limit: number) {
     const rows = await recentEntries(d.exec, Math.min(limit, FEED_PUBLIC_SOURCE_MAX));
     return {
       label: GH_AW_LABEL,
-      note: `${NOT_OWNER_SIGNED}; apart from items, never counted with them`,
+      ...NOTICES,
+      population: "apart from items, never counted with them",
       items: rows.map((r) => {
         const v = readView(r);
         const e = v.entry;
@@ -68,6 +74,11 @@ export async function feedPublicSource(d: PublicSourceDeps, limit: number) {
           id: e.id,
           subject: `${e.subject.owner}/${e.subject.repo}`,
           occurredAt: e.occurredAt,
+          readAt: e.readAt,
+          source: e.source,
+          note: e.note,
+          independence: e.independence,
+          removalContact: e.removalContact,
           action: e.facts.actions.map((a) => `${a.value.kind} #${a.value.number}`),
           outcome: e.facts.outcome.value.outcome,
           acceptedBy: e.facts.outcome.value.acceptedBy,

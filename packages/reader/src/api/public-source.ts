@@ -1,4 +1,4 @@
-// S263 phase 1: PUBLIC-SOURCE ENTRIES (docs/public-source-entry.md). A public-source entry is
+// PUBLIC-SOURCE ENTRIES (docs/public-source-entry.md). A public-source entry is
 // what a stranger can read and re-check about one agent run from public data alone, labelled with its source and never
 // presented as signed by the owner. Phase 1 holds GitHub Agentic Workflows runs only, and only FULL entries: who asked
 // (a), the agent and the account it acted under (b), the permission the workflow publishes (c), the action (d) and its
@@ -10,9 +10,13 @@
 // The entry document is canonical JSON (RFC 8785, JCS) and its SHA-256 is kept beside it. If the source later answers
 // 404 the entry shows "source no longer available" and keeps its fingerprints.
 //
-// OFF unless PUBLIC_SOURCE_ENV is exactly "on" (as NABLAZ_SAVED_READ, NABLAZ_FEED): off, every public-source read
-// answers 503 {"ready":false} and issues no statement. Pure: no I/O here (the store is public-source-store.ts, the
-// ingester scripts/public-source/). In src/api/**: outside Ponder's build id (scripts/bid.mjs).
+// Every entry, and every answer that carries one, says: its source (owner/repo, run, workflow revision), the UTC time
+// NablaZ read it, that NablaZ is independent of GitHub, and where to ask for its removal.
+//
+// OFF unless PUBLIC_SOURCE_ENV is exactly "on" (as NABLAZ_FEED): off, the public-source read is not there (its path
+// answers as any other unknown one does) and no statement is issued. Pure: no I/O here (the served reads are
+// public-source-store.ts, the ingester and everything that writes are scripts/public-source/). In src/api/**: outside
+// Ponder's build id (scripts/bid.mjs).
 
 import { createHash } from "node:crypto";
 
@@ -24,10 +28,16 @@ export const GH_AW = "GitHub Agentic Workflows";
 /** The label every entry and every read of it carries. Never "verified by the owner". */
 export const GH_AW_LABEL = `public source: ${GH_AW}`;
 export const NOT_OWNER_SIGNED = "not signed by the owner: read from public data by NablaZ; the owner has not confirmed it";
+/** The one-line reading of an entry's standing, on every entry and every answer. */
+export const FACTS_NOTE = "Each fact matched on a public source; not signed by the owner";
+export const INDEPENDENCE = "NablaZ is independent of GitHub and is not endorsed by GitHub";
+export const REMOVAL_CONTACT = "support@nablaz.io";
+/** What every public-source answer says, whatever it carries. */
+export const NOTICES = { note: FACTS_NOTE, independence: INDEPENDENCE, removalContact: REMOVAL_CONTACT } as const;
 export const SOURCE_TERMS =
   "GitHub Terms of Service and Acceptable Use Policies; ids, public URLs and facts only, no content (docs/measurements/s263-public-source/README.md)";
 
-// Evidence labels (the reader's and #80's strings).
+// Evidence labels (the reader's strings).
 export const MATCHED = "matched on a public source";
 export const STATED = "stated by the writer";
 
@@ -39,10 +49,11 @@ export const PUBLISHED_PERMISSION_SHAPE = "published permission";
 
 // A scheduled run asks through the organization's committed workflow, never the account that last set the schedule.
 export const ASKED_BY_WORKFLOW = "the organization, through its committed workflow";
-export const PERSON = "a person's account (counted, not named)";
+/** A person is never named: this is all an entry says of one. */
+export const PERSON = "a person's account";
 // The merge wording.
 export const MERGED_THROUGH_AGENT = "merged through the agent's account";
-export const MERGED_BY_PERSON = "a person's account with merge rights (counted, not named)";
+export const MERGED_BY_PERSON = "a person's account with merge rights";
 export const NO_ACCEPTANCE = "no acceptance step: the output is live once posted";
 export const SOURCE_AVAILABLE = "available";
 export const SOURCE_GONE = "source no longer available";
@@ -50,7 +61,9 @@ export const REQUIRED_NOT_DETERMINABLE = "not determinable: no public ruleset re
 
 // ── What the ingester observed about one run (public data only; persons already reduced to a class) ──
 
+/** A bot or an organization by its login; a person as PERSON_ACCOUNT, reduced when the answer is read. */
 export type Account = { login: string; type: string } | null;
+export const PERSON_ACCOUNT = { login: "(person, not named)", type: "User" } as const;
 export type OutputObs = {
   kind: "issue opened" | "pull request opened" | "comment on an issue" | "comment on a pull request";
   number: number;
@@ -64,12 +77,9 @@ export type OutputObs = {
 };
 export type PrObs = {
   number: number;
-  id: number;
   state: "open" | "closed" | "merged";
-  author: Account;
   mergedBy: Account;
   checkRuns: number;
-  checkConclusions: Record<string, number>;
   /** true: a public ruleset on the base branch requires checks; null: not determinable. */
   requiredChecks: true | null;
   url: string;
@@ -191,9 +201,22 @@ export type PublicSourceEntry = {
   label: typeof GH_AW_LABEL;
   ownerSigned: false;
   ownerSignedNote: typeof NOT_OWNER_SIGNED;
-  source: { name: typeof GH_AW; system: "github"; terms: string };
+  note: typeof FACTS_NOTE;
+  independence: typeof INDEPENDENCE;
+  removalContact: typeof REMOVAL_CONTACT;
+  source: {
+    name: typeof GH_AW;
+    system: "github";
+    /** owner/repo */
+    repository: string;
+    run: { id: number; url: string };
+    /** The workflow file as the run used it: its path, the commit, its URL at that commit and its SHA-256. */
+    workflowRevision: { path: string; commit: string; url: string; sha256: string };
+    terms: string;
+  };
   subject: { kind: "github repository (organization-owned)"; owner: string; repo: string; repoId: number; url: string };
   occurredAt: string;
+  /** When NablaZ read the source, UTC (ISO 8601, ending in Z). */
   readAt: string;
   run: { id: number; url: string; workflowPath: string; headSha: string; event: string; conclusion: string | null };
   facts: {
@@ -211,7 +234,7 @@ export type PublicSourceEntry = {
 };
 
 export type Built = { ok: true; entry: PublicSourceEntry } | { ok: false; refused: Refusal; reason: string };
-export type Refusal = "person-owned" | "not-full" | "tombstoned";
+export type Refusal = "person-owned" | "not-full";
 
 /** Conclusions of a run that never reached its agent: no output can cite it. */
 export const NEVER_RAN = new Set(["skipped", "cancelled", "startup_failure", "action_required"]);
@@ -219,8 +242,6 @@ export const NEVER_RAN = new Set(["skipped", "cancelled", "startup_failure", "ac
 export const entryIdOf = (runId: number | string) => `gh-aw-run-${String(runId)}`;
 export const ENTRY_ID = /^gh-aw-run-[0-9]{1,20}$/;
 export const sha256Hex = (s: string | Uint8Array) => createHash("sha256").update(s).digest("hex");
-/** The tombstone keeps only this: no fact of the removed entry. */
-export const tombstoneKey = (id: string) => sha256Hex(`nablaz.public-source.tombstone/1:${id}`);
 
 const bot = (a: Account) => !!a && a.type.toLowerCase() === "bot";
 const org = (a: Account) => !!a && a.type.toLowerCase() === "organization";
@@ -261,6 +282,7 @@ export function buildEntry(o: RunObs): Built {
   const l = lock!;
   const repoUrl = `https://github.com/${o.repo.owner}/${o.repo.name}`;
   const lockUrl = o.lock!.url;
+  const readAt = new Date(o.readAt).toISOString();
   const scheduled = o.run.event === "schedule";
   const tc = accountClass(o.run.triggeringActor);
   const requestedBy: PublicSourceEntry["facts"]["requestedBy"] = scheduled
@@ -306,10 +328,18 @@ export function buildEntry(o: RunObs): Built {
     label: GH_AW_LABEL,
     ownerSigned: false,
     ownerSignedNote: NOT_OWNER_SIGNED,
-    source: { name: GH_AW, system: "github", terms: SOURCE_TERMS },
+    ...NOTICES,
+    source: {
+      name: GH_AW,
+      system: "github",
+      repository: `${o.repo.owner}/${o.repo.name}`,
+      run: { id: o.run.id, url: o.run.url },
+      workflowRevision: { path: o.run.path, commit: o.run.headSha, url: lockUrl, sha256: o.lock!.sha256 },
+      terms: SOURCE_TERMS,
+    },
     subject: { kind: "github repository (organization-owned)", owner: o.repo.owner, repo: o.repo.name, repoId: o.repo.id, url: repoUrl },
     occurredAt: o.run.createdAt,
-    readAt: o.readAt,
+    readAt,
     run: { id: o.run.id, url: o.run.url, workflowPath: o.run.path, headSha: o.run.headSha, event: o.run.event, conclusion: o.run.conclusion },
     facts: {
       requestedBy,
@@ -331,12 +361,12 @@ export function buildEntry(o: RunObs): Built {
       d: { noLogin: true, ifRepoDeleted: "partly", how: "the output pages; GH Archive carried 7 of 166 measured runs' outputs; each output's SHA-256 is frozen here" },
       e: { noLogin: true, ifRepoDeleted: false, how: prOut ? "the pull request page" : "the output page" },
     },
-    freeze: { readAt: o.readAt, lockFile: { url: lockUrl, sha256: o.lock!.sha256, bytes: o.lock!.bytes }, outputs: outs.map((x) => ({ url: x.url, sha256: x.bodySha256 })) },
+    freeze: { readAt, lockFile: { url: lockUrl, sha256: o.lock!.sha256, bytes: o.lock!.bytes }, outputs: outs.map((x) => ({ url: x.url, sha256: x.bodySha256 })) },
   };
   return { ok: true, entry };
 }
 
-// ── Canonical bytes (RFC 8785, JCS), as the saved read (S261) ──
+// ── Canonical bytes (RFC 8785, JCS), as the saved read ──
 
 export function jcs(v: unknown): string {
   if (v === null || typeof v === "boolean" || typeof v === "string") return JSON.stringify(v);
@@ -383,18 +413,19 @@ export function visitorText(e: PublicSourceEntry, sourceStatus = SOURCE_AVAILABL
     `Permission: ${f.permission.value.label}.`,
     `Action: ${acts}.`,
     `Outcome: ${f.outcome.value.outcome}; accepted by: ${f.outcome.value.acceptedBy}.`,
-    `Each fact ${MATCHED}; ${NOT_OWNER_SIGNED}. Source: ${sourceStatus}.`,
+    `${e.note}. Source: ${e.source.repository}, run ${e.source.run.id}, workflow ${e.source.workflowRevision.path} at ${e.source.workflowRevision.commit}; ${sourceStatus}.`,
+    `Read by NablaZ at ${e.readAt} (UTC). ${e.independence}. To ask for its removal: ${e.removalContact}.`,
   ].join(" ");
 }
 
 /** /count's own population for these entries: never added to the record's live or dated figures. */
-export function countBlock(n: { entries: number; actions: number; outcomes: number; tombstones: number }) {
+export function countBlock(n: { entries: number; actions: number; outcomes: number }) {
   return {
     kind: "public-source entry",
     label: GH_AW_LABEL,
-    note: "counted apart: not owner-signed, never part of live or dated",
+    ...NOTICES,
+    population: "counted apart: not owner-signed, never part of live or dated",
     entries: n.entries,
     facts: { REQUESTED_BY: n.entries, AGENT: n.entries, PUBLISHED_PERMISSION: n.entries, ACTION: n.actions, OUTCOME: n.outcomes },
-    removedOnRequest: n.tombstones,
   };
 }

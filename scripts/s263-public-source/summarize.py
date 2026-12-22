@@ -1,15 +1,15 @@
-"""Tables, examples and the stranger check for the S263 measure. Reads the three work files, writes the committed
+"""Tables, examples and the stranger check for the public-source measure. Reads the three work files, writes the committed
 outputs under docs/measurements/s263-public-source/ (person-owned rows reduced to verdict statuses only)."""
 import json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh
 from common import FIELDS, redact, rng, unauth_status
 
-WORK = os.environ["S263_WORK"]
-OUT = os.environ["S263_OUT"]
+WORK = os.environ["MEASURE_WORK"]
+OUT = os.environ["MEASURE_OUT"]
 os.makedirs(OUT, exist_ok=True)
 SRC = {"gh-aw": "s1-full.json", "agentlogs": "s2-full.json", "ghsrc": "s3-full.json"}
-NAMES = {"gh-aw": "GitHub Agentic Workflows runs", "agentlogs": "AgentLogs tasks", "ghsrc": "#80 agent PRs (GH Archive floor)"}
+NAMES = {"gh-aw": "GitHub Agentic Workflows runs", "agentlogs": "AgentLogs tasks", "ghsrc": "Coding agents' PRs (GH Archive floor)"}
 
 
 def pct(n, d):

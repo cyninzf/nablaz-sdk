@@ -1,5 +1,5 @@
 {
- "about": "S263 phase-1 hand run: org-owned gh-aw runs created 2026-12-15..2026-12-21, written to a local PGlite database; counts only (workflowRuns: per drawn workflow, runs in the window / runs processed / entries, in draw order, no names)",
+ "about": "Hand run: organization-owned gh-aw runs created 2026-12-15..2026-12-21, written to a local PGlite database; counts only (workflowRuns: per drawn workflow, runs in the window / runs processed / entries, in draw order, no names)",
  "note437": "the 437 'lock file ... names no engine' verdicts are runs that never reached their agent (skipped, cancelled, startup failure or awaiting approval): 1,323 issue searches = 821 + 502, so none of the 437 was searched; the reason string is fixed in the ingester",
  "estimate": {
   "listed": 960,

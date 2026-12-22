@@ -1,18 +1,18 @@
-"""Source 3: 200 agent-opened pull requests from PR #80's set (GH Archive floor, 2026-11-19-23 .. 2026-12-19-22,
-1,098 PRs before #80's 100-star filter), drawn by fixed seed per agent: every Copilot PR (5), then an equal share of the
-rest across Claude, Cursor and Devin (the agents #80 found; Codex and Jules had none). PR text is read in memory only
+"""Source 3: 200 agent-opened pull requests (GH Archive floor, 2026-11-19-23 .. 2026-12-19-22,
+1,098 PRs before any filter by stars), drawn by fixed seed per agent: every Copilot PR (5), then an equal share of the
+rest across Claude, Cursor and Devin (the agents found there; Codex and Jules had none). PR text is read in memory only
 to test for a stated requester; nothing of it is kept."""
 import base64, concurrent.futures as cf, json, os, re, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gh
 from common import FIELDS, OUR_OWNERS, actor_class, nd, partly, pr_outcome, read, rng
 
-WORK = os.environ["S263_WORK"]
+WORK = os.environ["MEASURE_WORK"]
 AGENTS = json.load(open(os.environ["GHSRC_AGENTS"]))["agents"]
 BY_KEY = {a["key"]: a for a in AGENTS}
 LOGINS = {a["login"] for a in AGENTS}
-WORKERS = int(os.environ.get("S263_WORKERS", "4"))
-LIMIT = int(os.environ.get("S263_LIMIT", "0"))
+WORKERS = int(os.environ.get("MEASURE_WORKERS", "4"))
+LIMIT = int(os.environ.get("MEASURE_LIMIT", "0"))
 # A requester the agent states: "Requested by: @login" (Devin) or "Requested by **Name**" (Claude via a chat thread).
 STATED = re.compile(r"(requested by|on behalf of|triggered by|asked by)\s*:?\s*(@[A-Za-z0-9-]+|\*\*[^*\n]{1,60}\*\*)", re.I)
 

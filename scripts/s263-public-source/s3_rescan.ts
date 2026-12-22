@@ -1,7 +1,7 @@
-// Source 3 frame: re-reads PR #80's exact window (GH Archive hours 2026-11-19-23 .. 2026-12-19-22) with #80's own
-// sanitize() and Collector, and writes every agent-opened PR before #80's star filter (repo numeric id, PR number, agent,
+// Source 3 frame: reads GH Archive hours 2026-11-19-23 .. 2026-12-19-22 with sanitize() and Collector of
+// packages/github-source, and writes every agent-opened PR before any filter by stars (repo numeric id, PR number, agent,
 // the opened event's id and hour, the last end event). No login, name or text is kept: sanitize() reduces each line first.
-//   GHSRC=<path to packages/github-source/src at f20e3ff, PR #80> node --experimental-strip-types s3_rescan.ts <out.json>
+//   GHSRC=<path to packages/github-source/src at commit f20e3ff> node --experimental-strip-types s3_rescan.ts <out.json>
 import { writeFileSync } from "node:fs";
 
 const src = process.env.GHSRC!;

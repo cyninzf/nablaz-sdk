@@ -1,5 +1,5 @@
 {
- "about": "S263 measure: organization-owned full gh-aw runs re-observed (persons reduced to a class; no output text); person-owned full runs counted only",
+ "about": "The measure's organization-owned full gh-aw runs re-observed (persons reduced to a class; no output text); person-owned full runs counted only",
  "personOwnedFull": 104,
  "missing": [],
  "org": [
@@ -103,21 +103,12 @@
    ],
    "pr": {
     "number": 87401,
-    "id": 5783802344,
     "state": "merged",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": {
      "login": "(person, not named)",
      "type": "User"
     },
     "checkRuns": 130,
-    "checkConclusions": {
-     "skipped": 24,
-     "success": 76
-    },
     "requiredChecks": null,
     "url": "https://github.com/github/gh-aw/pull/87401"
    },
@@ -2035,21 +2026,12 @@
    ],
    "pr": {
     "number": 5843,
-    "id": 5824002849,
     "state": "merged",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": {
      "login": "(person, not named)",
      "type": "User"
     },
     "checkRuns": 16,
-    "checkConclusions": {
-     "success": 15,
-     "skipped": 1
-    },
     "requiredChecks": null,
     "url": "https://github.com/github/spec-kit/pull/5843"
    },
@@ -3376,18 +3358,12 @@
    ],
    "pr": {
     "number": 115,
-    "id": 5869953218,
     "state": "merged",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": {
      "login": "pr-lifecycle-gh-app[bot]",
      "type": "Bot"
     },
     "checkRuns": 0,
-    "checkConclusions": {},
     "requiredChecks": null,
     "url": "https://github.com/SitoaderOrg/ForgeFlow/pull/115"
    },
@@ -3715,17 +3691,9 @@
    ],
    "pr": {
     "number": 860,
-    "id": 5489772694,
     "state": "closed",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": null,
     "checkRuns": 1,
-    "checkConclusions": {
-     "skipped": 1
-    },
     "requiredChecks": null,
     "url": "https://github.com/fideus-labs/ngff-zarr/pull/860"
    },
@@ -3997,20 +3965,12 @@
    ],
    "pr": {
     "number": 5,
-    "id": 5818101103,
     "state": "merged",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": {
      "login": "(person, not named)",
      "type": "User"
     },
     "checkRuns": 2,
-    "checkConclusions": {
-     "success": 2
-    },
     "requiredChecks": null,
     "url": "https://github.com/LTRData/SystemTools/pull/5"
    },
@@ -4615,20 +4575,12 @@
    ],
    "pr": {
     "number": 401,
-    "id": 5931550795,
     "state": "merged",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": {
      "login": "(person, not named)",
      "type": "User"
     },
     "checkRuns": 11,
-    "checkConclusions": {
-     "success": 11
-    },
     "requiredChecks": null,
     "url": "https://github.com/githubnext/cracktro/pull/401"
    },
@@ -4728,17 +4680,9 @@
    ],
    "pr": {
     "number": 8976,
-    "id": 5671737263,
     "state": "open",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": null,
     "checkRuns": 1,
-    "checkConclusions": {
-     "success": 1
-    },
     "requiredChecks": true,
     "url": "https://github.com/primer/react/pull/8976"
    },
@@ -5445,17 +5389,9 @@
    ],
    "pr": {
     "number": 15731,
-    "id": 5572581190,
     "state": "open",
-    "author": {
-     "login": "github-actions[bot]",
-     "type": "Bot"
-    },
     "mergedBy": null,
     "checkRuns": 1,
-    "checkConclusions": {
-     "success": 1
-    },
     "requiredChecks": true,
     "url": "https://github.com/dotnet/msbuild/pull/15731"
    },
