@@ -5,6 +5,9 @@
 // (src/rpc.ts, R-S192-8).
 
 import { Hono } from "hono";
+import { publicSourceEnabled } from "./public-source.ts";
+import type { Exec as PsExec } from "./public-source-store.ts";
+import { PUBLIC_SOURCE_READ_PATH, feedPublicSource, publicSourceCounter, publicSourceRead } from "./public-source-routes.ts";
 import { db, publicClients } from "ponder:api";
 import {
   accounts,
@@ -129,6 +132,20 @@ import {
 } from "./read";
 
 const app = new Hono();
+
+// S263 phase 1: public-source entries (src/api/public-source*.ts), OFF unless NABLAZ_PUBLIC_SOURCE=on. The store's
+// statements, through Ponder's handle (reads only): each $n placeholder becomes a bound parameter.
+const psExec: PsExec = async (text, params = []) => {
+  const parts = text.split(/\$(\d+)/);
+  let q = sql.raw(parts[0]!);
+  for (let i = 1; i < parts.length; i += 2) q = sql`${q}${params[Number(parts[i]) - 1]}${sql.raw(parts[i + 1]!)}`;
+  return (await db.execute(q)).rows as Record<string, unknown>[];
+};
+const publicSourceCount = publicSourceCounter({ exec: psExec });
+if (publicSourceEnabled()) {
+  void publicSourceCount.refresh();
+  setInterval(() => void publicSourceCount.refresh(), 60_000).unref();
+}
 
 // Exit, not idle, on database loss (src/api/db-watchdog.ts). Postgres only: PGlite (no DATABASE_URL) is in-process.
 if (process.env.DATABASE_URL) {
@@ -488,14 +505,17 @@ app.get("/feed", async (c) => {
   await withActorIdentity(items);
   if (include.settledValue) attachSettledValues(items, settledValues(vpays, xpays));
   const asOfBlock = Object.fromEntries(chains.map((ch) => [String(ch.chainId), asOf.get(ch.chainId)!.toString()]));
+  // S263: public-source entries in their own block, on the first page only, and only with NABLAZ_PUBLIC_SOURCE=on.
+  const psBlock = q.before === null ? await feedPublicSource({ exec: psExec }, q.limit) : undefined;
+  const ps = psBlock ? { publicSource: psBlock } : {};
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated from the same /status read that bounded every row above (asOfBlock), never the clock.
     const when = servedAsOf(chains.map((ch) => status[ch.name]));
     if (when === null) return c.json({ ready: false }, 503);
-    return c.body(json(datedBody({ asOfBlock, items, nextBefore: next }, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
+    return c.body(json(datedBody({ asOfBlock, items, nextBefore: next, ...ps }, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
   }
   const cache = historyCacheControl(q.before, Date.now() / 1000);
-  return c.body(json({ asOfBlock, items, nextBefore: next }), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
+  return c.body(json({ asOfBlock, items, nextBefore: next, ...ps }), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
 });
 
 /**
@@ -533,7 +553,11 @@ async function withActorIdentity(items: { chainId: number; kind: string; subject
 // R-S245-1: asked dated by the front (src/api/dated.ts), top-level current:false + asOf = the live cutoff; warming: 503.
 app.get("/count", (c) => {
   if (!liveCount) return c.json({ ready: false }, 503);
-  const { body, cacheControl } = countBody(liveCount.snapshot());
+  const counted = countBody(liveCount.snapshot());
+  const cacheControl = counted.cacheControl;
+  // S263: public-source entries as their own population (flag on only), never added to live or dated.
+  const psCount = publicSourceCount.snapshot();
+  const body = psCount ? { ...counted.body, publicSource: psCount } : counted.body;
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated by the live count's own cutoff; a warming count has no checkpoint to date.
     const when = datedCountAsOf(body.live);
@@ -807,6 +831,13 @@ async function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): Promise<stri
   }).filter((x) => x.name === "NablaRecordV3");
   return recordCoverageNotes([], v3)[0]!.replace("about this address", "about this id");
 }
+
+// S263 phase 1: one organization's public-source entries (src/api/public-source-routes.ts). Registered before
+// /read/:chainId/:address, which would otherwise take the path. Off: 503 {"ready":false}, no statement.
+app.get(PUBLIC_SOURCE_READ_PATH, async (c) => {
+  const a = await publicSourceRead({ exec: psExec }, c.req.param("owner"), { repo: c.req.query("repo"), entry: c.req.query("entry") });
+  return c.body(json(a.body), a.status, { "content-type": "application/json" });
+});
 
 // P-GTM-4: a read served at a door, counted after the answer when it is a 200 the front tagged (src/api/callers.ts).
 app.use("/read/:chainId/:address", async (c, next) => {
