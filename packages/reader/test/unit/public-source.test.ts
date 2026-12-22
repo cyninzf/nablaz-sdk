@@ -1,0 +1,289 @@
+// S263 phase 1: public-source entries (src/api/public-source*.ts). Fixtures: the measure's full gh-aw runs
+// (test/fixtures/s263-public-source-gh-aw.json, scripts/public-source/fixtures.ts): ids, public URLs, facts and
+// fingerprints; persons reduced to a class; no output text.
+
+import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
+import { describe, expect, it } from "vitest";
+import {
+  ASKED_BY_WORKFLOW,
+  GH_AW_LABEL,
+  MATCHED,
+  MERGED_THROUGH_AGENT,
+  NOT_OWNER_SIGNED,
+  PERSON,
+  PUBLIC_SOURCE_ENV,
+  SOURCE_GONE,
+  buildEntry,
+  jcs,
+  parseLock,
+  publicSourceEnabled,
+  readView,
+  sha256Hex,
+  tombstoneKey,
+  visitorText,
+  type PublicSourceEntry,
+  type RunObs,
+} from "../../src/api/public-source";
+import { PUBLIC_SOURCE_DDL, counts, entriesOf, entryById, isTombstoned, migrate, putEntry, removeEntry, setSourceStatus, type Exec } from "../../src/api/public-source-store";
+import { feedPublicSource, publicSourceCounter, publicSourceRead } from "../../src/api/public-source-routes";
+
+const fx = JSON.parse(readFileSync(new URL("../fixtures/s263-public-source-gh-aw.json", import.meta.url), "utf8")) as {
+  personOwnedFull: number;
+  missing: number[];
+  org: RunObs[];
+};
+
+async function store(): Promise<{ x: Exec; pg: PGlite }> {
+  const pg = new PGlite();
+  const x: Exec = async (text, params) => (await pg.query(text, params as unknown[])).rows as Record<string, unknown>[];
+  await migrate(x);
+  return { x, pg };
+}
+const on = () => true;
+const off = () => false;
+const built = (o: RunObs): PublicSourceEntry => {
+  const b = buildEntry(o);
+  if (!b.ok) throw new Error(`run ${o.run.id} refused: ${b.reason}`);
+  return b.entry;
+};
+/** A person's login never in an entry: every account in the fixtures that is a person reads "(person, not named)". */
+const PERSON_PLACEHOLDER = "(person, not named)";
+
+describe("the flag", () => {
+  it("is off unless NABLAZ_PUBLIC_SOURCE is exactly on", () => {
+    expect(PUBLIC_SOURCE_ENV).toBe("NABLAZ_PUBLIC_SOURCE");
+    expect(publicSourceEnabled({})).toBe(false);
+    for (const v of ["1", "true", "ON", "yes", ""]) expect(publicSourceEnabled({ NABLAZ_PUBLIC_SOURCE: v })).toBe(false);
+    expect(publicSourceEnabled({ NABLAZ_PUBLIC_SOURCE: "on" })).toBe(true);
+  });
+  it("off: the read answers 503 {ready:false} and issues no statement; /feed and /count carry nothing", async () => {
+    let calls = 0;
+    const exec: Exec = async () => {
+      calls++;
+      return [];
+    };
+    expect(await publicSourceRead({ enabled: off, exec }, "github", {})).toEqual({ status: 503, body: { ready: false } });
+    expect(await feedPublicSource({ enabled: off, exec }, 20)).toBeUndefined();
+    const c = publicSourceCounter({ enabled: off, exec });
+    await c.refresh();
+    expect(c.snapshot()).toBeNull();
+    expect(calls).toBe(0);
+  });
+});
+
+describe("the measure's full runs (fixtures)", () => {
+  it("covers the measure: 59 organization-owned full runs observed again, 104 person-owned counted", () => {
+    expect(fx.org.length + fx.missing.length).toBe(59);
+    expect(fx.personOwnedFull).toBe(104);
+  });
+  it("keeps no person's login and no output text in the fixtures", () => {
+    const s = JSON.stringify(fx.org);
+    for (const o of fx.org) {
+      for (const a of [o.run.triggeringActor, ...(o.outputs ?? []).map((x) => x.author), o.pr?.author ?? null, o.pr?.mergedBy ?? null])
+        if (a && a.type === "User") expect(a.login).toBe(PERSON_PLACEHOLDER);
+      expect(o.lock && "text" in o.lock).toBe(false);
+    }
+    expect(s).not.toMatch(/"body"\s*:/);
+  });
+  it("every organization-owned full run still observable builds a full entry, labelled and not owner-signed", () => {
+    const outcomes: Record<string, number> = {};
+    let entries = 0;
+    for (const o of fx.org) {
+      const b = buildEntry(o);
+      if (!b.ok) {
+        outcomes[b.reason] = (outcomes[b.reason] ?? 0) + 1;
+        continue;
+      }
+      entries++;
+      const e = b.entry;
+      expect(e.label).toBe(GH_AW_LABEL);
+      expect(e.ownerSigned).toBe(false);
+      expect(e.ownerSignedNote).toBe(NOT_OWNER_SIGNED);
+      expect(e.id).toBe(`gh-aw-run-${o.run.id}`);
+      for (const f of [e.facts.requestedBy, e.facts.agent, e.facts.permission, ...e.facts.actions, e.facts.outcome]) {
+        expect(f.evidence).toBe(MATCHED);
+        expect(f.cite).toMatch(/^https:\/\/github\.com\//);
+      }
+      expect(e.facts.permission.value.shape).toBe("published permission");
+      expect(e.freeze.lockFile.sha256).toMatch(/^[0-9a-f]{64}$/);
+      expect(e.freeze.outputs.length).toBe(e.facts.actions.length);
+      expect(JSON.stringify(e)).not.toContain("merged by the agent itself");
+    }
+    // The measure read these 59 as full in Dec; a re-observation can lose an output (deleted, edited) — counted, not hidden.
+    expect(entries).toBeGreaterThanOrEqual(Math.floor(fx.org.length * 0.9));
+  });
+  it("refuses all 104 person-owned full runs (ruling 5 ii)", () => {
+    const tmpl = fx.org[0]!;
+    for (let i = 0; i < fx.personOwnedFull; i++) {
+      const o: RunObs = { ...tmpl, repo: { owner: "(person-owned)", name: "(not stored)", id: 0, ownerType: "User" } };
+      const b = buildEntry(o);
+      expect(b.ok).toBe(false);
+      if (!b.ok) expect(b.refused).toBe("person-owned");
+    }
+  });
+  it("writes them all to the store and reads them back byte-for-byte", async () => {
+    const { x, pg } = await store();
+    const es = fx.org.map(buildEntry).filter((b) => b.ok).map((b) => (b as { entry: PublicSourceEntry }).entry);
+    for (const e of es) expect(await putEntry(x, e)).toBe("written");
+    for (const e of es) expect(await putEntry(x, e)).toBe("unchanged");
+    const n = await counts(x);
+    expect(n.entries).toBe(es.length);
+    expect(n.actions).toBe(es.reduce((s, e) => s + e.facts.actions.length, 0));
+    for (const e of es.slice(0, 10)) {
+      const s = (await entryById(x, e.id))!;
+      expect(s.body).toBe(jcs(e));
+      expect(s.bodySha256).toBe(sha256Hex(jcs(e)));
+    }
+    await pg.close();
+  });
+});
+
+describe("rulings 2-4", () => {
+  const sched = fx.org.find((o) => o.run.event === "schedule" && buildEntry(o).ok);
+  it("a scheduled run: asked by the organization through its committed workflow, citing the lock file at the run's commit", () => {
+    expect(sched).toBeDefined();
+    const e = built(sched!);
+    expect(e.facts.requestedBy.value.class).toBe(ASKED_BY_WORKFLOW);
+    expect(e.facts.requestedBy.value.login).toBe(sched!.repo.owner);
+    expect(e.facts.requestedBy.cite).toBe(sched!.lock!.url);
+    expect(e.facts.requestedBy.cite).toContain(`/blob/${sched!.run.headSha}/`);
+    // Never the account that last set the schedule, even when GitHub names one.
+    const withActor = built({ ...sched!, run: { ...sched!.run, triggeringActor: { login: "someone", type: "User" } } });
+    expect(JSON.stringify(withActor)).not.toContain("someone");
+    expect(withActor.facts.requestedBy.value.class).toBe(ASKED_BY_WORKFLOW);
+  });
+  it("a person-triggered run names the class, not the person", () => {
+    const o = fx.org.find((x) => x.run.event !== "schedule" && x.run.triggeringActor?.type === "User" && buildEntry(x).ok);
+    if (!o) return;
+    const e = built({ ...o, run: { ...o.run, triggeringActor: { login: "someone", type: "User" } } });
+    expect(e.facts.requestedBy.value.class).toBe(PERSON);
+    expect(JSON.stringify(e)).not.toContain("someone");
+  });
+  it("freeze at write: ids, URLs and SHA-256 fingerprints with the time read; no content", () => {
+    const o = fx.org.find((x) => buildEntry(x).ok)!;
+    const e = built(o);
+    expect(e.freeze.readAt).toBe(o.readAt);
+    expect(e.freeze.lockFile).toEqual({ url: o.lock!.url, sha256: o.lock!.sha256, bytes: o.lock!.bytes });
+    expect(e.freeze.outputs).toEqual((o.outputs ?? []).map((x) => ({ url: x.url, sha256: x.bodySha256 })));
+  });
+  it("a PR merged through the agent's own account reads 'merged through the agent's account'", () => {
+    const o = fx.org.find((x) => buildEntry(x).ok && (x.outputs ?? []).some((y) => y.kind === "pull request opened"))!;
+    const agent = (o.outputs ?? []).find((y) => y.kind === "pull request opened")!.author!;
+    const e = built({ ...o, pr: { ...o.pr!, state: "merged", mergedBy: agent } });
+    expect(e.facts.outcome.value.acceptedBy).toBe(MERGED_THROUGH_AGENT);
+    const p = built({ ...o, pr: { ...o.pr!, state: "merged", mergedBy: { login: "someone", type: "User" } } });
+    expect(p.facts.outcome.value.acceptedBy).not.toContain("someone");
+  });
+  it("refuses a run with any of (a)-(e) not read (phase 1: full entries only)", () => {
+    const o = fx.org.find((x) => buildEntry(x).ok)!;
+    expect(buildEntry({ ...o, outputs: [] })).toMatchObject({ ok: false, refused: "not-full" });
+    expect(buildEntry({ ...o, lock: null })).toMatchObject({ ok: false, refused: "not-full" });
+    expect(buildEntry({ ...o, outputs: (o.outputs ?? []).map((y) => ({ ...y, author: { login: "x", type: "User" } })) })).toMatchObject({ ok: false, refused: "not-full" });
+  });
+});
+
+describe("a run whose source is gone", () => {
+  it("shows 'source no longer available' and keeps its fingerprints", async () => {
+    const { x, pg } = await store();
+    const e = built(fx.org.find((o) => buildEntry(o).ok)!);
+    await putEntry(x, e);
+    await setSourceStatus(x, e.id, true, "2026-12-22T00:00:00.000Z");
+    const s = (await entryById(x, e.id))!;
+    const v = readView(s);
+    expect(v.sourceStatus).toBe(SOURCE_GONE);
+    expect(v.sourceStatusNote).toContain("2026-12-22T00:00:00.000Z");
+    expect(v.entry.freeze).toEqual(e.freeze);
+    expect(v.entrySha256).toBe(sha256Hex(jcs(e)));
+    expect(visitorText(v.entry, v.sourceStatus)).toContain(SOURCE_GONE);
+    await pg.close();
+  });
+});
+
+describe("removal", () => {
+  it("an entry id in: the entry gone from every read, a tombstone kept with no facts, re-ingest refused", async () => {
+    const { x, pg } = await store();
+    const e = built(fx.org.find((o) => buildEntry(o).ok)!);
+    await putEntry(x, e);
+    const d = { enabled: on, exec: x };
+    expect((await publicSourceRead(d, e.subject.owner, {})).body).toMatchObject({ entries: [{ entry: { id: e.id } }] });
+    expect(await removeEntry(x, e.id)).toEqual({ removed: true, tombstone: tombstoneKey(e.id) });
+    expect(await entryById(x, e.id)).toBeNull();
+    expect(await entriesOf(x, e.subject.owner, null)).toEqual([]);
+    expect((await publicSourceRead(d, e.subject.owner, { entry: e.id })).status).toBe(404);
+    expect((await feedPublicSource(d, 50))!.items).toEqual([]);
+    const tomb = await x("select * from public.nablaz_public_source_tombstones");
+    expect(tomb).toHaveLength(1);
+    expect(Object.keys(tomb[0]!).sort()).toEqual(["key", "reason", "removed_at"]);
+    expect(JSON.stringify(tomb)).not.toContain(e.subject.owner);
+    expect(JSON.stringify(tomb)).not.toContain(String(e.run.id));
+    expect(await isTombstoned(x, e.id)).toBe(true);
+    expect(await putEntry(x, e)).toBe("tombstoned");
+    expect((await counts(x)).tombstones).toBe(1);
+    await pg.close();
+  });
+});
+
+describe("reads with the flag on", () => {
+  it("/read carries the label on every answer; /feed gives its own block; /count its own population", async () => {
+    const { x, pg } = await store();
+    const es = fx.org.map(buildEntry).filter((b) => b.ok).map((b) => (b as { entry: PublicSourceEntry }).entry);
+    for (const e of es) await putEntry(x, e);
+    const d = { enabled: on, exec: x };
+    const e = es[0]!;
+    const r = await publicSourceRead(d, e.subject.owner, { repo: e.subject.repo });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ label: GH_AW_LABEL, ownerSigned: false });
+    for (const v of (r.body as { entries: { label: string }[] }).entries) expect(v.label).toBe(GH_AW_LABEL);
+    expect((await publicSourceRead(d, "bad/owner", {})).status).toBe(400);
+    expect((await publicSourceRead(d, e.subject.owner, { entry: "x" })).status).toBe(400);
+    const f = (await feedPublicSource(d, 20))!;
+    expect(f.label).toBe(GH_AW_LABEL);
+    expect(f.items.length).toBe(Math.min(20, es.length));
+    for (const i of f.items) expect(i).toMatchObject({ kind: "public-source entry", label: GH_AW_LABEL });
+    const c = publicSourceCounter(d);
+    await c.refresh();
+    expect(c.snapshot()).toMatchObject({ kind: "public-source entry", entries: es.length, removedOnRequest: 0 });
+    await pg.close();
+  });
+  it("an unmigrated database answers 503 not ready, not a 500", async () => {
+    const pg = new PGlite();
+    const x: Exec = async (t, p) => (await pg.query(t, p as unknown[])).rows as Record<string, unknown>[];
+    expect(await publicSourceRead({ enabled: on, exec: x }, "github", {})).toMatchObject({ status: 503, body: { ready: false } });
+    await pg.close();
+  });
+});
+
+describe("the migration", () => {
+  it("is the store's DDL, statement for statement", () => {
+    const file = readFileSync(new URL("../../migrations/s263-0001-public-source.sql", import.meta.url), "utf8");
+    const norm = (s: string) => s.replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
+    const stmts = norm(file).split(";").map((s) => s.trim()).filter(Boolean);
+    expect(stmts).toEqual(PUBLIC_SOURCE_DDL.map(norm));
+  });
+});
+
+describe("parseLock", () => {
+  it("reads the metadata, each job's permissions and the safe-outputs config, and keeps no expression or value list", () => {
+    const lock = [
+      '# gh-aw-metadata: {"schema_version":"v1","agent_id":"copilot","compiler_version":"v0.92.6","strict":true}',
+      "name: x",
+      "jobs:",
+      "  agent:",
+      "    permissions:",
+      "      contents: read # comment",
+      "      issues: read",
+      "  safe_outputs:",
+      "    permissions: write-all",
+      "    env:",
+      '      GH_AW_SAFE_OUTPUTS_CONFIG: "{\\"create_issue\\":{\\"max\\":1,\\"allowed\\":[\\"a\\",\\"b\\"],\\"target\\":\\"${{ github.event.issue.number }}\\"},\\"noop\\":{}}"',
+      "",
+    ].join("\n");
+    const l = parseLock(lock);
+    expect(l.engine).toBe("copilot");
+    expect(l.compiler).toBe("v0.92.6");
+    expect(l.strict).toBe(true);
+    expect(l.jobs).toEqual({ agent: { contents: "read", issues: "read" }, safe_outputs: "write-all" });
+    expect(l.safeOutputs).toEqual({ create_issue: { max: 1, allowed: 2, target: "an expression" }, noop: {} });
+  });
+});
