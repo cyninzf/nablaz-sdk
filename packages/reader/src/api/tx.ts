@@ -15,13 +15,16 @@
 //   not-determinable  the chain lookup failed, so which of the three is not known.
 // An unread chain answers GET /read's own {"error":"chain N is not read here"}, unchanged.
 //
-// Subject (R-S231-8): every fact names the address whose GET /read page carries it, taken from a column of its own
-// cited row that GET /read selects that table on (src/api/index.ts), lower-case as /feed. `subjectField` names the
-// column, so the link is read off the citation, not asserted. Both are always present; a kind without such a column
-// serves null for both and a `subjectReason`, never an absent field. Here, beside src/api/read.ts: src/api/** is outside
-// Ponder's build id (scripts/bid.mjs), so this changes no index.
+// Subject (R-S231-8): every fact names the subject whose GET /read page carries it, an address (20 bytes) or a
+// NablaRecordV3 key or set id (32 bytes), taken from a column of its own cited row that GET /read selects that table on
+// (src/api/index.ts), lower-case as /feed. `subjectField` names the column, so the link is read off the citation, not
+// asserted. Both are always present; a kind without such a column, or a value of neither form, serves null for both and
+// a `subjectReason`, never an absent field. A key or set id also carries `subjectForm`: "key-or-set"; an address
+// carries no form here (GET /search names both). subjectRef reads the value for both doors. Here, beside
+// src/api/read.ts: src/api/** is outside Ponder's build id (scripts/bid.mjs), so this changes no index.
 
 import { getAddress, type Hex } from "viem";
+import { formOf, idRef } from "../record-v3";
 import type { NablaLabel } from "./nabla-label";
 import {
   creditLineFacts,
@@ -101,16 +104,31 @@ export const TX_SUBJECT_FIELD = {
   creditLines: "party",
 } as const satisfies Record<Exclude<keyof TxRows, "paymentPermissions" | "eventPermissions">, string>;
 
-export type TxSubject = { subject: Hex; subjectField: string } | { subject: null; subjectField: null; subjectReason: string };
+export type TxSubject = { subject: Hex; subjectField: string; subjectForm?: "key-or-set" } | { subject: null; subjectField: null; subjectReason: string };
 /** A fact as the door serves it: the GET /read fact, unchanged, plus its subject. */
 export type TxFact = Fact & TxSubject;
 
-/** The subject of a cited row: `field`'s value, lower-case; null with the reason when the kind has no such column (field null) or the row lacks it. */
+/**
+ * A cited row's value as a subject, lower-case, with its form by length: an address (20 bytes) or a key or set id (32
+ * bytes). Null: neither form. This door and GET /search (src/api/search.ts searchSubjectOf) both read the subject here.
+ */
+export function subjectRef(v: unknown): { subject: Hex; form: "address" | "key-or-set" } | null {
+  if (typeof v !== "string" || !/^0x([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/.test(v)) return null;
+  const subject = lc(v);
+  return { subject, form: formOf(subject) };
+}
+
+/**
+ * The subject of a cited row: `field`'s value; null with the reason when the kind has no such column (field null) or the
+ * value is of neither form. A 32-byte padded address (top 96 bits zero) is the address it pads, the page GET /read
+ * serves for it (src/record-v3.ts subjectParam); the index already stores it as that address (idRef).
+ */
 export function subjectOf(row: Row, field: string | null, reason?: string): TxSubject {
-  if (field === null) return { subject: null, subjectField: null, subjectReason: reason ?? "this kind names no subject account" };
-  const v = row[field];
-  if (typeof v !== "string" || !/^0x[0-9a-fA-F]{40}$/.test(v)) return { subject: null, subjectField: null, subjectReason: `the cited row has no ${field} address` };
-  return { subject: lc(v), subjectField: field };
+  if (field === null) return { subject: null, subjectField: null, subjectReason: reason ?? "this kind names no subject" };
+  const ref = subjectRef(row[field]);
+  if (ref === null) return { subject: null, subjectField: null, subjectReason: `the cited row's ${field} is neither an address nor a 32-byte key or set id` };
+  const subject = idRef(ref.subject);
+  return { subject, subjectField: field, ...(formOf(subject) === "key-or-set" ? { subjectForm: "key-or-set" as const } : {}) };
 }
 
 /** Each row's one fact (every builder maps one row to one fact, src/api/read.ts), with that row's subject. */

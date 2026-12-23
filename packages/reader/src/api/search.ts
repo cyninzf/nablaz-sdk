@@ -33,7 +33,7 @@ import type { NablaLabel } from "./nabla-label";
 import { codeHashNeed, labelsFrom, type AccountHistory } from "./label-history";
 import { isV3Row, notDeterminableNotes, paymentFacts, railFacts, recordFacts, redemptionFacts, signersView, vaultPaymentFacts, type CiteResolution, type Fact } from "./read";
 import { permissionIdOf as permissionIdOfRow } from "./feed";
-import { subjectOf, type TxSubject } from "./tx";
+import { subjectRef } from "./tx";
 import { withUtc } from "./utc";
 import { withOwnParties } from "./own-subject";
 import { GRANT_NOT_IN_SEARCH, emptyTermsContext, type TermsContext } from "./permission-terms";
@@ -423,12 +423,12 @@ export type SearchContext = {
  * The subject of a searched fact (S255): an account address (20 bytes), or a NablaRecordV3 key or set id (32 bytes),
  * kept with its form so it links to its own GET /read/:chainId/:subject page; otherwise none, with the reason.
  */
-export type SearchSubject = TxSubject & { subjectForm?: "address" | "key-or-set" };
+export type SearchSubject = { subject: Hex; subjectField: string; subjectForm: "address" | "key-or-set" } | { subject: null; subjectField: null; subjectReason: string };
 export function searchSubjectOf(row: Row, field: string): SearchSubject {
-  const v = row[field];
-  if (typeof v === "string" && /^0x[0-9a-fA-F]{64}$/.test(v)) return { subject: v.toLowerCase() as Hex, subjectField: field, subjectForm: "key-or-set" };
-  const s = subjectOf(row, field);
-  return s.subject === null ? s : { ...s, subjectForm: "address" };
+  const ref = subjectRef(row[field]);
+  return ref === null
+    ? { subject: null, subjectField: null, subjectReason: `the cited row has no ${field} address` }
+    : { subject: ref.subject, subjectField: field, subjectForm: ref.form };
 }
 
 /** A searched fact; past the label budget its label and shape are null and labelNote says why (S255). */
@@ -482,7 +482,7 @@ export function searchBody(q: SearchQuery, asOf: Map<number, bigint>, sel: Searc
   if (!facts.length && !sel.withheld.length) notes.push(NOTHING_FOUND);
   const unlabelled = facts.filter((f) => f.label === null).length;
   if (unlabelled) notes.push(`${unlabelled} fact${unlabelled === 1 ? "" : "s"} without a label: ${LABEL_NOT_LOOKED_UP}`);
-  notes.push(...notDeterminableNotes(facts.filter((f): f is Fact & TxSubject => f.label !== null)));
+  notes.push(...notDeterminableNotes(facts.filter((f): f is Fact & SearchSubject => f.label !== null)));
   return {
     query: q.echo,
     chains: q.chains,

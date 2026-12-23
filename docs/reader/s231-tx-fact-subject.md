@@ -53,7 +53,9 @@ evaluated `ponder.config.ts` (`scripts/bid.mjs:3-8`). It hashes raw text, so a c
 
 Add two fields to every fact on the tx door, always present:
 
-- `subject`: the address from the table above, lower-case (as /feed).
+- `subject`: the address from the table above, lower-case (as /feed). A record entry's subject can also be a
+  NablaRecordV3 key or set id (32 bytes): it is served the same way, with `subjectForm: "key-or-set"`; an address carries
+  no `subjectForm` on this door.
 - `subjectField`: the name of the cited row's column it was taken from, e.g. `"payer"` or `"delegator"`.
 
 The second field makes the link checkable against the citation instead of asserted: the subject is a field of the
