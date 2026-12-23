@@ -6,7 +6,11 @@
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { REGISTRATION_PATH, readHttpServer } from "../../src/http.ts";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { MCP_PATH, REGISTRATION_PATH, readHttpServer } from "../../src/http.ts";
+import { readServer } from "../../src/server.ts";
 import erc8004 from "../../../reader/src/generated/erc8004.json";
 
 const FILE = readFileSync(new URL("../../static/agent-registration.json", import.meta.url));
@@ -55,6 +59,23 @@ describe("GET /.well-known/agent-registration.json", () => {
 
   it("only GET serves it", async () => {
     expect((await fetch(`${base}/.well-known/agent-registration.json`, { method: "POST" })).status).toBe(404);
+  });
+});
+
+describe("the MCP handshake name and version are server.json's", () => {
+  it("serverInfo at initialize, over Streamable HTTP and over a direct transport", async () => {
+    const http = new Client({ name: "t", version: "0" });
+    await http.connect(new StreamableHTTPClientTransport(new URL(`${base}${MCP_PATH}`)));
+    const direct = new Client({ name: "t", version: "0" });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([readServer().connect(b), direct.connect(a)]);
+    try {
+      const want = { name: SERVER_JSON.name, version: SERVER_JSON.version };
+      for (const c of [http, direct]) expect(c.getServerVersion()).toMatchObject(want);
+    } finally {
+      await http.close();
+      await direct.close();
+    }
   });
 });
 
@@ -134,21 +155,21 @@ describe("ruled description bytes (S227)", () => {
 });
 
 // S244 directory plugin fix: the directory refused the plugin with "Plugin text adds a server the plugin does not
-// declare". The manifest declares the hosted reader's MCP door. Every field is held to its source: the server name
-// is the McpServer name, the URL is server.json's one remote, and that remote's path is MCP_PATH.
+// declare". The manifest declares the hosted reader's MCP door. Its key is a user's local alias for the server, kept as
+// published and not the handshake name (server.json's, above); the URL is server.json's one remote, and that remote's
+// path is MCP_PATH.
 describe("plugin manifest declares the reader MCP server (S244)", () => {
   const plugin = JSON.parse(readFileSync(new URL("../../../../plugins/nablaz/.claude-plugin/plugin.json", import.meta.url), "utf8")) as {
     version: string;
     mcpServers: Record<string, { type: string; url: string }>;
   };
-  const serverName = readFileSync(new URL("../../src/server.ts", import.meta.url), "utf8").match(/new McpServer\(\{ name: "([^"]+)"/)?.[1];
+  const ALIAS = "nablaz-read";
   const remotes = SERVER_JSON.remotes as { type: string; url: string }[];
 
-  it("exactly one server, named as the McpServer, type http, at server.json's one streamable-http remote", () => {
-    expect(serverName).toBeTruthy();
+  it("exactly one server, under its published alias, type http, at server.json's one streamable-http remote", () => {
     expect(remotes).toHaveLength(1);
     expect(remotes[0]!.type).toBe("streamable-http");
-    expect(plugin.mcpServers).toEqual({ [serverName!]: { type: "http", url: remotes[0]!.url } });
+    expect(plugin.mcpServers).toEqual({ [ALIAS]: { type: "http", url: remotes[0]!.url } });
   });
 
   it("the declared URL is https and ends at MCP_PATH", async () => {

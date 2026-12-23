@@ -32,7 +32,9 @@
 // GET /ready is unchanged: the reader's 503 is still the front's own {"ready":false}, no header relayed.
 // GET /.well-known/agent-registration.json: the ERC-8004 registration file at EIP-8004's own path (also its
 // endpoint-domain verification artifact; packages/mcp/static/), the bytes read once at start-up. GET /favicon.ico: the
-// committed NablaZ icon (R-S205-6), image/png, cached as immutable. Any other path, any other /.well-known path included, is 404.
+// committed NablaZ icon (R-S205-6), image/png, cached as immutable. GET and HEAD on
+// exactly "/": 302 to SITE_READ_URL, the page a person reads the record on. Any other path, any other /.well-known path
+// included, is 404.
 
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -59,6 +61,8 @@ import {
 export const DEFAULT_PORT = 3042;
 export const DEFAULT_RATE_LIMIT_PER_MIN = 60;
 export const MCP_PATH = "/mcp";
+/** Where GET and HEAD on exactly "/" are sent: the site's page for reading the record. */
+export const SITE_READ_URL = "https://nablaz.io/read";
 /** The ERC-8004 registration file's path, EIP-8004's conventional name (R-S201-6): the agentURI of agentId 1650 points here. */
 export const REGISTRATION_PATH = "/.well-known/agent-registration.json";
 /** The committed registration file, read once at module load; served as these bytes, never re-read per request. */
@@ -228,6 +232,8 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
       if (opts.readerPid !== undefined) return processRunning(opts.readerPid) ? plain(res, 200, "live\n") : plain(res, 503, "reader process not running\n");
       return live(res, opts.readerUrl ?? DEFAULT_READER_URL, opts.fetch ?? fetch);
     }
+    // The raw request path, not the parsed one: "/x/.." parses to "/" and stays a 404.
+    if ((req.method === "GET" || req.method === "HEAD") && (req.url ?? "").split("?")[0] === "/") return res.writeHead(302, { location: SITE_READ_URL }).end();
     if (req.method === "GET" && path === REGISTRATION_PATH) return res.writeHead(200, { "content-type": "application/json" }).end(REGISTRATION_FILE);
     if (req.method === "GET" && path === FAVICON_PATH) return res.writeHead(200, { "content-type": "image/png", "cache-control": "public, max-age=31536000, immutable" }).end(FAVICON_PNG);
     // S256: /read and the tx door are relayed with their query (?limit, ?cursor, ?group, ?permission), as /feed is.

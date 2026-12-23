@@ -2,9 +2,11 @@
 // chain lookups. The queries themselves need the tx_hash indexes of the next schema event; the door is off until then.
 
 import { describe, expect, it } from "vitest";
-import { NOT_READY, TX_ENV, TX_HASH, TX_SCOPE_NOTE, TX_SEARCHED, TX_SUBJECT_FIELD, readTx, subjectOf, txEnabled, type TxDeps, type TxRows } from "../../src/api/tx";
+import { NOT_READY, TX_ENV, TX_HASH, TX_SCOPE_NOTE, TX_SEARCHED, TX_SUBJECT_FIELD, readTx, subjectOf, subjectRef, txEnabled, type TxDeps, type TxRows } from "../../src/api/tx";
 import { creditLineFacts, paymentFacts, permissionFacts, recordFacts, redemptionFacts, vaultPaymentFacts } from "../../src/api/read";
+import { searchSubjectOf } from "../../src/api/search";
 import { withUtc } from "../../src/api/utc";
+import { idRef, subjectParam } from "../../src/record-v3";
 import type { NablaLabel } from "../../src/api/nabla-label";
 import { bannedHits } from "../../lib/wording";
 
@@ -164,11 +166,33 @@ describe("subject (R-S231-8)", () => {
 
   it("a kind without a subject column: null for both fields and a reason, never an absent field", () => {
     expect(subjectOf({ x: 1 }, null, "the feedback names an agentId, not an account")).toEqual({ subject: null, subjectField: null, subjectReason: "the feedback names an agentId, not an account" });
-    expect(subjectOf({}, null)).toEqual({ subject: null, subjectField: null, subjectReason: "this kind names no subject account" });
-    expect(subjectOf({ party: null }, "party")).toEqual({ subject: null, subjectField: null, subjectReason: "the cited row has no party address" });
-    expect(subjectOf({ party: "0x05" }, "party")).toMatchObject({ subject: null, subjectField: null });
+    expect(subjectOf({}, null)).toEqual({ subject: null, subjectField: null, subjectReason: "this kind names no subject" });
+    expect(subjectOf({ party: null }, "party")).toEqual({ subject: null, subjectField: null, subjectReason: "the cited row's party is neither an address nor a 32-byte key or set id" });
+    for (const party of ["0x05", `0x${"5a".repeat(31)}`, `0x${"5a".repeat(33)}`, "5a".repeat(32)])
+      expect(subjectOf({ party }, "party"), party).toEqual(subjectOf({ party: null }, "party"));
     // Serialized, the null keys stay: JSON keeps null, unlike undefined.
     expect(JSON.stringify(subjectOf({}, null))).toContain('"subject":null');
+  });
+});
+
+describe("a record entry's 32-byte subject", () => {
+  const SET = `0x${"5A".repeat(32)}`; // upper case: served lower-case
+  it("is served with its column and its form; an address carries no form on this door", () => {
+    expect(subjectOf({ subject: SET }, "subject")).toEqual({ subject: SET.toLowerCase(), subjectField: "subject", subjectForm: "key-or-set" });
+    expect(subjectOf({ subject: M }, "subject")).toEqual({ subject: M.toLowerCase(), subjectField: "subject" });
+  });
+  it("in its padded form is the address it pads, as the index stores it (v3Entry) and GET /read reads it (subjectParam)", () => {
+    const padded = `0x${"0".repeat(24)}${M.slice(2)}` as `0x${string}`;
+    const address = M.toLowerCase();
+    expect(subjectOf({ subject: padded }, "subject")).toEqual({ subject: address, subjectField: "subject" });
+    expect([idRef(padded), subjectParam(padded)]).toEqual([address, { form: "address", address }]);
+  });
+  it("is read by the same function GET /search reads it with", () => {
+    for (const v of [SET, M]) {
+      const ref = subjectRef(v)!;
+      expect(searchSubjectOf({ subject: v }, "subject")).toEqual({ subject: ref.subject, subjectField: "subject", subjectForm: ref.form });
+      expect(subjectOf({ subject: v }, "subject").subject).toBe(ref.subject);
+    }
   });
 });
 

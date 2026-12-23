@@ -14,6 +14,11 @@ import { SEARCH_READY_TIMEOUT_MS, SEARCH_REFUSALS, searchFlagMismatch, searchLim
 /** The reader `pnpm start` serves locally (ponder's default port). */
 export const DEFAULT_READER_URL = "http://localhost:42069";
 
+/** The name both transports report at `initialize` (serverInfo.name): server.json's, held equal by test/unit/registration.test.ts. */
+export const SERVER_NAME = "io.nablaz/reader";
+/** The version reported beside it (serverInfo.version): server.json's, held equal by the same test. */
+export const SERVER_VERSION = "0.1.3";
+
 export const READ_TOOL = "read_subject";
 
 /** The tool's display title: top level and annotations.title carry the same string (directory portals read the latter). */
@@ -155,7 +160,7 @@ export type ReadServerOptions = {
 export function readServer(opts: ReadServerOptions = {}): McpServer {
   const base = opts.readerUrl ?? DEFAULT_READER_URL;
   const get = opts.fetch ?? fetch;
-  const server = new McpServer({ name: "nablaz-read", version: "0.1.0" });
+  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
   server.registerTool(
     READ_TOOL,
     {

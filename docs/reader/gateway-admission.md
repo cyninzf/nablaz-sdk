@@ -16,7 +16,7 @@ Read from `https://read.nablaz.io` on 2026-11-30 (18:22–18:31 UTC), with no cr
 
 | Request | Response |
 |---|---|
-| `POST /mcp` `initialize`, `protocolVersion` `2025-06-18` | 200 `application/json`, the same version back, `serverInfo` `nablaz-read` 0.1.0, capability `tools` |
+| `POST /mcp` `initialize`, `protocolVersion` `2025-06-18` | 200 `application/json`, the same version back, `serverInfo` `io.nablaz/reader` 0.1.3 (name and version are `server.json`'s; `nablaz-read` 0.1.0 on the date above), capability `tools` |
 | `POST /mcp` `initialize`, `protocolVersion` `2025-11-25` | 200, the same version back |
 | `POST /mcp` `notifications/initialized` | 202, empty body |
 | `POST /mcp` `tools/list` | 200, one tool: `read_subject` (`chainId`, `address`), `readOnlyHint: true` |
@@ -25,7 +25,8 @@ Read from `https://read.nablaz.io` on 2026-11-30 (18:22–18:31 UTC), with no cr
 | `GET /mcp`, `DELETE /mcp` | 405 `method not allowed` |
 | `OPTIONS /mcp` | 405 (no CORS headers) |
 | `GET /read/:chainId/:address` | 200 `application/json`, the HTTP door |
-| `POST /`, `GET /`, `GET /nope` | 404 |
+| `GET /`, `HEAD /` | 302 to `https://nablaz.io/read` (404 on the date above) |
+| `POST /`, `GET /nope` | 404 |
 
 So the MCP door is one path, `/mcp`, answered on `POST` only, and the one tool is `read_subject`. An allowlist that
 names that path and that tool admits all of it.
@@ -83,7 +84,7 @@ services:
 ```
 
 `strip_path: false` keeps `/mcp` on the forwarded path. A forward that drops it reaches `/`, where the reader answers
-404.
+a `POST` with 404.
 This entry names no ACL. Kong's ACL rules say a request with no ACL configured is allowed, and its ACLs are keyed to
 an authenticated Consumer, from a Kong AuthN plugin. Kong's docs do not say how an ACL treats a request with no
 Consumer, so a tool-level ACL is left to an operator who already authenticates its own agents. The upstream has one
