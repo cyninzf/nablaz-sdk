@@ -375,7 +375,7 @@ but has a settled checkpoint, `/read/:chainId/:address`, `/feed`, `GET /count` a
 ("Dated reads", above). `GET /live` answers 200 while the front is up and the reader process
 answers, 503 otherwise, whatever the index progress. There are no CORS headers and no counts or metrics
 endpoint. Besides these, it serves the registration file at `/.well-known/agent-registration.json` and
-`/favicon.ico`; every other path returns 404.
+`/favicon.ico`, and sends `GET` and `HEAD` on exactly `/` to `https://nablaz.io/read` (302); every other path returns 404.
 
 ```sh
 pnpm --silent mcp -- --transport http --port 3042
