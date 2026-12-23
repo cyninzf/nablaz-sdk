@@ -62,15 +62,16 @@ describe("GET /.well-known/agent-registration.json", () => {
   });
 });
 
-describe("the MCP handshake name is server.json's", () => {
-  it("serverInfo.name at initialize, over Streamable HTTP and over a direct transport", async () => {
+describe("the MCP handshake name and version are server.json's", () => {
+  it("serverInfo at initialize, over Streamable HTTP and over a direct transport", async () => {
     const http = new Client({ name: "t", version: "0" });
     await http.connect(new StreamableHTTPClientTransport(new URL(`${base}${MCP_PATH}`)));
     const direct = new Client({ name: "t", version: "0" });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([readServer().connect(b), direct.connect(a)]);
     try {
-      expect([http.getServerVersion()?.name, direct.getServerVersion()?.name]).toEqual([SERVER_JSON.name, SERVER_JSON.name]);
+      const want = { name: SERVER_JSON.name, version: SERVER_JSON.version };
+      for (const c of [http, direct]) expect(c.getServerVersion()).toMatchObject(want);
     } finally {
       await http.close();
       await direct.close();

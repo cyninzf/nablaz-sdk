@@ -16,7 +16,7 @@ Read from `https://read.nablaz.io` on 2026-11-30 (18:22–18:31 UTC), with no cr
 
 | Request | Response |
 |---|---|
-| `POST /mcp` `initialize`, `protocolVersion` `2025-06-18` | 200 `application/json`, the same version back, `serverInfo` `io.nablaz/reader` 0.1.0 (the name is `server.json`'s; `nablaz-read` on the date above), capability `tools` |
+| `POST /mcp` `initialize`, `protocolVersion` `2025-06-18` | 200 `application/json`, the same version back, `serverInfo` `io.nablaz/reader` 0.1.3 (name and version are `server.json`'s; `nablaz-read` 0.1.0 on the date above), capability `tools` |
 | `POST /mcp` `initialize`, `protocolVersion` `2025-11-25` | 200, the same version back |
 | `POST /mcp` `notifications/initialized` | 202, empty body |
 | `POST /mcp` `tools/list` | 200, one tool: `read_subject` (`chainId`, `address`), `readOnlyHint: true` |
