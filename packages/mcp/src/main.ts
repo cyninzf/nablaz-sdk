@@ -8,7 +8,7 @@
 // /read/:chainId/tx/:txHash the same way (R-S226-4).
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { DEFAULT_READER_URL, readServer } from "./server.ts";
+import { DEFAULT_READER_URL, SERVER_NAME, readServer } from "./server.ts";
 import { DEFAULT_PORT, DEFAULT_RATE_LIMIT_PER_MIN, FEED_ENV, MCP_PATH, SEARCH_ENV, TX_ENV, readHttpServer } from "./http.ts";
 
 function arg(name: string): string | undefined {
@@ -21,7 +21,7 @@ const transport = arg("--transport") ?? "stdio";
 
 if (transport === "stdio") {
   await readServer({ readerUrl, searchEnabled: process.env[SEARCH_ENV] === "on" }).connect(new StdioServerTransport());
-  console.error(`nablaz-read MCP server on stdio, reader ${readerUrl}`);
+  console.error(`${SERVER_NAME} MCP server on stdio, reader ${readerUrl}`);
 } else if (transport === "http") {
   const port = Number(arg("--port") ?? process.env.PORT ?? DEFAULT_PORT);
   const rateLimitPerMin = Number(process.env.MCP_RATE_LIMIT_PER_MIN ?? DEFAULT_RATE_LIMIT_PER_MIN);
@@ -36,7 +36,7 @@ if (transport === "stdio") {
   const server = readHttpServer({ readerUrl, rateLimitPerMin, clientIpHeader, readerPid, feedEnabled, txEnabled, searchEnabled });
   server.listen(port, () => {
     const { port: bound } = server.address() as { port: number };
-    console.error(`nablaz-read MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed and /count ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}, GET /search ${searchEnabled ? "on" : "off"}`);
+    console.error(`${SERVER_NAME} MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed and /count ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}, GET /search ${searchEnabled ? "on" : "off"}`);
   });
 } else {
   throw new Error(`--transport must be stdio or http, not ${transport}`);
