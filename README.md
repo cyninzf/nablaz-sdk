@@ -1,8 +1,10 @@
 # nablaz-sdk
 
-An open-source reader for agent actions under permission — the record of the whole AI agent economy, on and off chain.
-Today it rebuilds the onchain half from public chain data: what an address was allowed to spend, what it spent, and under which terms, with every fact next to the command that reproduces it.
-It reads the NablaZ record and grantee vaults, Coinbase spend permissions, MetaMask delegations and Agent Credit Lines.
+NablaZ is the open record for the AI agent economy. Your agent acts under the permission you gave it; the record it leaves is yours.
+
+This repository is the open-source reader. It shows what an agent did and under which permission, with every fact next to the command that reproduces it.
+
+Today it reads public chain data: permissions and payments from Coinbase Spend Permissions and MetaMask Delegation, and entries on the NablaZ Record. Coming: entries for work that never touches a blockchain, written by the business that ran the agent and approved by its owner, such as a merged pull request, a refund or a booking.
 
 It holds no keys, needs no account or API key, and runs anywhere you have an RPC endpoint.
 
