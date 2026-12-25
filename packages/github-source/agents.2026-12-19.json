@@ -1,0 +1,99 @@
+{
+  "asOf": "2026-12-19",
+  "rule": "An agent is listed only by its GitHub App / bot account, with a public source showing the account is that agent. People are never listed.",
+  "method": "Each row: GET https://api.github.com/users/<login> (type Bot, its html_url is the app page) and GET https://api.github.com/apps/<slug> (owner organization, external_url), read 2026-12-19.",
+  "agents": [
+    {
+      "key": "copilot",
+      "agent": "GitHub Copilot coding agent",
+      "login": "Copilot",
+      "botUserId": 198982749,
+      "app": "copilot-swe-agent",
+      "appName": "Copilot SWE Agent",
+      "owner": "github",
+      "externalUrl": "https://github.com/features/copilot",
+      "sources": [
+        "https://github.com/apps/copilot-swe-agent",
+        "https://api.github.com/users/copilot-swe-agent%5Bbot%5D",
+        "https://api.github.com/apps/copilot-swe-agent"
+      ],
+      "note": "GitHub serves this bot user under the login \"Copilot\" (not \"copilot-swe-agent[bot]\"): /users/copilot-swe-agent[bot] answers login Copilot, id 198982749, type Bot."
+    },
+    {
+      "key": "codex",
+      "agent": "OpenAI Codex",
+      "login": "chatgpt-codex-connector[bot]",
+      "botUserId": 199175422,
+      "app": "chatgpt-codex-connector",
+      "appName": "ChatGPT Codex Connector",
+      "owner": "openai",
+      "externalUrl": "https://www.chatgpt.com",
+      "sources": [
+        "https://github.com/apps/chatgpt-codex-connector",
+        "https://api.github.com/users/chatgpt-codex-connector%5Bbot%5D",
+        "https://api.github.com/apps/chatgpt-codex-connector"
+      ]
+    },
+    {
+      "key": "devin",
+      "agent": "Devin",
+      "login": "devin-ai-integration[bot]",
+      "botUserId": 158243242,
+      "app": "devin-ai-integration",
+      "appName": "Devin.ai Integration",
+      "owner": "usacognition",
+      "externalUrl": "https://devin.ai",
+      "sources": [
+        "https://github.com/apps/devin-ai-integration",
+        "https://api.github.com/users/devin-ai-integration%5Bbot%5D",
+        "https://api.github.com/apps/devin-ai-integration"
+      ]
+    },
+    {
+      "key": "cursor",
+      "agent": "Cursor",
+      "login": "cursor[bot]",
+      "botUserId": 206951365,
+      "app": "cursor",
+      "appName": "Cursor",
+      "owner": "cursor",
+      "externalUrl": "https://cursor.com",
+      "sources": [
+        "https://github.com/apps/cursor",
+        "https://api.github.com/users/cursor%5Bbot%5D",
+        "https://api.github.com/apps/cursor"
+      ]
+    },
+    {
+      "key": "claude",
+      "agent": "Claude",
+      "login": "claude[bot]",
+      "botUserId": 209825114,
+      "app": "claude",
+      "appName": "Claude",
+      "owner": "anthropics",
+      "externalUrl": "https://anthropic.com/claude-code",
+      "sources": [
+        "https://github.com/apps/claude",
+        "https://api.github.com/users/claude%5Bbot%5D",
+        "https://api.github.com/apps/claude"
+      ]
+    },
+    {
+      "key": "jules",
+      "agent": "Jules",
+      "login": "google-labs-jules[bot]",
+      "botUserId": 161369871,
+      "app": "google-labs-jules",
+      "appName": "Google Labs Jules",
+      "owner": "google-labs-code",
+      "externalUrl": "https://jules.google",
+      "sources": [
+        "https://github.com/apps/google-labs-jules",
+        "https://api.github.com/users/google-labs-jules%5Bbot%5D",
+        "https://api.github.com/apps/google-labs-jules"
+      ]
+    }
+  ],
+  "unconfirmed": []
+}

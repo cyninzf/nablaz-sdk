@@ -1,0 +1,82 @@
+{
+  "asOf": "2026-12-19T23:00:00.000Z",
+  "window": {
+    "from": "2026-11-19T23:00:00.000Z",
+    "to": "2026-12-19T23:00:00.000Z"
+  },
+  "definition": "PRs opened in the window by a listed agent's account, in public repositories with 100+ stars, not ours. merged / closed: GitHub's API record of the PR, with its merge or close time before the window's end. mergedByMaintainer: a person's account performed the merge (the person is not named).",
+  "agentsList": "agents.2026-12-19.json",
+  "byAgent": {
+    "GitHub Copilot coding agent": {
+      "opened": 1,
+      "merged": 0,
+      "mergedByMaintainer": 0,
+      "mergedByBot": 0,
+      "mergedByAgent": 0,
+      "closed": 1,
+      "open": 0
+    },
+    "OpenAI Codex": {
+      "opened": 0,
+      "merged": 0,
+      "mergedByMaintainer": 0,
+      "mergedByBot": 0,
+      "mergedByAgent": 0,
+      "closed": 0,
+      "open": 0
+    },
+    "Devin": {
+      "opened": 45,
+      "merged": 34,
+      "mergedByMaintainer": 26,
+      "mergedByBot": 0,
+      "mergedByAgent": 8,
+      "closed": 7,
+      "open": 4
+    },
+    "Cursor": {
+      "opened": 6,
+      "merged": 6,
+      "mergedByMaintainer": 6,
+      "mergedByBot": 0,
+      "mergedByAgent": 0,
+      "closed": 0,
+      "open": 0
+    },
+    "Claude": {
+      "opened": 7,
+      "merged": 5,
+      "mergedByMaintainer": 5,
+      "mergedByBot": 0,
+      "mergedByAgent": 0,
+      "closed": 1,
+      "open": 1
+    },
+    "Jules": {
+      "opened": 0,
+      "merged": 0,
+      "mergedByMaintainer": 0,
+      "mergedByBot": 0,
+      "mergedByAgent": 0,
+      "closed": 0,
+      "open": 0
+    }
+  },
+  "stateSource": {
+    "api": 59,
+    "archiveOnly": 0
+  },
+  "beforeRepoFilter": {
+    "copilot": 5,
+    "codex": 0,
+    "devin": 611,
+    "cursor": 332,
+    "claude": 150,
+    "jules": 0
+  },
+  "excludedByRepoFilter": {
+    "under 100 stars": 984,
+    "not found (deleted, renamed away or private)": 55
+  },
+  "userOwnedReposKept": 11
+}

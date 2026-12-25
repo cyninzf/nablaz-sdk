@@ -1,0 +1,675 @@
+[
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "GitHub Copilot coding agent",
+      "account": "Copilot",
+      "app": "copilot-swe-agent",
+      "repo": "github/codeql-action",
+      "pr": 4339,
+      "openedAt": "2026-11-20T17:48:53Z",
+      "state": "closed",
+      "closedAt": "2026-11-24T15:06:03Z",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"copilot/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/github/codeql-action/pull/4339",
+      "opened": {
+        "archiveHour": "2026-11-20-17",
+        "eventId": "20788768089"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/259445878/pulls/4339",
+        "readAt": "2026-12-19T23:20:36.337Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-20-17.json.gz | gunzip | grep -F '\"id\":\"20788768089\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Devin",
+      "account": "devin-ai-integration[bot]",
+      "app": "devin-ai-integration",
+      "repo": "BerriAI/litellm",
+      "pr": 53331,
+      "openedAt": "2026-11-21T13:18:56Z",
+      "state": "merged",
+      "mergedAt": "2026-11-21T22:08:44Z",
+      "mergedBy": "the agent itself",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/BerriAI/litellm/pull/53331",
+      "opened": {
+        "archiveHour": "2026-11-21-13",
+        "eventId": "20857107460"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/671269505/pulls/53331",
+        "readAt": "2026-12-19T23:20:35.730Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-21-13.json.gz | gunzip | grep -F '\"id\":\"20857107460\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Devin",
+      "account": "devin-ai-integration[bot]",
+      "app": "devin-ai-integration",
+      "repo": "BerriAI/litellm",
+      "pr": 54772,
+      "openedAt": "2026-11-27T01:49:33Z",
+      "state": "merged",
+      "mergedAt": "2026-11-27T02:05:24Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/BerriAI/litellm/pull/54772",
+      "opened": {
+        "archiveHour": "2026-11-27-1",
+        "eventId": "21443463655"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/671269505/pulls/54772",
+        "readAt": "2026-12-19T23:20:36.509Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-27-1.json.gz | gunzip | grep -F '\"id\":\"21443463655\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Devin",
+      "account": "devin-ai-integration[bot]",
+      "app": "devin-ai-integration",
+      "repo": "weave-os/router",
+      "pr": 2709,
+      "openedAt": "2026-11-28T20:08:40Z",
+      "state": "merged",
+      "mergedAt": "2026-11-28T20:31:11Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"devin/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/weave-os/router/pull/2709",
+      "opened": {
+        "archiveHour": "2026-11-28-20",
+        "eventId": "21598227904"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/1222789989/pulls/2709",
+        "readAt": "2026-12-19T23:20:37.089Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-28-20.json.gz | gunzip | grep -F '\"id\":\"21598227904\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Devin",
+      "account": "devin-ai-integration[bot]",
+      "app": "devin-ai-integration",
+      "repo": "e2b-dev/E2B",
+      "pr": 2198,
+      "openedAt": "2026-11-30T16:38:20Z",
+      "state": "merged",
+      "mergedAt": "2026-11-30T17:05:09Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"devin/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/e2b-dev/E2B/pull/2198",
+      "opened": {
+        "archiveHour": "2026-11-30-16",
+        "eventId": "21755150677"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/609539715/pulls/2198",
+        "readAt": "2026-12-19T23:20:37.075Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-30-16.json.gz | gunzip | grep -F '\"id\":\"21755150677\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Devin",
+      "account": "devin-ai-integration[bot]",
+      "app": "devin-ai-integration",
+      "repo": "kody-hq/kody",
+      "pr": 5944,
+      "openedAt": "2026-12-05T13:55:42Z",
+      "state": "merged",
+      "mergedAt": "2026-12-05T14:11:30Z",
+      "mergedBy": "the agent itself",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"devin/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/kody-hq/kody/pull/5944",
+      "opened": {
+        "archiveHour": "2026-12-05-13",
+        "eventId": "22374738190"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/1185768353/pulls/5944",
+        "readAt": "2026-12-19T23:20:37.796Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-05-13.json.gz | gunzip | grep -F '\"id\":\"22374738190\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Devin",
+      "account": "devin-ai-integration[bot]",
+      "app": "devin-ai-integration",
+      "repo": "MCPJam/inspector",
+      "pr": 9015,
+      "openedAt": "2026-12-09T05:18:55Z",
+      "state": "open",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"devin/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/MCPJam/inspector/pull/9015",
+      "opened": {
+        "archiveHour": "2026-12-09-5",
+        "eventId": "22780098854"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/989134268/pulls/9015",
+        "readAt": "2026-12-19T23:20:38.311Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-09-5.json.gz | gunzip | grep -F '\"id\":\"22780098854\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Devin",
+      "account": "devin-ai-integration[bot]",
+      "app": "devin-ai-integration",
+      "repo": "airbytehq/airbyte",
+      "pr": 94398,
+      "openedAt": "2026-12-11T16:18:58Z",
+      "state": "closed",
+      "closedAt": "2026-12-11T16:48:14Z",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"devin/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/airbytehq/airbyte/pull/94398",
+      "opened": {
+        "archiveHour": "2026-12-11-16",
+        "eventId": "23123552965"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/283046497/pulls/94398",
+        "readAt": "2026-12-19T23:20:38.934Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-11-16.json.gz | gunzip | grep -F '\"id\":\"23123552965\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Cursor",
+      "account": "cursor[bot]",
+      "app": "cursor",
+      "repo": "elevenlabs/skills",
+      "pr": 158,
+      "openedAt": "2026-11-25T09:26:56Z",
+      "state": "merged",
+      "mergedAt": "2026-12-04T13:19:14Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/elevenlabs/skills/pull/158",
+      "opened": {
+        "archiveHour": "2026-11-25-9",
+        "eventId": "21241303893"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/1141298739/pulls/158",
+        "readAt": "2026-12-19T23:20:36.084Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-25-9.json.gz | gunzip | grep -F '\"id\":\"21241303893\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Cursor",
+      "account": "cursor[bot]",
+      "app": "cursor",
+      "repo": "mattermost/mattermost",
+      "pr": 40454,
+      "openedAt": "2026-11-28T03:08:43Z",
+      "state": "merged",
+      "mergedAt": "2026-12-01T13:44:41Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"cursor/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/mattermost/mattermost/pull/40454",
+      "opened": {
+        "archiveHour": "2026-11-28-3",
+        "eventId": "21549776182"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/37448451/pulls/40454",
+        "readAt": "2026-12-19T23:20:36.706Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-28-3.json.gz | gunzip | grep -F '\"id\":\"21549776182\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Cursor",
+      "account": "cursor[bot]",
+      "app": "cursor",
+      "repo": "langfuse/langfuse",
+      "pr": 21719,
+      "openedAt": "2026-12-08T06:42:14Z",
+      "state": "merged",
+      "mergedAt": "2026-12-09T13:38:37Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/langfuse/langfuse/pull/21719",
+      "opened": {
+        "archiveHour": "2026-12-08-6",
+        "eventId": "22647606322"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/642497346/pulls/21719",
+        "readAt": "2026-12-19T23:20:37.983Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-08-6.json.gz | gunzip | grep -F '\"id\":\"22647606322\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Cursor",
+      "account": "cursor[bot]",
+      "app": "cursor",
+      "repo": "MetaMask/metamask-mobile",
+      "pr": 41616,
+      "openedAt": "2026-12-09T09:16:36Z",
+      "state": "merged",
+      "mergedAt": "2026-12-14T11:54:08Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"cursor/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/MetaMask/metamask-mobile/pull/41616",
+      "opened": {
+        "archiveHour": "2026-12-09-9",
+        "eventId": "22800623760"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/141427485/pulls/41616",
+        "readAt": "2026-12-19T23:20:38.209Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-09-9.json.gz | gunzip | grep -F '\"id\":\"22800623760\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Cursor",
+      "account": "cursor[bot]",
+      "app": "cursor",
+      "repo": "mattermost/mattermost-plugin-calls",
+      "pr": 1461,
+      "openedAt": "2026-12-16T20:24:58Z",
+      "state": "merged",
+      "mergedAt": "2026-12-18T15:35:56Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/mattermost/mattermost-plugin-calls/pull/1461",
+      "opened": {
+        "archiveHour": "2026-12-16-20",
+        "eventId": "23737024471"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/409191050/pulls/1461",
+        "readAt": "2026-12-19T23:20:38.790Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-16-20.json.gz | gunzip | grep -F '\"id\":\"23737024471\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Cursor",
+      "account": "cursor[bot]",
+      "app": "cursor",
+      "repo": "KeepSoftwareSimple/compass-calendar",
+      "pr": 5649,
+      "openedAt": "2026-12-19T01:19:41Z",
+      "state": "merged",
+      "mergedAt": "2026-12-19T01:33:48Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/KeepSoftwareSimple/compass-calendar/pull/5649",
+      "opened": {
+        "archiveHour": "2026-12-19-1",
+        "eventId": "24039413960"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/697487642/pulls/5649",
+        "readAt": "2026-12-19T23:20:39.145Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-19-1.json.gz | gunzip | grep -F '\"id\":\"24039413960\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Claude",
+      "account": "claude[bot]",
+      "app": "claude",
+      "repo": "electron/electron",
+      "pr": 56026,
+      "openedAt": "2026-11-24T00:50:37Z",
+      "state": "merged",
+      "mergedAt": "2026-11-24T16:27:56Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/electron/electron/pull/56026",
+      "opened": {
+        "archiveHour": "2026-11-24-0",
+        "eventId": "21076214443"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/9384267/pulls/56026",
+        "readAt": "2026-12-19T23:20:35.875Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-24-0.json.gz | gunzip | grep -F '\"id\":\"21076214443\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Claude",
+      "account": "claude[bot]",
+      "app": "claude",
+      "repo": "PostHog/posthog",
+      "pr": 142201,
+      "openedAt": "2026-11-25T16:27:18Z",
+      "state": "closed",
+      "closedAt": "2026-11-25T18:37:20Z",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"claude/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/PostHog/posthog/pull/142201",
+      "opened": {
+        "archiveHour": "2026-11-25-16",
+        "eventId": "21282162202"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/235901813/pulls/142201",
+        "readAt": "2026-12-19T23:20:36.680Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-11-25-16.json.gz | gunzip | grep -F '\"id\":\"21282162202\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Claude",
+      "account": "claude[bot]",
+      "app": "claude",
+      "repo": "nodetool-ai/nodetool",
+      "pr": 8172,
+      "openedAt": "2026-12-05T11:30:33Z",
+      "state": "merged",
+      "mergedAt": "2026-12-05T12:07:40Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": []
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/nodetool-ai/nodetool/pull/8172",
+      "opened": {
+        "archiveHour": "2026-12-05-11",
+        "eventId": "22367478771"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/777230015/pulls/8172",
+        "readAt": "2026-12-19T23:20:37.782Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-05-11.json.gz | gunzip | grep -F '\"id\":\"22367478771\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Claude",
+      "account": "claude[bot]",
+      "app": "claude",
+      "repo": "fleetdm/fleet",
+      "pr": 61354,
+      "openedAt": "2026-12-09T17:34:56Z",
+      "state": "merged",
+      "mergedAt": "2026-12-11T04:07:51Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"claude/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/fleetdm/fleet/pull/61354",
+      "opened": {
+        "archiveHour": "2026-12-09-17",
+        "eventId": "22854033103"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/309820286/pulls/61354",
+        "readAt": "2026-12-19T23:20:38.236Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-09-17.json.gz | gunzip | grep -F '\"id\":\"22854033103\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Claude",
+      "account": "claude[bot]",
+      "app": "claude",
+      "repo": "tldraw/tldraw",
+      "pr": 11938,
+      "openedAt": "2026-12-11T13:09:10Z",
+      "state": "merged",
+      "mergedAt": "2026-12-11T13:52:07Z",
+      "mergedBy": "a maintainer",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"claude/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/tldraw/tldraw/pull/11938",
+      "opened": {
+        "archiveHour": "2026-12-11-13",
+        "eventId": "23103570337"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/365739812/pulls/11938",
+        "readAt": "2026-12-19T23:20:38.538Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-11-13.json.gz | gunzip | grep -F '\"id\":\"23103570337\"'"
+  },
+  {
+    "source": "GitHub, via GH Archive (PullRequestEvent)",
+    "label": "matched on a public source",
+    "shape": "agent pull request",
+    "terms": {
+      "agent": "Claude",
+      "account": "claude[bot]",
+      "app": "claude",
+      "repo": "electron-userland/electron-builder",
+      "pr": 10755,
+      "openedAt": "2026-12-15T23:58:39Z",
+      "state": "open",
+      "permission": "not determinable: GitHub shows this app acting in this repository. The exact access the repository granted it is not public.",
+      "claims": [
+        {
+          "claim": "head branch starts with \"claude/\"",
+          "label": "stated by the writer"
+        }
+      ]
+    },
+    "cite": {
+      "system": "github",
+      "url": "https://github.com/electron-userland/electron-builder/pull/10755",
+      "opened": {
+        "archiveHour": "2026-12-15-23",
+        "eventId": "23616867141"
+      },
+      "state": {
+        "api": "https://api.github.com/repositories/35998691/pulls/10755",
+        "readAt": "2026-12-19T23:20:38.856Z"
+      }
+    },
+    "reproduce": "curl -s https://data.gharchive.org/2026-12-15-23.json.gz | gunzip | grep -F '\"id\":\"23616867141\"'"
+  }
+]
