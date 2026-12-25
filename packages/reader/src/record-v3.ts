@@ -15,6 +15,7 @@
 
 import { concat, encodeAbiParameters, keccak256, parseAbi, size, slice, stringToHex, type Hex } from "viem";
 import { OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
+import { kindName, v3CounterpartyIsAddressKind } from "./derive";
 
 export { AUTHORITY_EPOCH_ADVANCED_MEANING, authorityEpochFromLogs, OPENER_CLOSE } from "@nablaz/sdk/record-v3-rules";
 
@@ -141,9 +142,18 @@ export type EvidenceFields = {
 
 export const NO_V3_FIELDS: EvidenceFields = { occurredAt: null, digestAlg: null, evidenceDigest: null, citesRecord: null, citesSubject: null, citesSeq: null };
 
+/**
+ * G18 (S261): a V3 counterparty in the reader's form. Whole (32 bytes, lowercase) unless the kind makes it an address
+ * (src/derive.ts v3CounterpartyIsAddressKind), and then the 20-byte address only when its top 96 bits are zero. A
+ * non-zero high part is never cut.
+ */
+export function counterpartyRef(kind: Hex, counterparty: Hex): Hex {
+  return v3CounterpartyIsAddressKind(kindName(kind, { v3: true })) ? idRef(counterparty) : (counterparty.toLowerCase() as Hex);
+}
+
 /** A decoded RecordEntryV3's ids in the reader's form, plus its evidence fields: what record_entries stores for it. */
-export function v3Entry<A extends { subject: Hex; writer: Hex; counterparty: Hex; occurredAt: bigint; digestAlg: number; evidenceDigest: Hex; citesRecord: Hex; citesSubject: Hex; citesSeq: bigint }>(a: A) {
-  return { ...a, subject: idRef(a.subject), writer: idRef(a.writer), counterparty: idRef(a.counterparty), ...evidenceFieldsOf(a) };
+export function v3Entry<A extends { subject: Hex; kind: Hex; writer: Hex; counterparty: Hex; occurredAt: bigint; digestAlg: number; evidenceDigest: Hex; citesRecord: Hex; citesSubject: Hex; citesSeq: bigint }>(a: A) {
+  return { ...a, subject: idRef(a.subject), writer: idRef(a.writer), counterparty: counterpartyRef(a.kind, a.counterparty), ...evidenceFieldsOf(a) };
 }
 
 /** The stored evidence fields of a decoded RecordEntryV3. A zero cite emitter is "no cite" (BAD_CITE refuses the rest). */

@@ -93,7 +93,9 @@ describe("no limit: today's answer, unchanged", () => {
       }
       const { totals: _t, ...rest } = b;
       // S257 P4: a permission entry's terms gain permissionTerms, additive and last; everything else is main's.
-      const noTerms = (f: any) => {
+      // G18 (S261): a V3 entry's terms gain counterpartyForm, additive; with it taken out the bytes are main's.
+      const noTerms = (f0: any) => {
+        const f = f0.terms && "counterpartyForm" in f0.terms ? { ...f0, terms: (({ counterpartyForm: _c, ...t }) => t)(f0.terms) } : f0;
         if (!f.terms || !("permissionTerms" in f.terms)) return f;
         expect(Object.keys(f.terms).at(-1)).toBe("permissionTerms");
         const { permissionTerms: _p, ...terms } = f.terms;
