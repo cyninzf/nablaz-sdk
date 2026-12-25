@@ -97,7 +97,9 @@ describe("row D: leg tagging", () => {
 
   it("an error from the grounding leg (backfill) says grounding and the chain", async () => {
     arbGnd.mode = "rpcError";
-    const err = (await legs()({ method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0x2" }] }).catch((e: unknown) => e)) as Error & { shortMessage?: string };
+    // S259 A7: a range of at most 10,000 blocks now falls back to the indexer leg (rpc.test.ts); 11,000 blocks does not,
+    // so the grounding leg's own error is the one surfaced here, as before.
+    const err = (await legs()({ method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0x2af8" }] }).catch((e: unknown) => e)) as Error & { shortMessage?: string };
     expect(err.message.startsWith("[rpc arbitrum grounding] ")).toBe(true);
     expect(err.shortMessage!.startsWith("[rpc arbitrum grounding] ")).toBe(true);
   });
@@ -128,7 +130,8 @@ describe("row E: counters in /metrics/reader", () => {
     await req({ method: "eth_blockNumber" });
     await req({ method: "eth_blockNumber" });
     baseGnd.mode = "limited";
-    await req({ method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0x2" }] }).catch(() => {});
+    // 11,000 blocks: over the S259 A7 fallback's 10,000, so the indexer leg is not asked and its count stays 2.
+    await req({ method: "eth_getLogs", params: [{ fromBlock: "0x1", toBlock: "0x2af8" }] }).catch(() => {});
     const t = rpcMetricsText();
     expect(t).toMatch(/^# TYPE nablaz_rpc_requests_total counter$/m);
     expect(t).toMatch(/^nablaz_rpc_requests_total\{chain="base",leg="indexer"\} 2$/m);

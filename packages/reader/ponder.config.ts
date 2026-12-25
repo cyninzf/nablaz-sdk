@@ -21,6 +21,13 @@ import { AccountRegistryV6Abi, NablaAccountFactoryPermanentAbi, NablaRecordAbi, 
 // needs the direct host (DATABASE_URL); a PgBouncer pool refuses it. Ponder's readonly pool (the API) sets its
 // own work_mem after connecting, which overrides the one here. Not in the build id: Ponder hashes only the
 // config's ordering, contracts, accounts and blocks.
+// S259 B3: every connection of all four pools (admin, user, readonly, sync; Ponder spreads poolConfig into each,
+// database/index.ts) also gets POOL_LIVENESS. TCP keepAlive, so a connection whose network path died while it sat idle
+// (Ponder holds one transaction open across a whole batch, chain calls included) is found dead by the kernel instead
+// of on the next write; a connect timeout, so neither a new connection nor a wait for a free pool slot hangs forever;
+// a maximum lifetime, so no connection lives on indefinitely (pg-pool closes it when released, never mid-transaction).
+// Ponder's own idle_in_transaction_session_timeout (1 hour, utils/pg.ts) is kept: it is above the longest legitimate
+// batch transaction (about 3 minutes measured on V3, S259 A3).
 // USDC Transfer is not indexed wholesale: the redemption handler reads the tx receipt (R-S189-5).
 
 const UpgradedAbi = parseAbi(["event Upgraded(address indexed implementation)"]);
@@ -41,6 +48,15 @@ const chainsOn = enabledChains();
 // OP Mainnet: 2 s blocks (S230 re-read window: 1,296,000 blocks in 30 days). Linea: Base's 2 s interval (S230 chain
 // join; its block time was not measured).
 const POLLING_MS: Record<number, number> = { 8453: 2_000, 137: 2_000, 10: 2_000, 59144: 2_000 };
+
+/**
+ * S259 B3: node-postgres options on every pool connection (see the header). keepAliveInitialDelayMillis 30 s: the first
+ * probe after 30 s idle; the kernel's interval and count then apply (Linux defaults 75 s x 9, so a dead path is found
+ * in about 12 minutes, under the stall alarm's 20, src/api/stall-watch.ts). connectionTimeoutMillis 60 s: a connect,
+ * or a wait for a free slot, that takes longer fails and is retried by Ponder instead of hanging. maxLifetimeSeconds
+ * 1800: a connection is replaced after 30 minutes, when it is next released.
+ */
+export const POOL_LIVENESS = { keepAlive: true, keepAliveInitialDelayMillis: 30_000, connectionTimeoutMillis: 60_000, maxLifetimeSeconds: 1_800 } as const;
 const sources = sourcesOn();
 
 /** One entry per chain that `pick` accepts; each with its own start block unless overridden. */
@@ -80,7 +96,7 @@ function perChain<T extends object>(build: (c: NablaChain) => T) {
 export default createConfig({
   ordering: "omnichain",
   database: process.env.DATABASE_URL
-    ? { kind: "postgres", poolConfig: { options: "-c maintenance_work_mem=32MB -c max_parallel_maintenance_workers=0 -c work_mem=16MB" } }
+    ? { kind: "postgres", poolConfig: { options: "-c maintenance_work_mem=32MB -c max_parallel_maintenance_workers=0 -c work_mem=16MB", ...POOL_LIVENESS } }
     : { kind: "pglite", directory: process.env.READER_PGLITE_DIR ?? ".ponder/pglite" },
   chains: Object.fromEntries(
     chainsOn.map((c) => [c.name, { id: c.chainId, rpc: indexerTransport(rpcUrls(c), {}, c.name), ...(POLLING_MS[c.chainId] ? { pollingInterval: POLLING_MS[c.chainId] } : {}) }]),

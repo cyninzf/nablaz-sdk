@@ -12,6 +12,7 @@ import {
   COUNT_MIN_CHUNK_SECONDS,
   COUNT_REFRESH_MS,
   COUNT_RETRY_MS,
+  COUNT_STOPPED,
   COUNT_TABLES,
   COUNT_WARMING_CACHE_CONTROL,
   DATED_COUNT,
@@ -303,6 +304,42 @@ describe("live counter", () => {
       await new Promise((r) => setTimeout(r, 0));
     }
     expect(asked).toEqual([0, ...pauses]);
+  });
+
+  // S259 (CTO ruling 5): on V3 at shutdown the loop logged "count: step failed: Cannot use a pool after calling end on
+  // the pool" and went on retrying. Once the pool has ended, step() says so once and the loop schedules nothing more.
+  it("stops once the database pool has ended (shutdown): one line, no further step", async () => {
+    const logs: string[] = [];
+    const ended = new Error("Cannot use a pool after calling end on the pool");
+    const counter = liveCounter({
+      chainIds: [8453],
+      ready: async () => {
+        throw ended;
+      },
+      cutoff: async () => null,
+      first: async () => null,
+      count: async () => [],
+      log: (m) => logs.push(m),
+    });
+    expect(await counter.step()).toBe(COUNT_STOPPED);
+    expect(logs).toEqual(["count: stopped, the database pool has ended (the reader is shutting down)"]);
+    const asked: number[] = [];
+    const timers: (() => void)[] = [];
+    let steps = 0;
+    runCounter(async () => (steps++ === 0 ? COUNT_RETRY_MS : COUNT_STOPPED), (f, ms) => (asked.push(ms), timers.push(f)));
+    while (timers.length) {
+      timers.shift()!();
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    expect(steps).toBe(2);
+    expect(asked).toEqual([0, COUNT_RETRY_MS]);
+  });
+
+  it("any other failure still retries after COUNT_RETRY_MS, as before", async () => {
+    const logs: string[] = [];
+    const counter = liveCounter({ chainIds: [8453], ready: async () => { throw new Error("boom"); }, cutoff: async () => null, first: async () => null, count: async () => [], log: (m) => logs.push(m) });
+    expect(await counter.step()).toBe(COUNT_RETRY_MS);
+    expect(logs).toEqual(["count: step failed: boom"]);
   });
 });
 

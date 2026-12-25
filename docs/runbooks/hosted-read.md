@@ -784,7 +784,7 @@ Old schemas: Ponder never drops a replaced deployment's schema. Not from record 
 list them, and read which one the views point at, from an ephemeral console as above:
 `select schema_name from information_schema.schemata` and
 `select definition from pg_views where schemaname = 'reader' limit 1`. Every schema that is not the live one,
-not `reader`, not `ponder_rpc_cache_1` and not a Postgres schema is a replaced deployment's, and is dropped with
+not `reader`, not `ponder_rpc_cache_1`, not `public` (never dropped: it holds `nablaz_stall_restarts`, S259) and not a Postgres schema is a replaced deployment's, and is dropped with
 `DROP SCHEMA "<name>" CASCADE` once the live deployment is ready. Its views in `reader` already point elsewhere, so
 the drop does not touch what is served. Keep the newest replaced schema until the next deployment is live, as a
 fallback. Before a drop, every `reader` view must reference only the live schema, and no view outside the

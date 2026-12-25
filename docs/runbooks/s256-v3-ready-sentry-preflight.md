@@ -204,6 +204,19 @@ Only after that PR is merged on its own written word. `<merge>` is its merge com
    - Exit 0 `search-preflight: PASS`: the CTO rules each WARN; then (d).
    - Exit 1: `NABLAZ_SEARCH` stays unset; STOP and report the output. Exit 2: nothing was checked.
 
+### Search preflight list: fixed and merged before (d) (CTO ruling S259 #3)
+
+Both are open today; (d) does not run until each is fixed on main, deployed, and checked here.
+
+- **The front logs a search's query string on a reader 5xx.** `packages/mcp/src/http.ts:205` (`logReaderError`,
+  `packages/mcp/src/server.ts:90`) writes `reader <status> on GET /search?<query>: <body>` to stderr (Fly logs): the
+  path it is given carries `url.search` (`http.ts:244`). The fix logs the path without the query for `/search`.
+- **Postgres may log a cancelled search statement with its text.** The search statements carry their values as
+  literals (`packages/reader/src/api/search.ts`, `searchSql`). A statement stopped by `statement_timeout` (57014) is an
+  ERROR; under Postgres's default `log_min_error_statement = error` the server log keeps the statement's full text.
+  Read the V3 cluster's setting (`SHOW log_min_error_statement;`, read-only) and fix one side before (d): the setting,
+  or statements that carry no searched value in their text.
+
 ### (d) `NABLAZ_SEARCH=on` on V3 (a restart, still unserved), then `/ready` 200
 
 On the CTO's word, after (c) PASS and the WARN rulings:
