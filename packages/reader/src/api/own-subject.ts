@@ -17,10 +17,14 @@ export const OWN_SUBJECT_NOTE = "A label NablaZ states about an account it opera
 export type OwnSubjectRow = { chainId: number; subject: string; label: string };
 export type OwnSubject = { label: string; statedBy: typeof OWN_SUBJECT_STATED_BY; note: typeof OWN_SUBJECT_NOTE };
 
-/** The served list. Add a row only when its subject exists on that chain. */
+/**
+ * The served list. Add an address only when it exists on that chain. A key or set id may be listed before its first
+ * entry: it is computed from its public members and threshold (genesisId, src/record-v3.ts), which the unit test repeats.
+ */
 export const OWN_SUBJECTS: readonly OwnSubjectRow[] = [
   { chainId: 42161, subject: "0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c", label: "NablaZ's test account" },
   { chainId: 42161, subject: "0x27978DACf9627BbfDC3d536Aae52FeCC750E5fc0", label: "NablaZ's own agent account" },
+  { chainId: 42161, subject: "0xf979fc4ee9063958d3aa72e5a6406164fedeb8060e3f810dd4aaf68671d4f83e", label: "NablaZ's test account (write rehearsal)" },
 ];
 
 const ADDRESS = /^0x[0-9a-f]{40}$/;
