@@ -1,7 +1,7 @@
 // GET /read/:chainId/tx/:txHash on the reader's own app (src/api/index.ts) over PGlite: a record entry whose subject is a
 // NablaRecordV3 key or set id (32 bytes) names it, so the fact links to the page GET /read serves; a listed one carries
-// ownSubject; a fact about an address is as before, with no subjectForm. No 32-byte subject is on the served list, so
-// the own-subject module is given one more row here, a fixture; everything else is the real route.
+// ownSubject; a fact about an address is as before, with no subjectForm. The own-subject
+// module is given one more row here, a fixture; everything else is the real route.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 

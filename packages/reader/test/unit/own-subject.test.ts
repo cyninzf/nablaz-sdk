@@ -17,21 +17,42 @@ import { readTx, type TxDeps, type TxRows } from "../../src/api/tx";
 import { paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "../../src/api/read";
 import { withUtc } from "../../src/api/utc";
 import { bannedHits } from "../../lib/wording";
+import { formOf, genesisId } from "../../src/record-v3";
+import { keccak256, type Hex } from "viem";
 
 const TEST = "0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c";
 const AGENT = "0x27978DACf9627BbfDC3d536Aae52FeCC750E5fc0";
+// A NablaRecordV3 set id: two passkey members, either one signs (threshold 1).
+const REHEARSAL = "0xf979fc4ee9063958d3aa72e5a6406164fedeb8060e3f810dd4aaf68671d4f83e";
+const REHEARSAL_LABEL = "NablaZ's test account (write rehearsal)";
+const MEMBERS: Hex[] = [
+  "0x2fdade922a1b4a43069750c82945cfdf1d6e242eb60e45ad496159f4547325b1de6c4cae4522f549d7eb794bc403e713b4ff153026d5b803bfc04eccf667118dc60ff91ba87ce41ed1eac987854c3f505baa68ef",
+  "0x2fdade922a1b4a43069750c82945cfdf1d6e242e4d6810905eab4036d9ff6ca5a6147c4dd685a51d9561ac1110a0036a62f2d9b34061faba8fffabb89f3dd53398b84bbaa1ae9c06fc49ac6fa6cedb752dd77996",
+];
 const OTHER = "0x00000000000000000000000000000000000000aa";
 const H = `0x${"ab".repeat(32)}`;
 const ser = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? v.toString() : v));
 
 describe("the list", () => {
-  it("holds exactly the two served rows, and no placeholder", () => {
+  it("holds exactly the three served rows, and no placeholder", () => {
     expect(OWN_SUBJECTS).toEqual([
       { chainId: 42161, subject: TEST, label: "NablaZ's test account" },
       { chainId: 42161, subject: AGENT, label: "NablaZ's own agent account" },
+      { chainId: 42161, subject: REHEARSAL, label: REHEARSAL_LABEL },
     ]);
   });
-  it("both rows match in any letter case", () => {
+  it("the 32-byte row is the id its two public members and threshold 1 name, in the record's member order", () => {
+    const ascending = [...MEMBERS].sort((a, b) => (keccak256(a) < keccak256(b) ? -1 : 1));
+    expect(genesisId(1n, ascending)).toBe(REHEARSAL);
+    expect(formOf(REHEARSAL)).toBe("key-or-set");
+    expect(OWN_SUBJECTS.filter((r) => r.subject.length === 66).map((r) => r.subject)).toEqual([genesisId(1n, ascending)]);
+  });
+  it("the 32-byte row matches in any letter case, on its own chain only, and its label passes the wording check", () => {
+    for (const v of [REHEARSAL, `0x${REHEARSAL.slice(2).toUpperCase()}`]) expect(ownSubjectOf(42161, v)).toEqual({ label: REHEARSAL_LABEL, statedBy: "NablaZ", note: OWN_SUBJECT_NOTE });
+    for (const c of [1, 8453, 137, 10, 59144, 421614]) expect(ownSubjectOf(c, REHEARSAL)).toBeNull();
+    expect(bannedHits(ser(ownSubjectOf(42161, REHEARSAL)))).toEqual([]);
+  });
+  it("both address rows match in any letter case", () => {
     for (const [a, label] of [[TEST, "NablaZ's test account"], [AGENT, "NablaZ's own agent account"]] as const)
       for (const v of [a, a.toLowerCase(), `0x${a.slice(2).toUpperCase()}`]) expect(ownSubjectOf(42161, v)).toEqual({ label, statedBy: "NablaZ", note: OWN_SUBJECT_NOTE });
   });
