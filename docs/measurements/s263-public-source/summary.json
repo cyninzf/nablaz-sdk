@@ -1,0 +1,2340 @@
+{
+ "sources": {
+  "gh-aw": {
+   "n": 400,
+   "owner": {
+    "org": 200,
+    "person": 200
+   },
+   "a": {
+    "read": 400,
+    "pct": 100.0,
+    "how": {
+     "scheduled run: GitHub records the account that last set the schedule; the repository's owner asked through the committed workflow": 201,
+     "the account that triggered the run (workflow_dispatch)": 57,
+     "the account that triggered the run (pull_request)": 33,
+     "the account that triggered the run (workflow_run)": 20,
+     "the account that triggered the run (issue_comment)": 28,
+     "the account that triggered the run (issues)": 39,
+     "the account that triggered the run (pull_request_target)": 11,
+     "the account that triggered the run (pull_request_review)": 1,
+     "the account that triggered the run (push)": 3,
+     "the account that triggered the run (pull_request_review_comment)": 3,
+     "the account that triggered the run (release)": 3,
+     "the account that triggered the run (check_run)": 1
+    },
+    "partly": 0,
+    "notDeterminable": {}
+   },
+   "b": {
+    "read": 163,
+    "pct": 40.8,
+    "how": {
+     "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs": 163
+    },
+    "partly": 236,
+    "notDeterminable": {
+     "partly: engine read from the lock file; no public output shows the account it acted under": 236,
+     "lock file at the run's commit not readable (HTTP n) or names no engine": 1
+    }
+   },
+   "c": {
+    "read": 399,
+    "pct": 99.8,
+    "how": {
+     "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit": 398,
+     "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit; safe-outputs config not found": 1
+    },
+    "partly": 0,
+    "notDeterminable": {
+     "lock file not readable at the run's commit or carries no permissions block": 1
+    }
+   },
+   "d": {
+    "read": 166,
+    "pct": 41.5,
+    "how": {
+     "an issue, PR or comment that cites the run's URL": 166
+    },
+    "partly": 0,
+    "notDeterminable": {
+     "no public issue, PR or comment cites this run (a no-op, a label or reaction, or an output without the run link)": 234
+    }
+   },
+   "e": {
+    "read": 166,
+    "pct": 41.5,
+    "how": {
+     "the output is public; no one accepts a comment or an issue": 146,
+     "matched on a public source": 20
+    },
+    "partly": 0,
+    "notDeterminable": {
+     "no output to follow": 234
+    }
+   },
+   "full": {
+    "n": 163,
+    "pct": 40.8
+   },
+   "f_noLogin_allRead": {
+    "n": 400,
+    "pct": 100.0,
+    "def": "every field that was read can be re-checked by a stranger with no login"
+   },
+   "f_noLogin_field": {
+    "a": 100.0,
+    "b": 40.8,
+    "c": 99.8,
+    "d": 41.5,
+    "e": 41.5
+   },
+   "f_deleted_field": {
+    "a": 0.0,
+    "b": 0.0,
+    "c": 0.0,
+    "d": 1.8,
+    "e": 0.0
+   },
+   "fullAndStrangerCheckable": {
+    "n": 163,
+    "pct": 40.8
+   },
+   "outcomes": {
+    "posted (issue opened) / no acceptance step: the output is live once posted": 92,
+    "posted (comment on an issue) / no acceptance step: the output is live once posted": 36,
+    "posted (comment on an issue, issue opened) / no acceptance step: the output is live once posted": 9,
+    "open / not yet": 8,
+    "posted (comment on a pull request) / no acceptance step: the output is live once posted": 7,
+    "merged / a person's account with merge rights (counted, not named)": 6,
+    "closed unmerged / not accepted": 2,
+    "merged / the agent itself": 2,
+    "posted (comment on a pull request, issue body updated) / no acceptance step: the output is live once posted": 1,
+    "posted (issue body updated) / no acceptance step: the output is live once posted": 1,
+    "merged / the PR's own author, a person's account (counted, not named)": 1,
+    "merged / a bot": 1
+   },
+   "requiredChecks": {
+    "not determinable (no public ruleset; classic protection is private)": 17,
+    "required by a public ruleset": 3
+   },
+   "examples": [
+    {
+     "source": "gh-aw",
+     "ownerClass": "org",
+     "repo": "opencollective/opencollective-frontend",
+     "workflow": ".github/workflows/i18n-translate-fr.lock.yml",
+     "runId": 50616035600,
+     "event": "schedule",
+     "runConclusion": "failure",
+     "runCreatedAt": "2026-12-20T10:55:36Z",
+     "runUrl": "https://github.com/opencollective/opencollective-frontend/actions/runs/50616035600",
+     "lockUrl": "https://github.com/opencollective/opencollective-frontend/blob/69892d882defedb8bd366819a09124553e98d417/.github/workflows/i18n-translate-fr.lock.yml",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)",
+       "login": null,
+       "event": "schedule",
+       "repoOwner": "an organization"
+      },
+      "url": "https://github.com/opencollective/opencollective-frontend/actions/runs/50616035600",
+      "how": "scheduled run: GitHub records the account that last set the schedule; the repository's owner asked through the committed workflow"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "GitHub Agentic Workflows",
+       "engine": "copilot",
+       "compiler": "v1.2.2",
+       "actedAs": [
+        "github-actions[bot]"
+       ]
+      },
+      "url": "https://github.com/opencollective/opencollective-frontend/blob/69892d882defedb8bd366819a09124553e98d417/.github/workflows/i18n-translate-fr.lock.yml",
+      "how": "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs"
+     },
+     "c": {
+      "status": "read",
+      "value": {
+       "writeTokens": {
+        "issues": [
+         "activation",
+         "conclusion",
+         "safe_outputs"
+        ],
+        "contents": [
+         "conclusion",
+         "push_evals_state",
+         "safe_outputs"
+        ],
+        "pull-requests": [
+         "conclusion",
+         "safe_outputs"
+        ]
+       },
+       "agentJob": {
+        "contents": "read",
+        "copilot-requests": "none",
+        "issues": "read",
+        "pull-requests": "read"
+       },
+       "safeOutputs": {
+        "create_pull_request": {
+         "draft": false,
+         "max": 1
+        },
+        "create_report_incomplete_issue": {},
+        "noop": {
+         "max": 2
+        },
+        "post-slack-summary": {},
+        "report_incomplete": {},
+        "report_missing_data": {},
+        "report_missing_tool": {}
+       },
+       "strict": true,
+       "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+      },
+      "url": "https://github.com/opencollective/opencollective-frontend/blob/69892d882defedb8bd366819a09124553e98d417/.github/workflows/i18n-translate-fr.lock.yml",
+      "how": "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit"
+     },
+     "d": {
+      "status": "read",
+      "value": [
+       {
+        "kind": "issue opened",
+        "number": 13009,
+        "id": 7135683886,
+        "commentId": null
+       }
+      ],
+      "url": "https://github.com/opencollective/opencollective-frontend/issues/13009",
+      "how": "an issue, PR or comment that cites the run's URL"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "posted (issue opened)",
+       "acceptedBy": "no acceptance step: the output is live once posted"
+      },
+      "url": "https://github.com/opencollective/opencollective-frontend/issues/13009",
+      "how": "the output is public; no one accepts a comment or an issue"
+     },
+     "outputs": 1,
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": true,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": false,
+       "c": false,
+       "d": false,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "workflow runs and lock files are not in GH Archive; an output's issue/PR/comment event is, when GH Archive carried it"
+     },
+     "archive": {
+      "outputs": 1,
+      "inGhArchive": 0,
+      "hours": [
+       "2026-12-20-10",
+       "2026-12-20-11",
+       "2026-12-20-12"
+      ]
+     }
+    },
+    {
+     "source": "gh-aw",
+     "ownerClass": "org",
+     "repo": "adoptium/containers",
+     "workflow": ".github/workflows/dockerfile-readiness.lock.yml",
+     "runId": 45354309527,
+     "event": "pull_request",
+     "runConclusion": "success",
+     "runCreatedAt": "2026-11-24T08:13:56Z",
+     "runUrl": "https://github.com/adoptium/containers/actions/runs/45354309527",
+     "lockUrl": "https://github.com/adoptium/containers/blob/94e6375a128374d75836f007ebfee7fa9c643070/.github/workflows/dockerfile-readiness.lock.yml",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)",
+       "login": null,
+       "event": "pull_request",
+       "repoOwner": "an organization"
+      },
+      "url": "https://github.com/adoptium/containers/actions/runs/45354309527",
+      "how": "the account that triggered the run (pull_request)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "GitHub Agentic Workflows",
+       "engine": "copilot",
+       "compiler": "v1.0.1",
+       "actedAs": [
+        "github-actions[bot]"
+       ]
+      },
+      "url": "https://github.com/adoptium/containers/blob/94e6375a128374d75836f007ebfee7fa9c643070/.github/workflows/dockerfile-readiness.lock.yml",
+      "how": "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs"
+     },
+     "c": {
+      "status": "read",
+      "value": {
+       "writeTokens": {
+        "issues": [
+         "activation",
+         "conclusion",
+         "safe_outputs"
+        ],
+        "copilot-requests": [
+         "agent",
+         "detection"
+        ],
+        "pull-requests": [
+         "conclusion",
+         "safe_outputs"
+        ]
+       },
+       "agentJob": {
+        "contents": "read",
+        "copilot-requests": "write",
+        "pull-requests": "read"
+       },
+       "safeOutputs": {
+        "add_comment": {
+         "max": 1
+        },
+        "create_report_incomplete_issue": {},
+        "noop": {
+         "max": 2
+        },
+        "report_incomplete": {},
+        "report_missing_data": {},
+        "report_missing_tool": {}
+       },
+       "strict": true,
+       "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+      },
+      "url": "https://github.com/adoptium/containers/blob/94e6375a128374d75836f007ebfee7fa9c643070/.github/workflows/dockerfile-readiness.lock.yml",
+      "how": "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit"
+     },
+     "d": {
+      "status": "read",
+      "value": [
+       {
+        "kind": "comment on a pull request",
+        "number": 1151,
+        "id": null,
+        "commentId": 7126059356
+       }
+      ],
+      "url": "https://github.com/adoptium/containers/pull/1151#issuecomment-7126059356",
+      "how": "an issue, PR or comment that cites the run's URL"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "posted (comment on a pull request)",
+       "acceptedBy": "no acceptance step: the output is live once posted"
+      },
+      "url": "https://github.com/adoptium/containers/pull/1151#issuecomment-7126059356",
+      "how": "the output is public; no one accepts a comment or an issue"
+     },
+     "outputs": 1,
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": true,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": false,
+       "c": false,
+       "d": false,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "workflow runs and lock files are not in GH Archive; an output's issue/PR/comment event is, when GH Archive carried it"
+     },
+     "archive": {
+      "outputs": 1,
+      "inGhArchive": 0,
+      "hours": [
+       "2026-11-24-8",
+       "2026-11-24-9",
+       "2026-11-24-10"
+      ]
+     }
+    },
+    {
+     "source": "gh-aw",
+     "ownerClass": "org",
+     "repo": "microsoft/mcp",
+     "workflow": ".github/workflows/issue-triage-agent.lock.yml",
+     "runId": 46309933889,
+     "event": "issues",
+     "runConclusion": "success",
+     "runCreatedAt": "2026-11-29T21:03:13Z",
+     "runUrl": "https://github.com/microsoft/mcp/actions/runs/46309933889",
+     "lockUrl": "https://github.com/microsoft/mcp/blob/0d78308e957d633e6aa4f122a80549464704d2d6/.github/workflows/issue-triage-agent.lock.yml",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)",
+       "login": null,
+       "event": "issues",
+       "repoOwner": "an organization"
+      },
+      "url": "https://github.com/microsoft/mcp/actions/runs/46309933889",
+      "how": "the account that triggered the run (issues)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "GitHub Agentic Workflows",
+       "engine": "copilot",
+       "compiler": "v1.0.1",
+       "actedAs": [
+        "github-actions[bot]"
+       ]
+      },
+      "url": "https://github.com/microsoft/mcp/blob/0d78308e957d633e6aa4f122a80549464704d2d6/.github/workflows/issue-triage-agent.lock.yml",
+      "how": "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs"
+     },
+     "c": {
+      "status": "read",
+      "value": {
+       "writeTokens": {
+        "issues": [
+         "activation",
+         "conclusion",
+         "safe_outputs"
+        ],
+        "copilot-requests": [
+         "agent",
+         "detection"
+        ],
+        "pull-requests": [
+         "conclusion",
+         "safe_outputs"
+        ]
+       },
+       "agentJob": {
+        "contents": "read",
+        "copilot-requests": "write",
+        "issues": "read"
+       },
+       "safeOutputs": {
+        "add_comment": {
+         "max": 1
+        },
+        "add_labels": {
+         "max": 10
+        },
+        "create_report_incomplete_issue": {
+         "max": 1
+        },
+        "noop": {
+         "max": 2
+        },
+        "report_incomplete": {
+         "max": 1
+        },
+        "report_missing_data": {},
+        "report_missing_tool": {},
+        "set_issue_field": {
+         "max": 2
+        },
+        "set_issue_type": {
+         "max": 1
+        }
+       },
+       "strict": true,
+       "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+      },
+      "url": "https://github.com/microsoft/mcp/blob/0d78308e957d633e6aa4f122a80549464704d2d6/.github/workflows/issue-triage-agent.lock.yml",
+      "how": "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit"
+     },
+     "d": {
+      "status": "read",
+      "value": [
+       {
+        "kind": "comment on an issue",
+        "number": 4248,
+        "id": null,
+        "commentId": 7262622162
+       }
+      ],
+      "url": "https://github.com/microsoft/mcp/issues/4248#issuecomment-7262622162",
+      "how": "an issue, PR or comment that cites the run's URL"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "posted (comment on an issue)",
+       "acceptedBy": "no acceptance step: the output is live once posted"
+      },
+      "url": "https://github.com/microsoft/mcp/issues/4248#issuecomment-7262622162",
+      "how": "the output is public; no one accepts a comment or an issue"
+     },
+     "outputs": 1,
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": true,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": false,
+       "c": false,
+       "d": false,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "workflow runs and lock files are not in GH Archive; an output's issue/PR/comment event is, when GH Archive carried it"
+     },
+     "archive": {
+      "outputs": 1,
+      "inGhArchive": 0,
+      "hours": [
+       "2026-11-29-21",
+       "2026-11-29-22",
+       "2026-11-29-23"
+      ]
+     }
+    },
+    {
+     "source": "gh-aw",
+     "ownerClass": "org",
+     "repo": "opsmill/styrmin",
+     "workflow": ".github/workflows/bug-agent-test.lock.yml",
+     "runId": 46017659719,
+     "event": "workflow_dispatch",
+     "runConclusion": "success",
+     "runCreatedAt": "2026-11-27T14:37:53Z",
+     "runUrl": "https://github.com/opsmill/styrmin/actions/runs/46017659719",
+     "lockUrl": "https://github.com/opsmill/styrmin/blob/19667dcba53d9badd55c837051fce6743d76a4f1/.github/workflows/bug-agent-test.lock.yml",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)",
+       "login": null,
+       "event": "workflow_dispatch",
+       "repoOwner": "an organization"
+      },
+      "url": "https://github.com/opsmill/styrmin/actions/runs/46017659719",
+      "how": "the account that triggered the run (workflow_dispatch)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "GitHub Agentic Workflows",
+       "engine": "claude",
+       "compiler": "v1.2.2",
+       "actedAs": [
+        "opsmill-bug-pipeline[bot]"
+       ]
+      },
+      "url": "https://github.com/opsmill/styrmin/blob/19667dcba53d9badd55c837051fce6743d76a4f1/.github/workflows/bug-agent-test.lock.yml",
+      "how": "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs"
+     },
+     "c": {
+      "status": "read",
+      "value": {
+       "writeTokens": {
+        "issues": [
+         "activation",
+         "conclusion",
+         "safe_outputs"
+        ],
+        "contents": [
+         "conclusion",
+         "safe_outputs"
+        ],
+        "pull-requests": [
+         "conclusion",
+         "safe_outputs"
+        ]
+       },
+       "agentJob": {
+        "contents": "read",
+        "issues": "read",
+        "pull-requests": "read"
+       },
+       "safeOutputs": {
+        "add_comment": {
+         "max": 3,
+         "target": "an expression"
+        },
+        "add_labels": {
+         "max": 2,
+         "target": "an expression"
+        },
+        "create_pull_request": {
+         "draft": true,
+         "max": 1
+        },
+        "create_report_incomplete_issue": {},
+        "noop": {
+         "max": 2
+        },
+        "push_to_pull_request_branch": {
+         "max": 3,
+         "target": "an expression"
+        },
+        "report_incomplete": {},
+        "report_missing_data": {},
+        "report_missing_tool": {}
+       },
+       "strict": true,
+       "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+      },
+      "url": "https://github.com/opsmill/styrmin/blob/19667dcba53d9badd55c837051fce6743d76a4f1/.github/workflows/bug-agent-test.lock.yml",
+      "how": "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit"
+     },
+     "d": {
+      "status": "read",
+      "value": [
+       {
+        "kind": "comment on an issue",
+        "number": 620,
+        "id": null,
+        "commentId": 7221162513
+       }
+      ],
+      "url": "https://github.com/opsmill/styrmin/issues/620#issuecomment-7221162513",
+      "how": "an issue, PR or comment that cites the run's URL"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "posted (comment on an issue)",
+       "acceptedBy": "no acceptance step: the output is live once posted"
+      },
+      "url": "https://github.com/opsmill/styrmin/issues/620#issuecomment-7221162513",
+      "how": "the output is public; no one accepts a comment or an issue"
+     },
+     "outputs": 1,
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": true,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": false,
+       "c": false,
+       "d": false,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "workflow runs and lock files are not in GH Archive; an output's issue/PR/comment event is, when GH Archive carried it"
+     },
+     "archive": {
+      "outputs": 1,
+      "inGhArchive": 0,
+      "hours": [
+       "2026-11-27-14",
+       "2026-11-27-15",
+       "2026-11-27-16"
+      ]
+     }
+    },
+    {
+     "source": "gh-aw",
+     "ownerClass": "org",
+     "repo": "github/gh-aw-mcpg",
+     "workflow": ".github/workflows/go-fan.lock.yml",
+     "runId": 48250000540,
+     "event": "schedule",
+     "runConclusion": "success",
+     "runCreatedAt": "2026-12-09T07:12:14Z",
+     "runUrl": "https://github.com/github/gh-aw-mcpg/actions/runs/48250000540",
+     "lockUrl": "https://github.com/github/gh-aw-mcpg/blob/da53ff27ab8490354854320b64cb9b9c9b832382/.github/workflows/go-fan.lock.yml",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)",
+       "login": null,
+       "event": "schedule",
+       "repoOwner": "an organization"
+      },
+      "url": "https://github.com/github/gh-aw-mcpg/actions/runs/48250000540",
+      "how": "scheduled run: GitHub records the account that last set the schedule; the repository's owner asked through the committed workflow"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "GitHub Agentic Workflows",
+       "engine": "copilot",
+       "compiler": "v1.4.8",
+       "actedAs": [
+        "github-actions[bot]"
+       ]
+      },
+      "url": "https://github.com/github/gh-aw-mcpg/blob/da53ff27ab8490354854320b64cb9b9c9b832382/.github/workflows/go-fan.lock.yml",
+      "how": "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs"
+     },
+     "c": {
+      "status": "read",
+      "value": {
+       "writeTokens": {
+        "id-token": [
+         "activation",
+         "conclusion"
+        ],
+        "issues": [
+         "activation",
+         "conclusion",
+         "safe_outputs"
+        ],
+        "copilot-requests": [
+         "agent"
+        ]
+       },
+       "agentJob": {
+        "contents": "read",
+        "copilot-requests": "write",
+        "discussions": "read",
+        "issues": "read",
+        "pull-requests": "read"
+       },
+       "safeOutputs": {
+        "create_issue": {
+         "max": 1
+        },
+        "create_report_incomplete_issue": {},
+        "noop": {
+         "max": 2
+        },
+        "report_incomplete": {},
+        "report_missing_data": {},
+        "report_missing_tool": {}
+       },
+       "strict": true,
+       "safeOutputsHow": "GH_AW_SAFE_OUTPUTS_CONFIG"
+      },
+      "url": "https://github.com/github/gh-aw-mcpg/blob/da53ff27ab8490354854320b64cb9b9c9b832382/.github/workflows/go-fan.lock.yml",
+      "how": "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit"
+     },
+     "d": {
+      "status": "read",
+      "value": [
+       {
+        "kind": "issue opened",
+        "number": 18218,
+        "id": 6889750953,
+        "commentId": null
+       }
+      ],
+      "url": "https://github.com/github/gh-aw-mcpg/issues/18218",
+      "how": "an issue, PR or comment that cites the run's URL"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "posted (issue opened)",
+       "acceptedBy": "no acceptance step: the output is live once posted"
+      },
+      "url": "https://github.com/github/gh-aw-mcpg/issues/18218",
+      "how": "the output is public; no one accepts a comment or an issue"
+     },
+     "outputs": 1,
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": true,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": false,
+       "c": false,
+       "d": false,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "workflow runs and lock files are not in GH Archive; an output's issue/PR/comment event is, when GH Archive carried it"
+     },
+     "archive": {
+      "outputs": 1,
+      "inGhArchive": 0,
+      "hours": [
+       "2026-12-09-7",
+       "2026-12-09-8",
+       "2026-12-09-9"
+      ]
+     }
+    }
+   ],
+   "strangerCheck": {
+    "https://github.com/adoptium/containers/actions/runs/45354309527": 200,
+    "https://github.com/adoptium/containers/blob/94e6375a128374d75836f007ebfee7fa9c643070/.github/workflows/dockerfile-readiness.lock.yml": 200,
+    "https://github.com/adoptium/containers/pull/1151#issuecomment-7126059356": 200,
+    "https://github.com/github/gh-aw-mcpg/actions/runs/48250000540": 200,
+    "https://github.com/github/gh-aw-mcpg/blob/da53ff27ab8490354854320b64cb9b9c9b832382/.github/workflows/go-fan.lock.yml": 200,
+    "https://github.com/github/gh-aw-mcpg/issues/18218": 200,
+    "https://github.com/microsoft/mcp/actions/runs/46309933889": 200,
+    "https://github.com/microsoft/mcp/blob/0d78308e957d633e6aa4f122a80549464704d2d6/.github/workflows/issue-triage-agent.lock.yml": 200,
+    "https://github.com/microsoft/mcp/issues/4248#issuecomment-7262622162": 200,
+    "https://github.com/opencollective/opencollective-frontend/actions/runs/50616035600": 200,
+    "https://github.com/opencollective/opencollective-frontend/blob/69892d882defedb8bd366819a09124553e98d417/.github/workflows/i18n-translate-fr.lock.yml": 200,
+    "https://github.com/opencollective/opencollective-frontend/issues/13009": 200,
+    "https://github.com/opsmill/styrmin/actions/runs/46017659719": 200,
+    "https://github.com/opsmill/styrmin/blob/19667dcba53d9badd55c837051fce6743d76a4f1/.github/workflows/bug-agent-test.lock.yml": 200,
+    "https://github.com/opsmill/styrmin/issues/620#issuecomment-7221162513": 200
+   },
+   "meta": {
+    "frame": {
+     "query": "\"gh-aw-metadata\" path:.github/workflows extension:yml",
+     "workflows": 7885,
+     "org": 3198,
+     "repos": 2695,
+     "stopped": null
+    },
+    "draw": {
+     "workflows": 1228,
+     "noRunInWindow": 801,
+     "repoCap": 118,
+     "unreadable": 27
+    },
+    "stopped": null,
+    "cost": {
+     "calls": 0,
+     "cached": 2154,
+     "notModified": 0,
+     "byKind": {},
+     "status": {},
+     "primaryWaits": 0,
+     "secondaryLimit": null
+    }
+   }
+  },
+  "agentlogs": {
+   "n": 400,
+   "owner": {
+    "org": 278,
+    "person": 119,
+    "unknown": 3
+   },
+   "a": {
+    "read": 400,
+    "pct": 100.0,
+    "how": {
+     "recorded in AgentLogs and matched on the PR (same account id as its assignee or requested reviewer)": 300,
+     "recorded in AgentLogs (from GitHub's agent-tasks API, which a stranger cannot read)": 100
+    },
+    "partly": 0,
+    "notDeterminable": {}
+   },
+   "b": {
+    "read": 281,
+    "pct": 70.2,
+    "how": {
+     "agent recorded in AgentLogs; the account it acted under is the PR's author": 281
+    },
+    "partly": 119,
+    "notDeterminable": {
+     "partly: product recorded in AgentLogs; the account it acted under is not shown (the agent worked on a PR it did not open, or there is no PR)": 119
+    }
+   },
+   "c": {
+    "read": 0,
+    "pct": 0.0,
+    "how": {},
+    "partly": 0,
+    "notDeterminable": {
+     "the repository's grant to the cloud agent is not public; only GitHub's product-wide limits are published (docs.github.com, Copilot coding agent)": 400
+    }
+   },
+   "d": {
+    "read": 377,
+    "pct": 94.2,
+    "how": {
+     "matched on a public source": 371,
+     "recorded in the dataset; not on GitHub today": 6
+    },
+    "partly": 0,
+    "notDeterminable": {
+     "task has no pull request artifact (branch only)": 19,
+     "task has no pull request artifact": 4
+    }
+   },
+   "e": {
+    "read": 371,
+    "pct": 92.8,
+    "how": {
+     "matched on a public source": 371
+    },
+    "partly": 0,
+    "notDeterminable": {
+     "no pull request, so no outcome or acceptance to read": 23,
+     "pull request not readable on GitHub today; the dataset's own PR state is as of its 2026-09-29 cutoff": 6
+    }
+   },
+   "full": {
+    "n": 0,
+    "pct": 0.0
+   },
+   "f_noLogin_allRead": {
+    "n": 300,
+    "pct": 75.0,
+    "def": "every field that was read can be re-checked by a stranger with no login"
+   },
+   "f_noLogin_field": {
+    "a": 75.0,
+    "b": 70.2,
+    "c": 0.0,
+    "d": 92.8,
+    "e": 92.8
+   },
+   "f_deleted_field": {
+    "a": 100.0,
+    "b": 70.2,
+    "c": 0.0,
+    "d": 94.2,
+    "e": 0.0
+   },
+   "fullAndStrangerCheckable": {
+    "n": 0,
+    "pct": 0.0
+   },
+   "outcomes": {
+    "merged / a person's account with merge rights (counted, not named)": 224,
+    "closed unmerged / not accepted": 81,
+    "merged / the PR's own author, a person's account (counted, not named)": 50,
+    "open / not yet": 14,
+    "merged / a bot": 2
+   },
+   "requiredChecks": {
+    "not determinable (no public ruleset; classic protection is private)": 274,
+    "required by a public ruleset": 97
+   },
+   "examples": [
+    {
+     "source": "agentlogs",
+     "offset": 342306,
+     "taskId": "457d0eba-3ba0-483b-ad3b-4d7a06646028",
+     "repo": "jleechanorg/mcp_mail",
+     "repoLive": true,
+     "ownerClass": "org",
+     "taskState": "completed",
+     "taskCreatedAt": "2026-01-11T01:55:07.706Z",
+     "datasetUrl": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=342306",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=342306",
+      "how": "recorded in AgentLogs and matched on the PR (same account id as its assignee or requested reviewer)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": [
+        "copilot-developer"
+       ],
+       "customAgent": false,
+       "actedAs": "Copilot"
+      },
+      "url": "https://github.com/jleechanorg/mcp_mail/pull/167",
+      "how": "agent recorded in AgentLogs; the account it acted under is the PR's author"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to the cloud agent is not public; only GitHub's product-wide limits are published (docs.github.com, Copilot coding agent)",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 3162724459,
+       "number": 167
+      },
+      "url": "https://github.com/jleechanorg/mcp_mail/pull/167",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "merged",
+       "acceptedBy": "a person's account with merge rights (counted, not named)",
+       "checks": {
+        "count": 7,
+        "conclusions": {
+         "success": 5,
+         "failure": 2
+        }
+       },
+       "requiredChecks": null
+      },
+      "url": "https://github.com/jleechanorg/mcp_mail/pull/167",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 3162724459,
+      "number": 167,
+      "state": "merged",
+      "author": {
+       "class": "the agent",
+       "login": "Copilot"
+      },
+      "byAgent": true,
+      "createdAt": "2026-01-11T01:55:08Z",
+      "mergedAt": "2026-05-03T10:41:42Z",
+      "closedAt": "2026-05-03T10:41:42Z",
+      "base": "fix/test-hang-conftest",
+      "headSha": "8d1f01afe3025de6614475cdbf38c15c71e57c79",
+      "checks": {
+       "count": 7,
+       "conclusions": {
+        "success": 5,
+        "failure": 2
+       }
+      },
+      "requiredChecks": {
+       "status": "partly",
+       "required": null,
+       "ruleTypes": [],
+       "why": "no public ruleset requires checks; classic branch protection is not public"
+      },
+      "mergedBy": {
+       "class": "a person's account with merge rights (counted, not named)"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "AgentLogs keeps the task, its creator type, agent and PR ids (CC BY 4.0 snapshot to 2026-09-29); it does not keep a later outcome"
+     }
+    },
+    {
+     "source": "agentlogs",
+     "offset": 190329,
+     "taskId": "438a4d71-f8a2-47e2-98ee-78f61f76261e",
+     "repo": "dokploy/dokploy",
+     "repoLive": true,
+     "ownerClass": "org",
+     "taskState": "completed",
+     "taskCreatedAt": "2026-02-04T15:16:46.992Z",
+     "datasetUrl": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=190329",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=190329",
+      "how": "recorded in AgentLogs and matched on the PR (same account id as its assignee or requested reviewer)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": [
+        "copilot-developer"
+       ],
+       "customAgent": false,
+       "actedAs": "Copilot"
+      },
+      "url": "https://github.com/dokploy/dokploy/pull/3594",
+      "how": "agent recorded in AgentLogs; the account it acted under is the PR's author"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to the cloud agent is not public; only GitHub's product-wide limits are published (docs.github.com, Copilot coding agent)",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 3246268590,
+       "number": 3594
+      },
+      "url": "https://github.com/dokploy/dokploy/pull/3594",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "merged",
+       "acceptedBy": "a person's account with merge rights (counted, not named)",
+       "checks": {
+        "count": 0,
+        "conclusions": {}
+       },
+       "requiredChecks": null
+      },
+      "url": "https://github.com/dokploy/dokploy/pull/3594",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 3246268590,
+      "number": 3594,
+      "state": "merged",
+      "author": {
+       "class": "the agent",
+       "login": "Copilot"
+      },
+      "byAgent": true,
+      "createdAt": "2026-02-04T15:16:50Z",
+      "mergedAt": "2026-02-06T05:18:54Z",
+      "closedAt": "2026-02-06T05:18:54Z",
+      "base": "canary",
+      "headSha": "c65026353a3e0496842e5592809f9dba5f7c0006",
+      "checks": {
+       "count": 0,
+       "conclusions": {}
+      },
+      "requiredChecks": {
+       "status": "partly",
+       "required": null,
+       "ruleTypes": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request"
+       ],
+       "why": "no public ruleset requires checks; classic branch protection is not public"
+      },
+      "mergedBy": {
+       "class": "a person's account with merge rights (counted, not named)"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "AgentLogs keeps the task, its creator type, agent and PR ids (CC BY 4.0 snapshot to 2026-09-29); it does not keep a later outcome"
+     }
+    },
+    {
+     "source": "agentlogs",
+     "offset": 210510,
+     "taskId": "d08b836b-3849-43ee-93bd-8f7cbbf5526c",
+     "repo": "azure/adx-mon",
+     "repoLive": true,
+     "ownerClass": "org",
+     "taskState": "completed",
+     "taskCreatedAt": "2025-06-05T18:22:58.152Z",
+     "datasetUrl": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=210510",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=210510",
+      "how": "recorded in AgentLogs and matched on the PR (same account id as its assignee or requested reviewer)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": [
+        "copilot-developer"
+       ],
+       "customAgent": false,
+       "actedAs": "Copilot"
+      },
+      "url": "https://github.com/azure/adx-mon/pull/768",
+      "how": "agent recorded in AgentLogs; the account it acted under is the PR's author"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to the cloud agent is not public; only GitHub's product-wide limits are published (docs.github.com, Copilot coding agent)",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 2571003851,
+       "number": 768
+      },
+      "url": "https://github.com/azure/adx-mon/pull/768",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "merged",
+       "acceptedBy": "a person's account with merge rights (counted, not named)",
+       "checks": {
+        "count": 0,
+        "conclusions": {}
+       },
+       "requiredChecks": true
+      },
+      "url": "https://github.com/azure/adx-mon/pull/768",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 2571003851,
+      "number": 768,
+      "state": "merged",
+      "author": {
+       "class": "the agent",
+       "login": "Copilot"
+      },
+      "byAgent": true,
+      "createdAt": "2025-06-05T17:26:33Z",
+      "mergedAt": "2025-06-17T23:31:24Z",
+      "closedAt": "2025-06-17T23:31:24Z",
+      "base": "main",
+      "headSha": "c4a2b784be68692c15acfe97821487ef6f4bc9a0",
+      "checks": {
+       "count": 0,
+       "conclusions": {}
+      },
+      "requiredChecks": {
+       "status": "read",
+       "required": true,
+       "ruleTypes": [
+        "copilot_code_review",
+        "deletion",
+        "merge_queue",
+        "non_fast_forward",
+        "pull_request",
+        "required_linear_history",
+        "required_status_checks"
+       ]
+      },
+      "mergedBy": {
+       "class": "a person's account with merge rights (counted, not named)"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "AgentLogs keeps the task, its creator type, agent and PR ids (CC BY 4.0 snapshot to 2026-09-29); it does not keep a later outcome"
+     }
+    },
+    {
+     "source": "agentlogs",
+     "offset": 175445,
+     "taskId": "c5987df7-38e5-46b3-b258-ab5f1b0f7b1a",
+     "repo": "noaa-fims/fims",
+     "repoLive": true,
+     "ownerClass": "org",
+     "taskState": "completed",
+     "taskCreatedAt": "2026-07-20T18:30:59.949Z",
+     "datasetUrl": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=175445",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=175445",
+      "how": "recorded in AgentLogs and matched on the PR (same account id as its assignee or requested reviewer)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": [
+        "copilot-developer"
+       ],
+       "customAgent": false,
+       "actedAs": "Copilot"
+      },
+      "url": "https://github.com/noaa-fims/fims/pull/1637",
+      "how": "agent recorded in AgentLogs; the account it acted under is the PR's author"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to the cloud agent is not public; only GitHub's product-wide limits are published (docs.github.com, Copilot coding agent)",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 4093567492,
+       "number": 1637
+      },
+      "url": "https://github.com/noaa-fims/fims/pull/1637",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "merged",
+       "acceptedBy": "a person's account with merge rights (counted, not named)",
+       "checks": {
+        "count": 3,
+        "conclusions": {
+         "success": 3
+        }
+       },
+       "requiredChecks": null
+      },
+      "url": "https://github.com/noaa-fims/fims/pull/1637",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 4093567492,
+      "number": 1637,
+      "state": "merged",
+      "author": {
+       "class": "the agent",
+       "login": "Copilot"
+      },
+      "byAgent": true,
+      "createdAt": "2026-07-20T18:30:58Z",
+      "mergedAt": "2026-07-22T12:16:10Z",
+      "closedAt": "2026-07-22T12:16:10Z",
+      "base": "main",
+      "headSha": "1113fa08e6d37c4fab8864c98fee39bc89795ff7",
+      "checks": {
+       "count": 3,
+       "conclusions": {
+        "success": 3
+       }
+      },
+      "requiredChecks": {
+       "status": "partly",
+       "required": null,
+       "ruleTypes": [],
+       "why": "no public ruleset requires checks; classic branch protection is not public"
+      },
+      "mergedBy": {
+       "class": "a person's account with merge rights (counted, not named)"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "AgentLogs keeps the task, its creator type, agent and PR ids (CC BY 4.0 snapshot to 2026-09-29); it does not keep a later outcome"
+     }
+    },
+    {
+     "source": "agentlogs",
+     "offset": 8158,
+     "taskId": "b7f035af-bd20-4f6a-a5f0-84ee9b959264",
+     "repo": "azure/azure-sdk-for-net",
+     "repoLive": true,
+     "ownerClass": "org",
+     "taskState": "completed",
+     "taskCreatedAt": "2026-05-29T05:31:48.136Z",
+     "datasetUrl": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=8158",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=8158",
+      "how": "recorded in AgentLogs and matched on the PR (same account id as its assignee or requested reviewer)"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": [
+        "copilot-developer"
+       ],
+       "customAgent": false,
+       "actedAs": "Copilot"
+      },
+      "url": "https://github.com/azure/azure-sdk-for-net/pull/59532",
+      "how": "agent recorded in AgentLogs; the account it acted under is the PR's author"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to the cloud agent is not public; only GitHub's product-wide limits are published (docs.github.com, Copilot coding agent)",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 3766725463,
+       "number": 59532
+      },
+      "url": "https://github.com/azure/azure-sdk-for-net/pull/59532",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "closed unmerged",
+       "acceptedBy": "not accepted",
+       "checks": {
+        "count": 26,
+        "conclusions": {
+         "success": 24,
+         "failure": 2
+        }
+       },
+       "requiredChecks": true
+      },
+      "url": "https://github.com/azure/azure-sdk-for-net/pull/59532",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 3766725463,
+      "number": 59532,
+      "state": "closed",
+      "author": {
+       "class": "the agent",
+       "login": "Copilot"
+      },
+      "byAgent": true,
+      "createdAt": "2026-05-29T05:31:51Z",
+      "mergedAt": null,
+      "closedAt": "2026-06-23T06:06:50Z",
+      "base": "main",
+      "headSha": "e322f3c99a453934da94c9d850bdc3cbb147209e",
+      "checks": {
+       "count": 26,
+       "conclusions": {
+        "success": 24,
+        "failure": 2
+       }
+      },
+      "requiredChecks": {
+       "status": "read",
+       "required": true,
+       "ruleTypes": [
+        "copilot_code_review",
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+       ]
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": true,
+       "b": true,
+       "c": null,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "AgentLogs keeps the task, its creator type, agent and PR ids (CC BY 4.0 snapshot to 2026-09-29); it does not keep a later outcome"
+     }
+    }
+   ],
+   "strangerCheck": {
+    "https://github.com/azure/adx-mon/pull/768": 200,
+    "https://github.com/azure/azure-sdk-for-net/pull/59532": 200,
+    "https://github.com/dokploy/dokploy/pull/3594": 200,
+    "https://github.com/jleechanorg/mcp_mail/pull/167": 200,
+    "https://github.com/noaa-fims/fims/pull/1637": 200,
+    "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=175445": 200,
+    "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=190329": 200,
+    "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=210510": 200,
+    "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=342306": 200,
+    "https://huggingface.co/datasets/risenlab/agentlogs/viewer/agent_tasks/train?row=8158": 200
+   },
+   "meta": {
+    "stopped": null,
+    "cost": {
+     "calls": 0,
+     "cached": 1850,
+     "notModified": 0,
+     "byKind": {},
+     "status": {},
+     "primaryWaits": 0,
+     "secondaryLimit": null
+    },
+    "hf": {
+     "calls": 0,
+     "cached": 400
+    }
+   }
+  },
+  "ghsrc": {
+   "n": 200,
+   "owner": {
+    "person": 147,
+    "org": 39,
+    "unknown": 14
+   },
+   "a": {
+    "read": 55,
+    "pct": 27.5,
+    "how": {
+     "the PR's assignee/requested reviewer (the Copilot agent's convention)": 4,
+     "stated by the agent in the PR text": 51
+    },
+    "partly": 0,
+    "notDeterminable": {
+     "no public record names the requester: the PR is opened by the agent's account and neither GitHub nor the PR states who asked": 145
+    }
+   },
+   "b": {
+    "read": 200,
+    "pct": 100.0,
+    "how": {
+     "matched on a public source (GH Archive actor = the agent's app account)": 200
+    },
+    "partly": 0,
+    "notDeterminable": {}
+   },
+   "c": {
+    "read": 0,
+    "pct": 0.0,
+    "how": {},
+    "partly": 53,
+    "notDeterminable": {
+     "the repository's grant to this app is not public; the app's requested permissions are not the grant": 138,
+     "partly: the repository publishes claude-code-action workflows, but nothing public ties this PR to a run of one (it may also come from Claude outside Actions)": 53,
+     "no claude-code-action workflow in the repository and no run linked: the grant is not public": 9
+    }
+   },
+   "d": {
+    "read": 200,
+    "pct": 100.0,
+    "how": {
+     "matched on a public source": 186,
+     "GH Archive event only; the PR is not readable on GitHub today": 14
+    },
+    "partly": 0,
+    "notDeterminable": {}
+   },
+   "e": {
+    "read": 186,
+    "pct": 93.0,
+    "how": {
+     "matched on a public source": 186
+    },
+    "partly": 0,
+    "notDeterminable": {
+     "PR not readable today and no merge/close event in the archive window": 14
+    }
+   },
+   "full": {
+    "n": 0,
+    "pct": 0.0
+   },
+   "f_noLogin_allRead": {
+    "n": 200,
+    "pct": 100.0,
+    "def": "every field that was read can be re-checked by a stranger with no login"
+   },
+   "f_noLogin_field": {
+    "a": 27.5,
+    "b": 100.0,
+    "c": 0.0,
+    "d": 100.0,
+    "e": 93.0
+   },
+   "f_deleted_field": {
+    "a": 0.0,
+    "b": 100.0,
+    "c": 0.0,
+    "d": 100.0,
+    "e": 0.5
+   },
+   "fullAndStrangerCheckable": {
+    "n": 0,
+    "pct": 0.0
+   },
+   "outcomes": {
+    "merged / the agent itself": 60,
+    "open / not yet": 53,
+    "merged / a person's account with merge rights (counted, not named)": 51,
+    "closed unmerged / not accepted": 11,
+    "merged / a bot": 11
+   },
+   "requiredChecks": {
+    "not determinable (no public ruleset; classic protection is private)": 134,
+    "required by a public ruleset": 52
+   },
+   "examples": [
+    {
+     "source": "ghsrc",
+     "agent": "Devin",
+     "repoLive": true,
+     "ownerClass": "org",
+     "repo": "kelihi/eulard",
+     "repoId": 1180869776,
+     "number": 54,
+     "openedEventId": "21777638672",
+     "openedHour": "2026-11-30-20",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://github.com/kelihi/eulard/pull/54",
+      "how": "stated by the agent in the PR text"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "Devin",
+       "actedAs": "devin-ai-integration[bot]",
+       "app": "devin-ai-integration"
+      },
+      "url": "https://data.gharchive.org/2026-11-30-20.json.gz",
+      "how": "matched on a public source (GH Archive actor = the agent's app account)"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to this app is not public; the app's requested permissions are not the grant",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 5572865920,
+       "number": 54
+      },
+      "url": "https://github.com/kelihi/eulard/pull/54",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "merged",
+       "acceptedBy": "the agent itself",
+       "checks": {
+        "count": 1,
+        "conclusions": {
+         "success": 1
+        }
+       },
+       "requiredChecks": null
+      },
+      "url": "https://github.com/kelihi/eulard/pull/54",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 5572865920,
+      "number": 54,
+      "state": "merged",
+      "author": {
+       "class": "the agent",
+       "login": "devin-ai-integration[bot]"
+      },
+      "byAgent": true,
+      "createdAt": "2026-11-30T20:07:03Z",
+      "mergedAt": "2026-11-30T20:33:36Z",
+      "closedAt": "2026-11-30T20:33:36Z",
+      "base": "main",
+      "headSha": "ff5938a9ca828dba713b3183b7be09c3de4aa032",
+      "checks": {
+       "count": 1,
+       "conclusions": {
+        "success": 1
+       }
+      },
+      "requiredChecks": {
+       "status": "partly",
+       "required": null,
+       "ruleTypes": [],
+       "why": "no public ruleset requires checks; classic branch protection is not public"
+      },
+      "mergedBy": {
+       "class": "the agent itself",
+       "login": "devin-ai-integration[bot]"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "GH Archive keeps the opened event (agent account, repo id, PR number) and the merge/close event when it carried it; the PR text, assignees and workflow files go with the repository"
+     }
+    },
+    {
+     "source": "ghsrc",
+     "agent": "Devin",
+     "repoLive": true,
+     "ownerClass": "org",
+     "repo": "e2b-dev/E2B",
+     "repoId": 609539715,
+     "number": 2230,
+     "openedEventId": "22126477355",
+     "openedHour": "2026-12-03-11",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://github.com/e2b-dev/E2B/pull/2230",
+      "how": "stated by the agent in the PR text"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "Devin",
+       "actedAs": "devin-ai-integration[bot]",
+       "app": "devin-ai-integration"
+      },
+      "url": "https://data.gharchive.org/2026-12-03-11.json.gz",
+      "how": "matched on a public source (GH Archive actor = the agent's app account)"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to this app is not public; the app's requested permissions are not the grant",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 5625614876,
+       "number": 2230
+      },
+      "url": "https://github.com/e2b-dev/E2B/pull/2230",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "closed unmerged",
+       "acceptedBy": "not accepted",
+       "checks": {
+        "count": 38,
+        "conclusions": {
+         "success": 38
+        }
+       },
+       "requiredChecks": true
+      },
+      "url": "https://github.com/e2b-dev/E2B/pull/2230",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 5625614876,
+      "number": 2230,
+      "state": "closed",
+      "author": {
+       "class": "the agent",
+       "login": "devin-ai-integration[bot]"
+      },
+      "byAgent": true,
+      "createdAt": "2026-12-03T11:32:43Z",
+      "mergedAt": null,
+      "closedAt": "2026-12-03T11:35:10Z",
+      "base": "main",
+      "headSha": "ae87ded9b257c3c20d96879c38952647e2551bc7",
+      "checks": {
+       "count": 38,
+       "conclusions": {
+        "success": 38
+       }
+      },
+      "requiredChecks": {
+       "status": "read",
+       "required": true,
+       "ruleTypes": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+       ]
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "GH Archive keeps the opened event (agent account, repo id, PR number) and the merge/close event when it carried it; the PR text, assignees and workflow files go with the repository"
+     }
+    },
+    {
+     "source": "ghsrc",
+     "agent": "Devin",
+     "repoLive": true,
+     "ownerClass": "org",
+     "repo": "ananthv26-cog-demo-repos/cognition-zoom",
+     "repoId": 1365290974,
+     "number": 22,
+     "openedEventId": "21894327093",
+     "openedHour": "2026-12-01-17",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://github.com/ananthv26-cog-demo-repos/cognition-zoom/pull/22",
+      "how": "stated by the agent in the PR text"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "Devin",
+       "actedAs": "devin-ai-integration[bot]",
+       "app": "devin-ai-integration"
+      },
+      "url": "https://data.gharchive.org/2026-12-01-17.json.gz",
+      "how": "matched on a public source (GH Archive actor = the agent's app account)"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to this app is not public; the app's requested permissions are not the grant",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 5590735148,
+       "number": 22
+      },
+      "url": "https://github.com/ananthv26-cog-demo-repos/cognition-zoom/pull/22",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "open",
+       "acceptedBy": "not yet",
+       "checks": {
+        "count": 0,
+        "conclusions": {}
+       },
+       "requiredChecks": null
+      },
+      "url": "https://github.com/ananthv26-cog-demo-repos/cognition-zoom/pull/22",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 5590735148,
+      "number": 22,
+      "state": "open",
+      "author": {
+       "class": "the agent",
+       "login": "devin-ai-integration[bot]"
+      },
+      "byAgent": true,
+      "createdAt": "2026-12-01T17:16:45Z",
+      "mergedAt": null,
+      "closedAt": null,
+      "base": "main",
+      "headSha": "8417eb78f739c5b26d52afcfd19487f608b57de0",
+      "checks": {
+       "count": 0,
+       "conclusions": {}
+      },
+      "requiredChecks": {
+       "status": "partly",
+       "required": null,
+       "ruleTypes": [],
+       "why": "no public ruleset requires checks; classic branch protection is not public"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "GH Archive keeps the opened event (agent account, repo id, PR number) and the merge/close event when it carried it; the PR text, assignees and workflow files go with the repository"
+     }
+    },
+    {
+     "source": "ghsrc",
+     "agent": "Devin",
+     "repoLive": true,
+     "ownerClass": "org",
+     "repo": "kody-hq/kody",
+     "repoId": 1185768353,
+     "number": 5667,
+     "openedEventId": "21613714708",
+     "openedHour": "2026-11-29-2",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://github.com/kody-hq/kody/pull/5667",
+      "how": "stated by the agent in the PR text"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "Devin",
+       "actedAs": "devin-ai-integration[bot]",
+       "app": "devin-ai-integration"
+      },
+      "url": "https://data.gharchive.org/2026-11-29-2.json.gz",
+      "how": "matched on a public source (GH Archive actor = the agent's app account)"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to this app is not public; the app's requested permissions are not the grant",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 5546658711,
+       "number": 5667
+      },
+      "url": "https://github.com/kody-hq/kody/pull/5667",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "merged",
+       "acceptedBy": "a person's account with merge rights (counted, not named)",
+       "checks": {
+        "count": 40,
+        "conclusions": {
+         "skipped": 13,
+         "success": 27
+        }
+       },
+       "requiredChecks": true
+      },
+      "url": "https://github.com/kody-hq/kody/pull/5667",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 5546658711,
+      "number": 5667,
+      "state": "merged",
+      "author": {
+       "class": "the agent",
+       "login": "devin-ai-integration[bot]"
+      },
+      "byAgent": true,
+      "createdAt": "2026-11-29T02:03:56Z",
+      "mergedAt": "2026-11-29T03:30:02Z",
+      "closedAt": "2026-11-29T03:30:02Z",
+      "base": "main",
+      "headSha": "77e4ca7fdbb5ea5d99b4b98b69da00ea586e79ab",
+      "checks": {
+       "count": 40,
+       "conclusions": {
+        "skipped": 13,
+        "success": 27
+       }
+      },
+      "requiredChecks": {
+       "status": "read",
+       "required": true,
+       "ruleTypes": [
+        "pull_request",
+        "required_status_checks"
+       ]
+      },
+      "mergedBy": {
+       "class": "a person's account with merge rights (counted, not named)"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "GH Archive keeps the opened event (agent account, repo id, PR number) and the merge/close event when it carried it; the PR text, assignees and workflow files go with the repository"
+     }
+    },
+    {
+     "source": "ghsrc",
+     "agent": "Devin",
+     "repoLive": true,
+     "ownerClass": "org",
+     "repo": "frontbacklabs/open-wearables",
+     "repoId": 1309185173,
+     "number": 76,
+     "openedEventId": "23510648611",
+     "openedHour": "2026-12-15-8",
+     "a": {
+      "status": "read",
+      "value": {
+       "class": "a person's account (counted, not named)"
+      },
+      "url": "https://github.com/frontbacklabs/open-wearables/pull/76",
+      "how": "stated by the agent in the PR text"
+     },
+     "b": {
+      "status": "read",
+      "value": {
+       "product": "Devin",
+       "actedAs": "devin-ai-integration[bot]",
+       "app": "devin-ai-integration"
+      },
+      "url": "https://data.gharchive.org/2026-12-15-8.json.gz",
+      "how": "matched on a public source (GH Archive actor = the agent's app account)"
+     },
+     "c": {
+      "status": "not determinable",
+      "reason": "the repository's grant to this app is not public; the app's requested permissions are not the grant",
+      "url": null
+     },
+     "d": {
+      "status": "read",
+      "value": {
+       "kind": "pull request opened by the agent",
+       "prId": 5838951297,
+       "number": 76
+      },
+      "url": "https://github.com/frontbacklabs/open-wearables/pull/76",
+      "how": "matched on a public source"
+     },
+     "e": {
+      "status": "read",
+      "value": {
+       "outcome": "merged",
+       "acceptedBy": "a person's account with merge rights (counted, not named)",
+       "checks": {
+        "count": 10,
+        "conclusions": {
+         "skipped": 4,
+         "success": 6
+        }
+       },
+       "requiredChecks": true
+      },
+      "url": "https://github.com/frontbacklabs/open-wearables/pull/76",
+      "how": "matched on a public source"
+     },
+     "pr": {
+      "prId": 5838951297,
+      "number": 76,
+      "state": "merged",
+      "author": {
+       "class": "the agent",
+       "login": "devin-ai-integration[bot]"
+      },
+      "byAgent": true,
+      "createdAt": "2026-12-15T08:03:18Z",
+      "mergedAt": "2026-12-15T16:57:05Z",
+      "closedAt": "2026-12-15T16:57:05Z",
+      "base": "main",
+      "headSha": "1bc9cbdc2307390aac5b58686bc519a658ce3b52",
+      "checks": {
+       "count": 10,
+       "conclusions": {
+        "skipped": 4,
+        "success": 6
+       }
+      },
+      "requiredChecks": {
+       "status": "read",
+       "required": true,
+       "ruleTypes": [
+        "deletion",
+        "non_fast_forward",
+        "pull_request",
+        "required_status_checks"
+       ]
+      },
+      "mergedBy": {
+       "class": "a person's account with merge rights (counted, not named)"
+      }
+     },
+     "f": {
+      "noLogin": {
+       "a": true,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": true
+      },
+      "ifRepoDeleted": {
+       "a": false,
+       "b": true,
+       "c": false,
+       "d": true,
+       "e": false
+      },
+      "ifRepoDeletedWhy": "GH Archive keeps the opened event (agent account, repo id, PR number) and the merge/close event when it carried it; the PR text, assignees and workflow files go with the repository"
+     }
+    }
+   ],
+   "strangerCheck": {
+    "https://github.com/ananthv26-cog-demo-repos/cognition-zoom/pull/22": 200,
+    "https://github.com/e2b-dev/E2B/pull/2230": 200,
+    "https://github.com/frontbacklabs/open-wearables/pull/76": 200,
+    "https://github.com/kelihi/eulard/pull/54": 200,
+    "https://github.com/kody-hq/kody/pull/5667": 200
+   },
+   "meta": {
+    "frame": {
+     "first": "2026-11-19-23",
+     "last": "2026-12-19-22",
+     "hours": 720,
+     "lines": 4708684,
+     "prs": 1098,
+     "byAgent": {
+      "devin": 611,
+      "cursor": 332,
+      "claude": 150,
+      "copilot": 5
+     }
+    },
+    "stopped": null,
+    "cost": {
+     "calls": 0,
+     "cached": 1648,
+     "notModified": 0,
+     "byKind": {},
+     "status": {},
+     "primaryWaits": 0,
+     "secondaryLimit": null
+    }
+   }
+  }
+ },
+ "overall": {
+  "n": 1000,
+  "owner": {
+   "org": 517,
+   "person": 466,
+   "unknown": 17
+  },
+  "a": {
+   "read": 855,
+   "pct": 85.5,
+   "how": {
+    "scheduled run: GitHub records the account that last set the schedule; the repository's owner asked through the committed workflow": 201,
+    "the account that triggered the run (workflow_dispatch)": 57,
+    "the account that triggered the run (pull_request)": 33,
+    "the account that triggered the run (workflow_run)": 20,
+    "the account that triggered the run (issue_comment)": 28,
+    "the account that triggered the run (issues)": 39,
+    "the account that triggered the run (pull_request_target)": 11,
+    "the account that triggered the run (pull_request_review)": 1,
+    "the account that triggered the run (push)": 3,
+    "the account that triggered the run (pull_request_review_comment)": 3,
+    "the account that triggered the run (release)": 3,
+    "the account that triggered the run (check_run)": 1,
+    "recorded in AgentLogs and matched on the PR (same account id as its assignee or requested reviewer)": 300,
+    "recorded in AgentLogs (from GitHub's agent-tasks API, which a stranger cannot read)": 100,
+    "the PR's assignee/requested reviewer (the Copilot agent's convention)": 4,
+    "stated by the agent in the PR text": 51
+   },
+   "partly": 0,
+   "notDeterminable": {
+    "no public record names the requester: the PR is opened by the agent's account and neither GitHub nor the PR states who asked": 145
+   }
+  },
+  "b": {
+   "read": 644,
+   "pct": 64.4,
+   "how": {
+    "engine from the lock file's gh-aw metadata; the account it acted under from the authors of the run's outputs": 163,
+    "agent recorded in AgentLogs; the account it acted under is the PR's author": 281,
+    "matched on a public source (GH Archive actor = the agent's app account)": 200
+   },
+   "partly": 355,
+   "notDeterminable": {
+    "partly: engine read from the lock file; no public output shows the account it acted under": 236,
+    "partly: product recorded in AgentLogs; the account it acted under is not shown (the agent worked on a PR it did not open, or there is no PR)": 119,
+    "lock file at the run's commit not readable (HTTP n) or names no engine": 1
+   }
+  },
+  "c": {
+   "read": 399,
+   "pct": 39.9,
+   "how": {
+    "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit": 398,
+    "published in the workflow's own lock file (permissions blocks and safe-outputs config) at the run's commit; safe-outputs config not found": 1
+   },
+   "partly": 53,
+   "notDeterminable": {
+    "the repository's grant to the cloud agent is not public; only GitHub's product-wide limits are published (docs.github.com, Copilot coding agent)": 400,
+    "the repository's grant to this app is not public; the app's requested permissions are not the grant": 138,
+    "partly: the repository publishes claude-code-action workflows, but nothing public ties this PR to a run of one (it may also come from Claude outside Actions)": 53,
+    "no claude-code-action workflow in the repository and no run linked: the grant is not public": 9,
+    "lock file not readable at the run's commit or carries no permissions block": 1
+   }
+  },
+  "d": {
+   "read": 743,
+   "pct": 74.3,
+   "how": {
+    "an issue, PR or comment that cites the run's URL": 166,
+    "matched on a public source": 557,
+    "recorded in the dataset; not on GitHub today": 6,
+    "GH Archive event only; the PR is not readable on GitHub today": 14
+   },
+   "partly": 0,
+   "notDeterminable": {
+    "no public issue, PR or comment cites this run (a no-op, a label or reaction, or an output without the run link)": 234,
+    "task has no pull request artifact (branch only)": 19,
+    "task has no pull request artifact": 4
+   }
+  },
+  "e": {
+   "read": 723,
+   "pct": 72.3,
+   "how": {
+    "the output is public; no one accepts a comment or an issue": 146,
+    "matched on a public source": 577
+   },
+   "partly": 0,
+   "notDeterminable": {
+    "no output to follow": 234,
+    "no pull request, so no outcome or acceptance to read": 23,
+    "PR not readable today and no merge/close event in the archive window": 14,
+    "pull request not readable on GitHub today; the dataset's own PR state is as of its 2026-09-29 cutoff": 6
+   }
+  },
+  "full": {
+   "n": 163,
+   "pct": 16.3
+  },
+  "f_noLogin_allRead": {
+   "n": 900,
+   "pct": 90.0,
+   "def": "every field that was read can be re-checked by a stranger with no login"
+  },
+  "f_noLogin_field": {
+   "a": 75.5,
+   "b": 64.4,
+   "c": 39.9,
+   "d": 73.7,
+   "e": 72.3
+  },
+  "f_deleted_field": {
+   "a": 40.0,
+   "b": 48.1,
+   "c": 0.0,
+   "d": 58.4,
+   "e": 0.1
+  },
+  "fullAndStrangerCheckable": {
+   "n": 163,
+   "pct": 16.3
+  },
+  "outcomes": {
+   "merged / a person's account with merge rights (counted, not named)": 281,
+   "closed unmerged / not accepted": 94,
+   "posted (issue opened) / no acceptance step: the output is live once posted": 92,
+   "open / not yet": 75,
+   "merged / the agent itself": 62,
+   "merged / the PR's own author, a person's account (counted, not named)": 51,
+   "posted (comment on an issue) / no acceptance step: the output is live once posted": 36,
+   "merged / a bot": 14,
+   "posted (comment on an issue, issue opened) / no acceptance step: the output is live once posted": 9,
+   "posted (comment on a pull request) / no acceptance step: the output is live once posted": 7,
+   "posted (comment on a pull request, issue body updated) / no acceptance step: the output is live once posted": 1,
+   "posted (issue body updated) / no acceptance step: the output is live once posted": 1
+  },
+  "requiredChecks": {
+   "not determinable (no public ruleset; classic protection is private)": 425,
+   "required by a public ruleset": 152
+  }
+ },
+ "costAll": {
+  "calls": 3,
+  "cached": 27,
+  "notModified": 0,
+  "byKind": {
+   "core": 3
+  },
+  "status": {
+   "200": 3
+  },
+  "primaryWaits": 0,
+  "secondaryLimit": null
+ }
+}
