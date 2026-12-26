@@ -56,15 +56,16 @@ export type StandardToken = {
 // eth_getProof codeHash) and agree.
 // One admin key per chain can upgrade USDC with no delay: the proxy's Upgraded(address) event is when an entry stops
 // holding, and the code-hash check at each Transfer's block takes the token off the list from then on.
-// The other seven were read on 2026-12-26: the slot, keccak256(eth_getCode) of the code it names, and that code's
+// The other five were read on 2026-12-26: the slot, keccak256(eth_getCode) of the code it names, and that code's
 // published source (Sourcify). transfer and transferFrom in each require the balance (and the allowance), revert
 // otherwise, move exactly the amount, emit Transfer(from, to, amount) and return true; a paused token, or a blocked or
-// frozen account, reverts. test/fork/standard-tokens.fork.test.ts runs those transfers on every one of the seven.
-// - Native USDC on Polygon and OP Mainnet is FiatTokenV2_2; on Linea it is FiatTokenV2_1, from another source tree.
+// frozen account, reverts. test/fork/standard-tokens.fork.test.ts runs those transfers on every one of the five.
+// - Native USDC on Polygon is FiatTokenV2_2; on Linea it is FiatTokenV2_1, from another source tree.
 // - USDT on Arbitrum One is ArbitrumExtensionV2 behind an ERC-1967 proxy; on Polygon it is UChildUSDT0 behind
-//   Polygon's own proxy, with its own slot and upgrade event; on OP Mainnet it is the bridged USDT, with no proxy.
-//   OP Mainnet's second USDT (0x01bFF417…) is not listed.
+//   Polygon's own proxy, with its own slot and upgrade event.
 // - mUSD on Linea is MUSD behind an ERC-1967 proxy.
+// OP Mainnet has no token here: no account code is listed there (src/verified-delegators.ts), so none could name a
+// payment, and none is read.
 const FIAT_TOKEN_V2_2 =
   "Circle native USDC, FiatTokenV2_2 (fork-tested, nablaz-protocol #393 d6aef0df §6); no fee, no hooks, reverts on failure, emits exactly the amount requested";
 const READ_HERE = "read 2026-12-26, test/fork/standard-tokens.fork.test.ts; no fee, no hooks, reverts on failure, emits exactly the amount requested";
@@ -104,17 +105,6 @@ export const STANDARD_TOKENS: readonly StandardToken[] = [
     source: `Circle native USDC, FiatTokenV2_2 (${READ_HERE})`,
   },
   {
-    chainId: 10,
-    token: "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85",
-    symbol: "USDC",
-    decimals: 6,
-    implementationSlot: ZEPPELINOS_IMPLEMENTATION_SLOT,
-    upgradeTopic: UPGRADED_TOPIC,
-    implementation: "0xdEd3b9a8DBeDC2F9CB725B55d0E686A81E6d06dC",
-    implementationCodeHash: "0x24c6e8b8e0aaea31861e014c15e9da1564402d3512eb474d46def8e8bb2b2259",
-    source: `Circle native USDC, FiatTokenV2_2 (${READ_HERE})`,
-  },
-  {
     chainId: 59144,
     token: "0x176211869cA2b568f2A7D4EE941E073a821EE1ff",
     symbol: "USDC",
@@ -146,17 +136,6 @@ export const STANDARD_TOKENS: readonly StandardToken[] = [
     implementation: "0x90040487A6C9F949C4F07CaDCFB0f3B8EEAb4229",
     implementationCodeHash: "0x6d850049a76c4c4f44783ddfe28b88984e7301767c363105afe4e18908b1d056",
     source: `Tether USDT, UChildUSDT0 (${READ_HERE})`,
-  },
-  {
-    chainId: 10,
-    token: "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58",
-    symbol: "USDT",
-    decimals: 6,
-    implementationSlot: null,
-    upgradeTopic: null,
-    implementation: "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58",
-    implementationCodeHash: "0xb49036bd4151aceb1aeaf736cd44d43f820306b280c5e8a58e430083cc444151",
-    source: `Tether USDT, bridged, no proxy (${READ_HERE})`,
   },
   {
     chainId: 59144,

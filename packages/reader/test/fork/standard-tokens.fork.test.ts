@@ -2,8 +2,8 @@
 // its chain at a fixed block, the list's own check passes, a transfer moves exactly the amount asked, emits exactly one
 // Transfer log with it and returns true, and a transfer or a transferFrom that cannot be met reverts and leaves no log.
 //
-// Off unless READER_FORK_TOKENS=on: it needs the RPC variables of Polygon, OP Mainnet and Linea (src/chains.ts), which
-// the CI fork job does not set, and it reads five chains. Once on it does not skip: a variable that is not set fails.
+// Off unless READER_FORK_TOKENS=on: it needs the RPC variables of Polygon and Linea (src/chains.ts), which the CI fork
+// job does not set, and it reads three chains. Once on it does not skip: a variable that is not set fails.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPublicClient, encodeFunctionData, getAddress, http, numberToHex, parseAbi, type Address, type Hex } from "viem";
@@ -14,7 +14,7 @@ import { startAnvil, type Anvil } from "./harness";
 
 const ON = process.env.READER_FORK_TOKENS === "on";
 /** The last block of 2026-12-25 UTC on each chain. */
-const FORK_BLOCK: Record<number, number> = { 42161: 536_721_831, 137: 99_691_778, 10: 161_322_211, 59144: 32_994_337 };
+const FORK_BLOCK: Record<number, number> = { 42161: 536_721_831, 137: 99_691_778, 59144: 32_994_337 };
 /** Native USDC on Arbitrum One and Base has its fork tests in nablaz-protocol. */
 const TOKENS = STANDARD_TOKENS.filter((e) => !(e.symbol === "USDC" && (e.chainId === 42161 || e.chainId === 8453)));
 
@@ -33,8 +33,8 @@ const TRUE: Hex = numberToHex(1n, { size: 32 });
 const HAS = 1_000_000n;
 const PAID = 123_457n;
 
-it("the seven token codes this file runs", () => {
-  expect(TOKENS.map((e) => `${e.chainId} ${e.symbol}`)).toEqual(["137 USDC", "10 USDC", "59144 USDC", "42161 USD₮0", "137 USDT0", "10 USDT", "59144 mUSD"]);
+it("the five token codes this file runs", () => {
+  expect(TOKENS.map((e) => `${e.chainId} ${e.symbol}`)).toEqual(["137 USDC", "59144 USDC", "42161 USD₮0", "137 USDT0", "59144 mUSD"]);
 });
 
 for (const chainId of [...new Set(TOKENS.map((e) => e.chainId))])
