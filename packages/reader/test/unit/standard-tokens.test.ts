@@ -1,10 +1,12 @@
 // S252 R6: the verified-standard token list (src/standard-tokens.ts) and its check at a Transfer's block: listed for
 // the chain, and the proxy's implementation at that block has the listed code hash. The reads are the ones recorded in
-// test/fixtures/s252-token-evidence.json (Arbitrum One and Base USDC at the fixture blocks).
+// test/fixtures/s252-token-evidence.json (Arbitrum One and Base USDC at the fixture blocks). Each token's transfers are
+// run against its real code in test/fork/standard-tokens.fork.test.ts.
 
 import { describe, expect, it } from "vitest";
-import { keccak256, pad, stringToHex, type Address, type Hex } from "viem";
-import { STANDARD_TOKENS, ZEPPELINOS_IMPLEMENTATION_SLOT, assignmentEvidence, standardTokensAt, standardTokensWithR13 } from "../../src/standard-tokens";
+import { getAddress, keccak256, pad, stringToHex, type Address, type Hex } from "viem";
+import { ERC1967_SLOT, MATIC_PROXY_SLOT, PROXY_UPDATED_TOPIC, STANDARD_TOKENS, ZEPPELINOS_IMPLEMENTATION_SLOT, assignmentEvidence, assignmentEvidenceForTx, standardTokensAt, standardTokensWithR13 } from "../../src/standard-tokens";
+import { NOT_CHECKED_BEFORE, resetR11 } from "../../src/verified-root";
 import ev from "../fixtures/s252-token-evidence.json" with { type: "json" };
 
 const ARB_USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
@@ -30,14 +32,69 @@ const reader = (chainId: number, code?: (impl: string) => Hex | undefined, logs:
 });
 
 describe("S252 R6: the verified-standard list", () => {
-  it("native USDC on Arbitrum One and Base only (fork-tested, nablaz-protocol #393 d6aef0df §6); Polygon, OP Mainnet and Linea left out", () => {
-    expect(STANDARD_TOKENS.map((e) => [e.chainId, e.token, e.implementationSlot, e.implementation, e.implementationCodeHash])).toEqual([
-      [42161, ARB_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x86E721b43d4ECFa71119Dd38c0f938A75Fdb57B3", "0xda0578bf7fe0d04e320e166ab8f98061328fda8ae0a299882aeb38f1543c6a9d"],
-      [8453, BASE_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779", "0x11b75a237997ab8328f65b2d5a55c10f0346d0a175741ed42ddf4f2c66b9e873"],
+  it("nine tokens, each by its exact code: native USDC on the five chains, USDT on Arbitrum One, Polygon and OP Mainnet, mUSD on Linea", () => {
+    expect(STANDARD_TOKENS.map((e) => [e.chainId, e.symbol, e.token, e.implementationSlot, e.implementation, e.implementationCodeHash])).toEqual([
+      [42161, "USDC", ARB_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x86E721b43d4ECFa71119Dd38c0f938A75Fdb57B3", "0xda0578bf7fe0d04e320e166ab8f98061328fda8ae0a299882aeb38f1543c6a9d"],
+      [8453, "USDC", BASE_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779", "0x11b75a237997ab8328f65b2d5a55c10f0346d0a175741ed42ddf4f2c66b9e873"],
+      [137, "USDC", "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", ZEPPELINOS_IMPLEMENTATION_SLOT, "0x235AE97b28466Db30469b89A9fe4cFf0659f82Cb", "0x39ec98a4509fb2d4380a9cd4623e7b20cf651cb58edb8d8332bfad9c3d698143"],
+      [10, "USDC", "0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", ZEPPELINOS_IMPLEMENTATION_SLOT, "0xdEd3b9a8DBeDC2F9CB725B55d0E686A81E6d06dC", "0x24c6e8b8e0aaea31861e014c15e9da1564402d3512eb474d46def8e8bb2b2259"],
+      [59144, "USDC", LINEA_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0xab838fe7d492C621a5B1b23952Af99Cc37a2E0d3", "0x19eb6091deb13c10e3b2ef54f19471ae3e6757e350bfe4e423b5e5208c6459e1"],
+      [42161, "USD₮0", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", ERC1967_SLOT, "0x3263CD783823d04a6B9819517E0E6840d37cA3F4", "0x1d4c20a1a19a0e182c0d2bffbe433a96bd70a1dbb383b7a2d293976df4042279"],
+      [137, "USDT0", "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", MATIC_PROXY_SLOT, "0x90040487A6C9F949C4F07CaDCFB0f3B8EEAb4229", "0x6d850049a76c4c4f44783ddfe28b88984e7301767c363105afe4e18908b1d056"],
+      [10, "USDT", "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", null, "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", "0xb49036bd4151aceb1aeaf736cd44d43f820306b280c5e8a58e430083cc444151"],
+      [59144, "mUSD", "0xacA92E438df0B2401fF60dA7E4337B687a2435DA", ERC1967_SLOT, "0x58a3A9C561591bab0dd11110EcA755EA455f1841", "0xff8c4bf6eed18c935f12e62effabe7f2dd66ef15a010d16dc9e4ae7a8f9c9086"],
     ]);
-    expect(STANDARD_TOKENS.some((e) => [137, 10].includes(e.chainId))).toBe(false);
-    for (const e of STANDARD_TOKENS) expect(e.source).toMatch(/no fee, no hooks, reverts on failure, emits exactly the amount requested/);
-    expect(STANDARD_TOKENS.some((e) => e.chainId === 59144 || e.token.toLowerCase() === LINEA_USDC.toLowerCase())).toBe(false);
+    for (const e of STANDARD_TOKENS) {
+      expect(e.source).toMatch(/no fee, no hooks, reverts on failure, emits exactly the amount requested/);
+      expect(e.decimals).toBe(6);
+      for (const a of [e.token, e.implementation]) expect(getAddress(a)).toBe(a);
+      // The event a proxy's upgrade emits: Polygon's own proxy has another one; a token with no proxy has none.
+      expect(e.upgradeTopic).toBe(e.implementationSlot === null ? null : e.implementationSlot === MATIC_PROXY_SLOT ? PROXY_UPDATED_TOPIC : UPGRADED);
+    }
+    expect(MATIC_PROXY_SLOT).toBe(keccak256(stringToHex("matic.network.proxy.implementation")));
+    expect(PROXY_UPDATED_TOPIC).toBe(keccak256(stringToHex("ProxyUpdated(address,address)")));
+    expect(new Set(STANDARD_TOKENS.map((e) => `${e.chainId}:${e.token.toLowerCase()}`)).size).toBe(STANDARD_TOKENS.length);
+  });
+
+  // The ways an entry names its code, on made-up entries (the listed codes themselves are the fork tests').
+  const CODE: Hex = "0x60016002";
+  const TOKEN: Address = "0x00000000000000000000000000000000000000f1";
+  const IMPL: Address = "0x00000000000000000000000000000000000000F2";
+  const entry = (o: object) => [{ chainId: 10, token: TOKEN, symbol: "T", decimals: 6, implementationSlot: ERC1967_SLOT, upgradeTopic: UPGRADED, implementation: IMPL, implementationCodeHash: keccak256(CODE), source: "", ...o }] as never;
+  const made = (codes: Record<string, Hex>, slot: Hex | undefined, logs: unknown[], seen: string[]) => ({
+    getStorageAt: async (a: { slot: Hex }) => (seen.push(`slot ${a.slot}`), slot),
+    getCode: async (a: { address: Address }) => (seen.push(`code ${a.address.toLowerCase()}`), codes[a.address.toLowerCase()]),
+    request: async (a: { params: any[] }) => (seen.push(`logs ${a.params[0].topics[0]}`), logs),
+  });
+
+  it("a token with no proxy is read by its own code, once: no slot, no upgrade event", async () => {
+    const seen: string[] = [];
+    const list = entry({ implementationSlot: null, upgradeTopic: null, implementation: TOKEN });
+    expect(await standardTokensAt(made({ [TOKEN]: CODE }, undefined, [], seen), 10, [TOKEN], 5n, list)).toEqual(new Set([TOKEN]));
+    expect(seen).toEqual([`code ${TOKEN}`]);
+    expect(await standardTokensAt(made({ [TOKEN]: "0x6003" }, undefined, [], []), 10, [TOKEN], 5n, list)).toEqual(new Set());
+    expect(await standardTokensAt(made({}, undefined, [], []), 10, [TOKEN], 5n, list)).toEqual(new Set());
+  });
+
+  it("another proxy's slot and upgrade event are the ones read, and an upgrade in the block takes the token off", async () => {
+    const seen: string[] = [];
+    const list = entry({ implementationSlot: MATIC_PROXY_SLOT, upgradeTopic: PROXY_UPDATED_TOPIC });
+    const slot = pad(IMPL, { size: 32 });
+    expect(await standardTokensAt(made({ [IMPL.toLowerCase()]: CODE }, slot, [], seen), 10, [TOKEN], 5n, list)).toEqual(new Set([TOKEN]));
+    expect(seen).toEqual([`slot ${MATIC_PROXY_SLOT}`, `code ${IMPL.toLowerCase()}`, `logs ${PROXY_UPDATED_TOPIC}`]);
+    expect(await standardTokensWithR13(made({ [IMPL.toLowerCase()]: CODE }, slot, [{}], []), 10, [TOKEN], 5n, list)).toEqual({ listed: new Set(), beforeR13: new Set([TOKEN]) });
+  });
+
+  it("Polygon before block 94537903: nothing is read, and no token is on the list; from it, the token is read", async () => {
+    expect(NOT_CHECKED_BEFORE).toEqual({ 137: 94_537_903 });
+    const POLYGON_USDC: Address = "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359";
+    const logs = [{ address: POLYGON_USDC, topics: [keccak256(stringToHex("Transfer(address,address,uint256)"))], data: "0x" as Hex, logIndex: 0 }];
+    const seen: string[] = [];
+    const at = (n: bigint) => (resetR11(), assignmentEvidenceForTx(made({}, undefined, [], seen) as never, 137, { number: n, hash: pad("0x01", { size: 32 }) }, { hash: pad("0x02", { size: 32 }), from: null }, logs));
+    const e = await at(94_537_902n);
+    expect([e.standard!(POLYGON_USDC), seen]).toEqual([false, []]);
+    await at(94_537_903n);
+    expect(seen).toEqual([`slot ${ZEPPELINOS_IMPLEMENTATION_SLOT}`]);
   });
 
   it("Arbitrum USDC at a fixture block runs the listed implementation: on the list", async () => {
@@ -72,11 +129,11 @@ describe("S252 R6: the verified-standard list", () => {
     expect(await standardTokensAt(r, 42161, [ARB_USDC], ARB_BLOCK)).toEqual(new Set());
   });
 
-  it("a listed address on another chain, an unlisted token, and Linea's USDC: off the list, and nothing is read for them", async () => {
+  it("a listed address on another chain, an unlisted token, and Optimism's second USDT: off the list, and nothing is read for them", async () => {
     const none = { getStorageAt: async () => { throw new Error("read"); }, getCode: async () => { throw new Error("read"); }, request: async () => { throw new Error("read"); } };
     expect(await standardTokensAt(none, 8453, [ARB_USDC], 1n)).toEqual(new Set());
     expect(await standardTokensAt(none, 42161, ["0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"], 1n)).toEqual(new Set());
-    expect(await standardTokensAt(none, 59144, [LINEA_USDC], 1n)).toEqual(new Set());
+    expect(await standardTokensAt(none, 10, ["0x01bFF41798a0BcF287b996046Ca68b395DbC1071"], 1n)).toEqual(new Set());
   });
 
   it("a failed read is thrown, never read as off the list (a stored row never rests on a transient RPC failure)", async () => {

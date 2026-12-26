@@ -185,10 +185,12 @@ describe("parameters", () => {
   });
 
   it("token: USDC by symbol where it is listed, a listed address on its own chain, any other address in its smallest unit", () => {
-    expect(STANDARD_TOKENS.every((e) => e.source.includes("USDC"))).toBe(true); // USD_DECIMALS = 6 holds for every entry
+    // Dollars are read against native USDC (6 decimals) on Arbitrum One and Base; the other listed tokens are searched by address.
+    expect(STANDARD_TOKENS.filter((e) => [ARB_USDC, BASE_USDC].includes(e.token.toLowerCase() as never)).map((e) => [e.chainId, e.symbol, e.decimals])).toEqual([[42161, "USDC", 6], [8453, "USDC", 6]]);
+    expect(ok({ ...OCT, chain: "42161", token: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", amountMin: "5", amountMax: "5" }).unit).toBe("token-units");
     expect(ok({ token: "usdc", from: "2026-10-25", to: "2026-10-25" }).tokens).toEqual(new Map([[42161, [ARB_USDC]], [8453, [BASE_USDC]]]));
-    expect(bad({ token: "DAI", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^token DAI is not on the verified-standard list/);
-    expect(bad({ chain: "137", token: "USDC", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^USDC is on the verified-standard list only on chains 42161, 8453/);
+    expect(bad({ token: "DAI", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^token DAI is not searched by symbol/);
+    expect(bad({ chain: "137", token: "USDC", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^USDC is searched by symbol only on chains 42161, 8453/);
     const listed = ok({ ...OCT, token: ARB_USDC.toUpperCase().replace("0X", "0x"), amountMin: "0.01", amountMax: "0.01" });
     expect([listed.chains, listed.unit]).toEqual([[42161], "usd"]);
     const raw = ok({ ...OCT, chain: "137", token: addr(0x7777), amountMin: "123456", amountMax: "123456" });
