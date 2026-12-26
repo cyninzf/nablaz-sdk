@@ -26,8 +26,11 @@ export type AsOf = { block: string; time: string; timeUtc: string | null };
 /** What a permission's limits count. "token": an amount in a token's smallest unit (null token: native). "count": a number of actions. */
 export type Measure = { unit: "token"; chainId: number; token: Address | null } | { unit: "count"; of: string };
 
-/** One use of the permission: how much of the measure it took, when (chain time), and where it is on the record. */
-export type Use = { quantity: bigint; time: bigint; cite: Cite; source: string };
+/**
+ * One use of the permission: how much of the measure it took, when (chain time), and where it is on the record.
+ * alsoRecordedAs: later entries that record this same use again; they add nothing to used.
+ */
+export type Use = { quantity: bigint; time: bigint; cite: Cite; source: string; alsoRecordedAs?: { source: string; cite: Cite }[] };
 
 /** One limit: a cap over a window. periodSeconds 0: one window, from start to the permission's end (one-time). */
 /** reference: the issuer's own used-counter for this limit (e.g. the mandate's spent), served beside ours as a check. */
@@ -107,7 +110,7 @@ export function permissionExposure(p: PermissionIn) {
       field: l.field,
       cap: valueOf(p.measure, l.cap),
       window: { kind: w.kind, periodSeconds: s(w.periodSeconds), from: timeOut(w.from), to: timeOut(w.to) },
-      used: { ...valueOf(p.measure, used), uses: uses.map((u) => ({ ...valueOf(p.measure, u.quantity), source: u.source, cite: u.cite })), basis: USED_BASIS },
+      used: { ...valueOf(p.measure, used), uses: uses.map((u) => ({ ...valueOf(p.measure, u.quantity), source: u.source, cite: u.cite, ...(u.alsoRecordedAs ? { alsoRecordedAs: u.alsoRecordedAs } : {}) })), basis: USED_BASIS },
       remaining: { ...(remaining === null ? { status: "not read" } : valueOf(p.measure, remaining)), asOf, basis },
       // The issuer's own counter at the as-of block, beside ours, never instead of it.
       ...(l.reference
@@ -153,12 +156,39 @@ const lc = (a: unknown) => String(a).toLowerCase();
 const citeOf = (r: RecordRow): Cite => ({ chainId: Number(r.chainId), block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: Number(r.logIndex) });
 
 export const USE_KINDS = ["PAY", "PAY_AUTHORIZED"] as const;
+
+/**
+ * The uses in a grant's PAY and PAY_AUTHORIZED entries, each payment once. A PAY that cites a PAY_AUTHORIZED before it
+ * (by record, subject and seq) is paid out of the amount that entry set aside, which is already counted: it is named
+ * on that use and adds nothing, while what cites the entry fits in its amount. One that does not fit counts in full.
+ * Only the citation joins two entries, never a like amount, time or party: without one both count, so used can be too
+ * high and never too low, and the issuer's own counter (reference.agreesWithUsed) shows the difference.
+ */
+function usesOf(rows: RecordRow[]): Use[] {
+  const setAside = new Map<string, { use: Use; left: bigint }>();
+  const same = new Set<RecordRow>();
+  const uses = new Map(rows.map((r): [RecordRow, Use] => [r, { quantity: BigInt(r.amount), time: BigInt(r.blockTimestamp), cite: citeOf(r), source: `record entry ${r.kindName}` }]));
+  const inOrder = [...rows].sort((p, q) => (BigInt(p.blockNumber) === BigInt(q.blockNumber) ? Number(p.logIndex) - Number(q.logIndex) : BigInt(p.blockNumber) < BigInt(q.blockNumber) ? -1 : 1));
+  for (const r of inOrder) {
+    const use = uses.get(r)!;
+    if (r.kindName === "PAY_AUTHORIZED") setAside.set(`${lc(r.emitter)}:${lc(r.subject)}:${r.seq}`, { use, left: use.quantity });
+    else if (r.citesRecord) {
+      const from = setAside.get(`${lc(r.citesRecord)}:${lc(r.citesSubject)}:${r.citesSeq}`);
+      if (!from || use.quantity > from.left) continue;
+      from.left -= use.quantity;
+      (from.use.alsoRecordedAs ??= []).push({ source: use.source, cite: use.cite });
+      same.add(r);
+    }
+  }
+  return rows.filter((r) => !same.has(r)).map((r) => uses.get(r)!);
+}
+
 export const GRANT_ACTIVE_BASIS = "grantOf at the as-of block: neither revoked nor killed, started, and its expiry is after the as-of time";
 
 /**
  * A NablaZ grant's exposure for one token. `grant`: grantOf(account, grantId) at the as-of block (`from`). `records`:
  * the account's record entries (uses: its own PAY and PAY_AUTHORIZED entries citing the grant id with the grant's
- * policyHash, in this token; the revocation: its GRANT_REVOKED citing the grant id, or a KILL_SWITCH).
+ * policyHash, in this token, each payment once (usesOf); the revocation: its GRANT_REVOKED citing the grant id, or a KILL_SWITCH).
  */
 export function nablaGrantExposure(x: {
   chainId: number;
@@ -173,9 +203,7 @@ export function nablaGrantExposure(x: {
 }) {
   const g = x.grant;
   const mine = (r: RecordRow) => lc(r.writer) === lc(x.account) && lc(r.subject) === lc(x.account) && !r.authorityIgnored && BigInt(r.blockNumber) <= x.asOf.block;
-  const uses: Use[] = x.records
-    .filter((r) => mine(r) && (USE_KINDS as readonly string[]).includes(r.kindName) && lc(r.writerAuth) === lc(x.grantId) && lc(r.policyHash) === lc(g.policyHash) && lc(r.asset) === lc(x.token))
-    .map((r) => ({ quantity: BigInt(r.amount), time: BigInt(r.blockTimestamp), cite: citeOf(r), source: `record entry ${r.kindName}` }));
+  const uses = usesOf(x.records.filter((r) => mine(r) && (USE_KINDS as readonly string[]).includes(r.kindName) && lc(r.writerAuth) === lc(x.grantId) && lc(r.policyHash) === lc(g.policyHash) && lc(r.asset) === lc(x.token)));
 
   const al = g.allowances.map((a, i) => ({ a, i })).filter(({ a }) => lc(a.allowance.tokenAddress) === lc(x.token));
   const limits: Limit[] = al.flatMap(({ a, i }) => [
