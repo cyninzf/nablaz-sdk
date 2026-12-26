@@ -42,7 +42,9 @@ Every assignment except `terms` is served as `(c) not determinable`.
   for the rows it describes.
 - **R6** (`src/standard-tokens.ts`). Only a token on the verified-standard list, running its listed
   code at the Transfer's block, can exclude a chain or be `terms`. Listed, each by its exact code: native USDC on
-  Arbitrum One, Base, Polygon and Linea; USDT on Arbitrum One and Polygon; mUSD on Linea. No token of OP Mainnet is
+  Arbitrum One, Base, Polygon and Linea; USDC.e on Arbitrum One and Polygon; USDT on Arbitrum One, Base, Polygon and
+  Linea; WETH on Arbitrum One, Base, Polygon and Linea; ARB and DAI on Arbitrum One; cbBTC on Base; mUSD and LINEA on
+  Linea. ARB runs its listed code from block 447,212,499 and is off the list before it. No token of OP Mainnet is
   listed, as no account code is (R11).
 - **R7** (`assignBatchTransfers`). A Transfer from a root that sent the tx, or that ran a UserOperation in it, is
   ambiguous.

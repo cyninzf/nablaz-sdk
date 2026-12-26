@@ -131,9 +131,11 @@ export const SCAN_STOPPED = `withheld facts filled the newest ${SEARCH_SCAN_LIMI
  */
 export const USD_SYMBOL = "USDC";
 export const USD_DECIMALS = 6;
+/** By address: bridged USDC.e calls itself USDC too. */
+const NATIVE_USDC: Record<number, Hex> = { 42161: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", 8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" };
 const USD_CHAINS = [42161, 8453];
 export const usdTokensOn = (chainId: number): Hex[] =>
-  STANDARD_TOKENS.filter((e) => e.chainId === chainId && USD_CHAINS.includes(chainId) && e.symbol === USD_SYMBOL).map((e) => e.token.toLowerCase() as Hex);
+  STANDARD_TOKENS.filter((e) => e.chainId === chainId && e.token.toLowerCase() === NATIVE_USDC[chainId]).map((e) => e.token.toLowerCase() as Hex);
 
 /** The tables searched, the kind each serves, its amount and token columns, and its party columns (snake_case). */
 export const SEARCH_TABLES = {

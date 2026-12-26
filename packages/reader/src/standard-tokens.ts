@@ -56,14 +56,20 @@ export type StandardToken = {
 // eth_getProof codeHash) and agree.
 // One admin key per chain can upgrade USDC with no delay: the proxy's Upgraded(address) event is when an entry stops
 // holding, and the code-hash check at each Transfer's block takes the token off the list from then on.
-// The other five were read on 2026-12-26: the slot, keccak256(eth_getCode) of the code it names, and that code's
-// published source (Sourcify). transfer and transferFrom in each require the balance (and the allowance), revert
+// The others were read on 2026-12-26: the slot if there is a proxy, keccak256(eth_getCode) of the code that runs, and that
+// code's published source (Sourcify). transfer and transferFrom in each require the balance (and the allowance), revert
 // otherwise, move exactly the amount, emit Transfer(from, to, amount) and return true; a paused token, or a blocked or
-// frozen account, reverts. test/fork/standard-tokens.fork.test.ts runs those transfers on every one of the five.
+// frozen account, reverts. test/fork/standard-tokens.fork.test.ts runs those transfers on every one of them.
 // - Native USDC on Polygon is FiatTokenV2_2; on Linea it is FiatTokenV2_1, from another source tree.
 // - USDT on Arbitrum One is ArbitrumExtensionV2 behind an ERC-1967 proxy; on Polygon it is UChildUSDT0 behind
 //   Polygon's own proxy, with its own slot and upgrade event.
 // - mUSD on Linea is MUSD behind an ERC-1967 proxy.
+// - USDC.e on Arbitrum One and Polygon is bridged USDC; its own symbol() is "USDC" too, so tell the two by address.
+// - DAI on Arbitrum One, USDT on Base, and WETH on Base, Polygon and Linea have no proxy: their code cannot change.
+// - ARB runs this code from block 447,212,499; at an earlier block it ran other code and is off the list. ARB and LINEA
+//   also count votes on a transfer, in their own storage: no call to another contract.
+// - WETH moves by transfer like the rest. Its deposit and withdrawal are not payments: on Arbitrum One and Polygon they
+//   emit a Transfer from or to the zero address, which src/delegation.ts leaves out (R18); on Base and Linea, none.
 // OP Mainnet has no token here: no account code is listed there (src/verified-delegators.ts), so none could name a
 // payment, and none is read.
 const FIAT_TOKEN_V2_2 =
@@ -147,6 +153,138 @@ export const STANDARD_TOKENS: readonly StandardToken[] = [
     implementation: "0x58a3A9C561591bab0dd11110EcA755EA455f1841",
     implementationCodeHash: "0xff8c4bf6eed18c935f12e62effabe7f2dd66ef15a010d16dc9e4ae7a8f9c9086",
     source: `MetaMask USD, MUSD (${READ_HERE})`,
+  },
+  {
+    chainId: 42161,
+    token: "0x912CE59144191C1204E64559FE8253a0e49E6548",
+    symbol: "ARB",
+    decimals: 18,
+    implementationSlot: ERC1967_SLOT,
+    upgradeTopic: UPGRADED_TOPIC,
+    implementation: "0xd47D14a315394ddf063174f2286Ab4Eb7C507fa0",
+    implementationCodeHash: "0x4ed0051dbe33461d7a75e3a6454026e3af9d2b25ba2811aa0b3eeaa1b73491d1",
+    source: `Arbitrum, L2ArbitrumToken (${READ_HERE})`,
+  },
+  {
+    chainId: 42161,
+    token: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+    symbol: "DAI",
+    decimals: 18,
+    implementationSlot: null,
+    upgradeTopic: null,
+    implementation: "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1",
+    implementationCodeHash: "0xc98b96ae5d7eb1927fcc867d2d558f5e12503149075bebcc338316c7a5f0fe35",
+    source: `Dai Stablecoin, Dai (${READ_HERE})`,
+  },
+  {
+    chainId: 42161,
+    token: "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1",
+    symbol: "WETH",
+    decimals: 18,
+    implementationSlot: ERC1967_SLOT,
+    upgradeTopic: UPGRADED_TOPIC,
+    implementation: "0x8b194bEae1d3e0788A1a35173978001ACDFba668",
+    implementationCodeHash: "0x0d1c20f9ed551efe8f402bc9aa1a9b5058f925ec615284c5b4a7a4623c3b2dcd",
+    source: `Wrapped Ether, aeWETH (${READ_HERE})`,
+  },
+  {
+    chainId: 42161,
+    token: "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8",
+    symbol: "USDC",
+    decimals: 6,
+    implementationSlot: ERC1967_SLOT,
+    upgradeTopic: UPGRADED_TOPIC,
+    implementation: "0x1eFB3f88Bc88f03FD1804A5C53b7141bbEf5dED8",
+    implementationCodeHash: "0x391447ee520d8187660b4014cb7236ad755e0a1274cb8312d94b497dcf360744",
+    source: `bridged USDC.e, ArbFiatToken (${READ_HERE})`,
+  },
+  {
+    chainId: 8453,
+    token: "0x4200000000000000000000000000000000000006",
+    symbol: "WETH",
+    decimals: 18,
+    implementationSlot: null,
+    upgradeTopic: null,
+    implementation: "0x4200000000000000000000000000000000000006",
+    implementationCodeHash: "0x8a3a1f6a9f9dce633117adee5b458245835a8645a8c8726a26382a4622508b1c",
+    source: `Wrapped Ether, WETH9 (${READ_HERE})`,
+  },
+  {
+    chainId: 8453,
+    token: "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf",
+    symbol: "cbBTC",
+    decimals: 8,
+    implementationSlot: ZEPPELINOS_IMPLEMENTATION_SLOT,
+    upgradeTopic: UPGRADED_TOPIC,
+    implementation: "0x7458bfDC30034EB860B265E6068121D18Fa5Aa72",
+    implementationCodeHash: "0xe0aec0f6e7056bff3d64782ea95ddf88ec9beb40b65b0c854a698b248a6ca547",
+    source: `Coinbase Wrapped BTC, FiatTokenV2_1 (${READ_HERE})`,
+  },
+  {
+    chainId: 8453,
+    token: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+    symbol: "USDT",
+    decimals: 6,
+    implementationSlot: null,
+    upgradeTopic: null,
+    implementation: "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2",
+    implementationCodeHash: "0x478746a8e4b17181c4efbeb2069d86f22ec395788099ed65c9442ca44df265bc",
+    source: `bridged Tether USD, USDT (${READ_HERE})`,
+  },
+  {
+    chainId: 137,
+    token: "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174",
+    symbol: "USDC",
+    decimals: 6,
+    implementationSlot: MATIC_PROXY_SLOT,
+    upgradeTopic: PROXY_UPDATED_TOPIC,
+    implementation: "0xDD9185DB084f5C4fFf3b4f70E7bA62123b812226",
+    implementationCodeHash: "0x6c32454db1ae150566833039d7172656e03f7fc718e96d2a4c4fd842f700e3c8",
+    source: `bridged USDC.e, UChildAdministrableERC20 (${READ_HERE})`,
+  },
+  {
+    chainId: 137,
+    token: "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619",
+    symbol: "WETH",
+    decimals: 18,
+    implementationSlot: null,
+    upgradeTopic: null,
+    implementation: "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619",
+    implementationCodeHash: "0x06025eef5a4b1b3cb0031bce61d6a571f478e213d24984621eafcb59b8d71473",
+    source: `Wrapped Ether, MaticWETH (${READ_HERE})`,
+  },
+  {
+    chainId: 59144,
+    token: "0xA219439258ca9da29E9Cc4cE5596924745e12B93",
+    symbol: "USDT",
+    decimals: 6,
+    implementationSlot: ERC1967_SLOT,
+    upgradeTopic: UPGRADED_TOPIC,
+    implementation: "0xc0583e2F5930EDE5Fab9D57bAC4169878730B010",
+    implementationCodeHash: "0x7a22db9479469fd0d062bcdfe04ff19b9188644683333d84170965460ac8f388",
+    source: `bridged Tether USD, CustomBridgedToken (${READ_HERE})`,
+  },
+  {
+    chainId: 59144,
+    token: "0x1789e0043623282D5DCc7F213d703C6D8BAfBB04",
+    symbol: "LINEA",
+    decimals: 18,
+    implementationSlot: ERC1967_SLOT,
+    upgradeTopic: UPGRADED_TOPIC,
+    implementation: "0xe03F157dE67AC4b2A9a949D64d2A3C64Ffa1BC55",
+    implementationCodeHash: "0x7e31afe911495ddd0711bbc3ca849d8226f4a16dec2e9805f35ed46eb6cbfef7",
+    source: `Linea, L2LineaToken (${READ_HERE})`,
+  },
+  {
+    chainId: 59144,
+    token: "0xe5D7C2a44FfDDf6b295A15c148167daaAf5Cf34f",
+    symbol: "WETH",
+    decimals: 18,
+    implementationSlot: null,
+    upgradeTopic: null,
+    implementation: "0xe5D7C2a44FfDDf6b295A15c148167daaAf5Cf34f",
+    implementationCodeHash: "0xa670ec6c272ddec6d328d6f3d5cad65a841a6ab45e8e5cf825150eb458be4f1f",
+    source: `Wrapped Ether, WETH9 (${READ_HERE})`,
   },
 ];
 
