@@ -104,6 +104,7 @@ import {
   SAVED_READ_MAX_FACTS,
   SAVED_READ_RATE_LIMITED,
   SAVED_READ_RECORD_TOO_LARGE,
+  SAVED_READ_SHARE_FULL,
   SAVED_READ_TOO_LARGE,
   SAVED_READ_URL,
   STORAGE_MISSING,
@@ -128,7 +129,7 @@ import {
   type NetworkRead,
   type SavedReadStorage,
 } from "./saved-read";
-import { SavedReadDayFullError, SavedReadRoleError, savedReadStore } from "./saved-read-store";
+import { SavedReadDayFullError, SavedReadRoleError, SavedReadShareFullError, savedReadStore } from "./saved-read-store";
 import { checkedCiteEmitters, searchHandler } from "./search-route";
 import { accountHistory, canonicalMandateHashes, codeHash, codeHashNeed, labelsFrom } from "./label-history";
 import { GATE_DATED, GATE_HEADER, SERVE_DATED, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
@@ -1426,7 +1427,7 @@ app.post(
   if (Buffer.byteLength(bytes, "utf8") > SAVED_READ_MAX_BYTES) return c.json({ error: SAVED_READ_TOO_LARGE }, 413);
   const id = savedReadId(bytes);
   try {
-    if ((await savedReads.save(id, bytes)) !== bytes) return c.json({ error: "saved read: the stored bytes differ from the frozen bytes" }, 500);
+    if ((await savedReads.save(id, bytes, c.req.header(CLIENT_IP_HEADER) || NO_CLIENT_IP)) !== bytes) return c.json({ error: "saved read: the stored bytes differ from the frozen bytes" }, 500);
   } catch (e) {
     if (isMissingRelation(e)) return c.json({ error: STORAGE_MISSING }, 503);
     if (e instanceof SavedReadRoleError) {
@@ -1445,6 +1446,7 @@ app.post(
       }
       return c.json({ error: SAVED_READ_DAY_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(nowMs)) });
     }
+    if (e instanceof SavedReadShareFullError) return c.json({ error: SAVED_READ_SHARE_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(Date.now())) });
     // A driver's message can name the database's address: only its code goes to the log.
     console.error(`saved read: the write failed (${String((e as { code?: unknown } | null)?.code ?? "no code")})`);
     return c.json({ error: SAVE_FAILED }, 503);

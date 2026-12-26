@@ -8,25 +8,27 @@
 // role) is refused and nothing is written.
 //
 // The day's new bytes, over all callers, are counted here, in the same transaction and before the write (DAY_SQL): the
-// database holds the count, so a restart does not forget it. Over the total nothing is written.
+// database holds the count, so a restart does not forget it. Over the total nothing is written. Each address's share of it
+// is counted the same way, by a keyed hash of the address that changes each day (callerOf): the address is not stored.
 //
 // The connection is opened by the first save and by nothing else: with saved reads off, none is ever opened.
 
 // @ts-expect-error: pg ships no types; the part used here is typed below (Client, PoolLike).
 import pg from "pg";
-import { SAVED_READ_DAY_BYTES, SAVED_READ_TABLE } from "./saved-read";
+import { createHmac } from "node:crypto";
+import { NO_CLIENT_IP, SAVED_READ_CALLER_DAY_BYTES, SAVED_READ_DAY_BYTES, SAVED_READ_TABLE } from "./saved-read";
 
 /** The write role's connection string. A secret of its own; DATABASE_URL is never used for a save. */
 export const SAVED_READ_DB_ENV = "NABLAZ_SAVED_READ_DATABASE_URL";
 export const SAVED_READ_ROLE = "nablaz_saved_reads_writer";
 
-export const INSERT_SQL = `insert into ${SAVED_READ_TABLE} (id, body) values ($1, $2) on conflict (id) do nothing`;
+export const INSERT_SQL = `insert into ${SAVED_READ_TABLE} (id, body, caller) values ($1, $2, $3) on conflict (id) do nothing`;
 export const SELECT_SQL = `select body from ${SAVED_READ_TABLE} where id = $1`;
 
 /** One save at a time from here to its commit, so two cannot both take the last of the day's total. */
 export const LOCK_SQL = "select pg_advisory_xact_lock(hashtext('nablaz_saved_reads'))";
-/** The bytes saved since 00:00 UTC, and whether this id is there already (saving it again adds none). */
-export const DAY_SQL = `select coalesce(sum(octet_length(body)), 0)::text as bytes, exists (select 1 from ${SAVED_READ_TABLE} where id = $1) as there
+/** The bytes saved since 00:00 UTC, by every caller and by this one, and whether this id is there already (saving it again adds none). */
+export const DAY_SQL = `select coalesce(sum(octet_length(body)), 0)::text as bytes, coalesce(sum(octet_length(body)) filter (where caller = $2), 0)::text as mine, exists (select 1 from ${SAVED_READ_TABLE} where id = $1) as there
 from ${SAVED_READ_TABLE} where created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`;
 
 /** One row: what the connected role may do. Every count and flag but may_save must be nought or false. */
@@ -75,6 +77,25 @@ export class SavedReadRoleError extends Error {}
 /** The save would pass the day's total of new bytes; nothing was written. */
 export class SavedReadDayFullError extends Error {}
 
+/** The save would pass this address's share of the day; nothing was written. */
+export class SavedReadShareFullError extends Error {}
+
+/** An address as a share is counted: an IPv4 address (also when written inside IPv6), or the /64 network of an IPv6 one. */
+function shareAddress(ip: string): string {
+  const v4 = /^(?:::ffff:)?(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1]!;
+  if (!ip.includes(":")) return ip;
+  const [head = "", tail] = ip.toLowerCase().split("::");
+  const words = (s: string | undefined) => (s ? s.split(":") : []);
+  const [h, t] = [words(head), words(tail)];
+  const all = tail === undefined ? h : [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+  return `${all.slice(0, 4).map((w) => w.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
+/** Who saved, as the table keeps it: a hash of the address and the UTC day under a secret, so it names no address and links no two days. */
+export const callerOf = (secret: string, ip: string, nowMs: number) =>
+  createHmac("sha256", secret).update(`${new Date(nowMs).toISOString().slice(0, 10)}:${shareAddress(ip)}`).digest("hex");
+
 type Client = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; release: (destroy?: boolean) => void };
 type PoolLike = { connect: () => Promise<Client>; on: (event: "error", f: (e: Error) => void) => unknown };
 
@@ -82,12 +103,12 @@ type PoolLike = { connect: () => Promise<Client>; on: (event: "error", f: (e: Er
 export const POOL_LIMITS = { max: 2, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 10_000, statement_timeout: 5_000, query_timeout: 6_000 };
 
 export type SavedReadStore = {
-  /** Writes the frozen bytes under their id, unless they are there, and returns the bytes the table then holds. */
-  save: (id: string, body: string) => Promise<string | undefined>;
+  /** Writes the frozen bytes under their id, unless they are there, and returns the bytes the table then holds. `ip`: the caller's address, for its share. */
+  save: (id: string, body: string, ip?: string) => Promise<string | undefined>;
 };
 
-/** The store, or null when no write connection is set. Nothing connects until the first save. `dayBytes`: the most new bytes a UTC day takes. */
-export function savedReadStore(env: Record<string, string | undefined> = process.env, dayBytes = SAVED_READ_DAY_BYTES): SavedReadStore | null {
+/** The store, or null when no write connection is set. Nothing connects until the first save. `dayBytes`: the most new bytes a UTC day takes; `callerBytes`: the most of them from one address. */
+export function savedReadStore(env: Record<string, string | undefined> = process.env, dayBytes = SAVED_READ_DAY_BYTES, callerBytes = SAVED_READ_CALLER_DAY_BYTES): SavedReadStore | null {
   const connectionString = env[SAVED_READ_DB_ENV];
   if (!connectionString) return null;
   let pool: PoolLike | null = null;
@@ -98,7 +119,9 @@ export function savedReadStore(env: Record<string, string | undefined> = process
     return p;
   };
   return {
-    async save(id, body) {
+    async save(id, body, ip = NO_CLIENT_IP) {
+      // The connection string is a secret this reader already holds, and it outlives a restart.
+      const caller = callerOf(connectionString, ip, Date.now());
       const c = await (pool ??= open()).connect();
       let broken = true;
       try {
@@ -107,9 +130,11 @@ export function savedReadStore(env: Record<string, string | undefined> = process
           const problem = roleProblem((await c.query(ROLE_SQL)).rows[0] as RoleRow | undefined);
           if (problem) throw new SavedReadRoleError(problem);
           await c.query(LOCK_SQL);
-          const day = (await c.query(DAY_SQL, [id])).rows[0] as { bytes: string; there: boolean };
-          if (!day.there && Number(day.bytes) + Buffer.byteLength(body, "utf8") > dayBytes) throw new SavedReadDayFullError("the day's total of new bytes is reached");
-          await c.query(INSERT_SQL, [id, body]);
+          const day = (await c.query(DAY_SQL, [id, caller])).rows[0] as { bytes: string; mine: string; there: boolean };
+          const added = day.there ? 0 : Buffer.byteLength(body, "utf8");
+          if (added && Number(day.bytes) + added > dayBytes) throw new SavedReadDayFullError("the day's total of new bytes is reached");
+          if (added && Number(day.mine) + added > callerBytes) throw new SavedReadShareFullError("this address's share of the day is reached");
+          await c.query(INSERT_SQL, [id, body, caller]);
           const back = (await c.query(SELECT_SQL, [id])).rows[0]?.body as string | undefined;
           await c.query("commit");
           broken = false;

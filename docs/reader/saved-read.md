@@ -33,17 +33,22 @@ Off unless `NABLAZ_SAVED_READ=on`; storage is `migrations/s261-0001-saved-reads.
   a body of at most 4,096 bytes (413); a period of at most 366 days (400: a longer one is refused whole, never cut). The
   reader listens on loopback, so the IP is the one the front sets in `x-nablaz-client-ip`; a request without it shares
   one bucket.
-- Limits over all callers. Each is a refusal with a plain line; nothing is queued, stored in part or cut to fit.
+- Limits on what is saved, over all callers but for one address's share. Each is a refusal with a plain line; nothing is queued, stored in part or cut to fit.
 
   | Limit | Value | Over it |
   |---|---|---|
   | Saves at once | 2 | 429, `retry-after: 10` |
   | Facts in the record a save reads (all its networks, any date) | 10,000, or a count that takes over 3 s | 413, before the record is loaded |
   | One document | 10,000,000 bytes | 413 |
+  | New documents a UTC day from one address | 20,000,000 bytes | 429, `retry-after` to 00:00 UTC |
   | New documents a UTC day | 200,000,000 bytes | 429, `retry-after` to 00:00 UTC, and one alert to Sentry that day |
 
   The day's bytes are summed from the table itself, by the index on `created_at`, in the save's own transaction, under a
-  lock and before the write: a restart forgets nothing, and two saves cannot both take the last of it. Saving a document
+  lock and before the write: a restart forgets nothing, and two saves cannot both take the last of it. One address's share
+  is counted in the same statement, by the row's `caller`: a hash of the address and the UTC day, keyed with the write
+  connection string, so the address is not stored and two days are not linked. The hash is never served. An IPv6 address
+  counts as its /64 network. A request without `x-nablaz-client-ip` shares one bucket here too. Changing the write
+  role's password starts the day's shares again, not the day's total. Saving a document
   that is already there adds no bytes. The alert is a warning fingerprinted `saved-reads-day-full`; its id is made from
   the day, so one sent again after a restart is the same event. It names the day and the limit, never a subject or a caller.
 - Measured on Dec 26 2026, a statement of a full year: an account with 6 actions, 41,849 bytes; one with 36, 83,114; one

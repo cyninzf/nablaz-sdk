@@ -27,8 +27,8 @@
 // Limits (S261): POST is rate-limited per client IP (10 a minute, 100 a day; 429 with a plain line), its body
 // is at most SAVED_READ_MAX_BODY bytes (413), and a period is at most SAVED_READ_MAX_DAYS days (refused, never cut).
 // Over all callers: SAVED_READ_AT_ONCE saves at once, SAVED_READ_MAX_FACTS facts in the record a save reads,
-// SAVED_READ_MAX_BYTES in one document and SAVED_READ_DAY_BYTES of new documents a UTC day. Each is a refusal with a
-// plain line; nothing is queued, and no document is ever cut to fit.
+// SAVED_READ_MAX_BYTES in one document and SAVED_READ_DAY_BYTES of new documents a UTC day, of which one address may
+// take SAVED_READ_CALLER_DAY_BYTES. Each is a refusal with a plain line; nothing is queued, and no document is ever cut to fit.
 // Rows are kept for ever; their storage size is reported (savedReadStorage*, below) on /metrics/reader and to Sentry.
 //
 // An entry read reads one network, the entry's own (networksToRead); a statement reads every network of the subject.
@@ -128,6 +128,9 @@ export const SAVED_READ_RECORD_TOO_LARGE = `this record is too large to save fro
 /** New documents' bytes a UTC day, counted in the database (src/api/saved-read-store.ts). */
 export const SAVED_READ_DAY_BYTES = 200_000_000;
 export const SAVED_READ_DAY_FULL = "today's room for new saved reads, shared by every caller, is used up: nothing is saved; saved reads already made can still be read, and there is new room at 00:00 UTC";
+/** One address's share of it, so that no single caller can use up the day for everyone. */
+export const SAVED_READ_CALLER_DAY_BYTES = 20_000_000;
+export const SAVED_READ_SHARE_FULL = `this address has used its room for new saved reads today (${SAVED_READ_CALLER_DAY_BYTES} bytes): nothing is saved; saved reads already made can still be read, and there is new room at 00:00 UTC`;
 export const secondsToNextUtcDay = (nowMs: number) => Math.ceil((86_400_000 - (nowMs % 86_400_000)) / 1000);
 
 /** Places for `max` saves at once. take(): the function that gives the place back, or null when every place is taken. */

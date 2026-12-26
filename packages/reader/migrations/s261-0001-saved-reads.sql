@@ -7,6 +7,9 @@
 create table if not exists public.nablaz_saved_reads (
   id text primary key check (id ~ '^[0-9a-f]{64}$'),
   body text not null,
+  -- Who saved it, for one address's share of the day: a keyed hash of the address that changes each UTC day, never the
+  -- address (src/api/saved-read-store.ts callerOf). Never served.
+  caller text check (caller ~ '^[0-9a-f]{64}$'),
   created_at timestamptz not null default now()
 );
 
