@@ -15,7 +15,7 @@ import * as reader from "../../../reader/src/api/read-page.ts";
 const SUBJECT = "0x3b711a0a59506d0d0f0b3ce06e5ff54529be2f35";
 const HASH = `0x${"e6".repeat(32)}`;
 const PAGE = `{"subject":"${SUBJECT}", "chainId":8453,"asOfBlock":"1","totals":{"facts":3210},"facts":[],"next":"cjEuYy4wLi4xLjIuMw","notes":[]}`;
-const PART = `{"partial":true,"partialNote":"x","total":10001,"shown":200,"nextPage":"/read/137/${SUBJECT}?limit=200&cursor=abc","subject":"${SUBJECT}","chainId":137,"asOfBlock":"1","facts":[],"next":"abc","notes":[]}`;
+const PART = `{"partial":true,"partialNote":"x","total":10001,"shown":200,"order":"newest","nextPage":"/read/137/${SUBJECT}?limit=200&order=newest&cursor=abc","subject":"${SUBJECT}","chainId":137,"asOfBlock":"1","facts":[],"next":"abc","notes":[]}`;
 const seen: string[] = [];
 let stub: Server;
 let readerUrl: string;
@@ -52,7 +52,7 @@ const texts = (r: Awaited<ReturnType<Client["callTool"]>>) => (r.content as { te
 describe("S256 paging at the front", () => {
   it("the wire names are the reader's", () => {
     expect([READ_MAX_LIMIT, READ_TIMEOUT_HEADER, READ_TIMEOUT_MARK, READ_TIMEOUT_TEXT]).toEqual([reader.READ_MAX_LIMIT, reader.READ_TIMEOUT_HEADER, reader.READ_TIMEOUT_MARK, reader.READ_TIMEOUT_ERROR]);
-    expect([...reader.READ_PAGE_PARAMS]).toEqual(["limit", "cursor", "group", "permission"]);
+    expect([...reader.READ_PAGE_PARAMS]).toEqual(["limit", "cursor", "group", "permission", "order"]);
   });
   it("GET /read and the tx door reach the reader with their query, and come back byte for byte", async () => {
     for (const p of [`/read/8453/${SUBJECT}?limit=200`, `/read/8453/${SUBJECT}?limit=200&cursor=cjEuYy4wLi4xLjIuMw&group=permission`, `/read/8453/tx/${HASH}?limit=50`, `/read/8453/${SUBJECT}`]) {
@@ -73,8 +73,8 @@ describe("S256 paging at the front", () => {
     seen.length = 0;
     await client.callTool({ name: READ_TOOL, arguments: { chainId: 8453, address: SUBJECT } });
     expect(seen.at(-1)).toBe(`/read/8453/${SUBJECT}`);
-    const r = await client.callTool({ name: READ_TOOL, arguments: { chainId: 8453, address: SUBJECT, limit: 200, cursor: "cjEuYy4wLi4xLjIuMw", group: "permission", permission: "0xAB" } });
-    expect(seen.at(-1)).toBe(`/read/8453/${SUBJECT}?limit=200&cursor=cjEuYy4wLi4xLjIuMw&group=permission&permission=0xAB`);
+    const r = await client.callTool({ name: READ_TOOL, arguments: { chainId: 8453, address: SUBJECT, limit: 200, cursor: "cjEuYy4wLi4xLjIuMw", group: "permission", permission: "0xAB", order: "newest" } });
+    expect(seen.at(-1)).toBe(`/read/8453/${SUBJECT}?limit=200&cursor=cjEuYy4wLi4xLjIuMw&group=permission&permission=0xAB&order=newest`);
     expect(texts(r)).toEqual(["chain 8453, as of block 1", PAGE]);
     expect(readQuery({})).toBe("");
   });
@@ -94,11 +94,11 @@ describe("S256 paging at the front", () => {
     expect(line({ partial: true, total: 10001, shown: 200, next: "abc", nextPage: "/read/8453/0x1?limit=200&cursor=abc" })).toBe(
       ", ONLY A PART OF THE RECORD: 200 of 10001 facts; for the next page call again with the same arguments, limit 200 and cursor abc",
     );
-    expect(line({ partial: true, total: null, shown: 200, next: "abc", nextPage: "/read/8453/0x1?limit=200&cursor=abc" })).toContain("200 facts, the total not computed");
+    expect(line({ partial: true, total: null, totalNote: "not computed: x", shown: 200, next: "abc", nextPage: "/read/8453/0x1?limit=200&cursor=abc" })).toContain("200 facts (total: not computed: x)");
     expect(line({ partial: true, total: 10001, shown: 1, next: null, nextPage: null })).toBe(", ONLY A PART OF THE RECORD: 1 of 10001 facts; there is no next page");
     // Through the tool, asked for with no limit.
     const r = await (await tool()).callTool({ name: READ_TOOL, arguments: { chainId: 137, address: SUBJECT } });
-    expect(texts(r)[0]).toBe("chain 137, as of block 1, ONLY A PART OF THE RECORD: 200 of 10001 facts; for the next page call again with the same arguments, limit 200 and cursor abc");
+    expect(texts(r)[0]).toBe("chain 137, as of block 1, ONLY A PART OF THE RECORD: 200 of 10001 facts, newest first; for the next page call again with the same arguments, limit 200 and cursor abc");
     expect(texts(r)[1]).toBe(PART);
   });
   it("read_subject: its description and its limit say that an answer can be a part", async () => {
@@ -106,6 +106,7 @@ describe("S256 paging at the front", () => {
     expect(t.description).not.toMatch(/^Returns every fact/);
     expect(t.description).toMatch(/partial: true/);
     expect((t.inputSchema.properties as any).limit.description).toMatch(/partial: true/);
+    expect((t.inputSchema.properties as any).order.enum).toEqual(["oldest", "newest"]);
   });
   it("read_subject: a page stopped for time is an error result with this server's words", async () => {
     const r = await (await tool()).callTool({ name: READ_TOOL, arguments: { chainId: 8453, address: SUBJECT, limit: 9 } });

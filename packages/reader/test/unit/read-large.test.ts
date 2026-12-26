@@ -90,22 +90,24 @@ describe("on: a full read of more than 10,000 facts is answered with its first p
   it("and says so first: not the whole record, the total, the address of the next page", async () => {
     on();
     const b = await body(PATH.over);
-    expect(Object.keys(b).slice(0, 5)).toEqual(["partial", "partialNote", "total", "shown", "nextPage"]);
-    expect(b).toMatchObject({ partial: true, total: MAX + 1, shown: 200 });
+    expect(Object.keys(b).slice(0, 6)).toEqual(["partial", "partialNote", "total", "shown", "order", "nextPage"]);
+    expect(b).toMatchObject({ partial: true, total: MAX + 1, shown: 200, order: "newest" });
     expect(b.partialNote).toMatch(/^This is not the whole record/);
-    expect(b.partialNote).toContain("200 of 10001 facts");
+    expect(b.partialNote).toContain("200 of 10001 facts, newest first");
+    expect(b.partialNote).toContain("goes back in time");
     expect(b.facts).toHaveLength(200);
-    expect(b.nextPage).toBe(`${PATH.over}?limit=200&cursor=${b.next}`.replace(OVER, b.subject));
+    expect(b.nextPage).toBe(`${PATH.over}?limit=200&order=newest&cursor=${b.next}`.replace(OVER, b.subject));
     expect(b.totals.facts).toBe(MAX + 1);
   });
-  it("following nextPage to the end gives every fact of the whole read, once, in its order", async () => {
+  it("following nextPage to the end gives every fact of the whole read, once, newest first", async () => {
     const whole = await body(PATH.over);
     on();
     const pages = await walk(PATH.over);
     expect(pages).toHaveLength(51);
-    expect(pages.flatMap((p) => p.facts)).toEqual(whole.facts);
-    // Every page says it is a part, the last one too, which has no next page.
-    expect(pages.every((p) => p.partial === true && p.total === MAX + 1)).toBe(true);
+    expect(pages.flatMap((p) => p.facts)).toEqual([...whole.facts].reverse());
+    // Every page says it is a part, the last one too, which has no next page. Only page one gives the total.
+    expect(pages.every((p) => p.partial === true && p.order === "newest")).toBe(true);
+    expect(pages.map((p) => p.total)).toEqual([MAX + 1, ...Array(50).fill(null)]);
     expect(pages.at(-1)).toMatchObject({ nextPage: null, next: null, shown: 1 });
   }, 180_000);
   it("a key or set id the same way, with its signers", async () => {
@@ -113,9 +115,11 @@ describe("on: a full read of more than 10,000 facts is answered with its first p
     on();
     const b = await body(PATH.key);
     expect(b).toMatchObject({ partial: true, total: MAX + 1, shown: 200, signers: whole.signers });
-    expect(b.facts).toEqual(whole.facts.slice(0, 200));
+    const back = [...whole.facts].reverse();
+    expect(b.facts).toEqual(back.slice(0, 200));
     const second = await body(b.nextPage);
-    expect(second.facts).toEqual(whole.facts.slice(200, 400));
+    expect(second.facts).toEqual(back.slice(200, 400));
+    expect(second.signers).toEqual(whole.signers);
   }, 120_000);
   it("a dated answer is dated and a part", async () => {
     on();
@@ -174,7 +178,7 @@ describe("on: the total could not be computed", () => {
     harness.failStatement = new RegExp(`${TOTALS.source}|${COUNT.source}`);
     for (const k of ["over", "key"] as const) {
       const b = await body(PATH[k]);
-      expect(Object.keys(b).slice(0, 6)).toEqual(["partial", "partialNote", "total", "totalNote", "shown", "nextPage"]);
+      expect(Object.keys(b).slice(0, 7)).toEqual(["partial", "partialNote", "total", "totalNote", "shown", "order", "nextPage"]);
       expect(b).toMatchObject({ total: null, totals: null, totalNote: expect.stringMatching(/^not computed/) });
       expect(b.partialNote).toContain("not computed");
       expect(JSON.stringify(b.notes)).not.toMatch(/facts below are complete/);
@@ -222,4 +226,123 @@ describe("on: a page asked for with limit carries the same fields", () => {
     const all = await body(`${PATH.writer}?limit=200`);
     expect(all).toMatchObject({ partial: false, partialNote: "This is the whole record.", total: 45, shown: 45, nextPage: null });
   });
+});
+
+describe("the record is counted once, on page one", () => {
+  const statements = async (f: () => Promise<Body>) => {
+    const seen: string[] = [];
+    harness.failStatement = { test: (q: string) => (seen.push(q), false) } as unknown as RegExp;
+    const b = await f();
+    harness.failStatement = null;
+    return { b, counts: seen.filter((q) => TOTALS.test(q) || COUNT.test(q)).length };
+  };
+  it("a later page runs no count, and says that page one gives the total", async () => {
+    on();
+    for (const path of [PATH.over, PATH.key, `${PATH.big}?limit=50`, `${PATH.big}?limit=50&order=newest`]) {
+      const one = await statements(() => body(path));
+      expect(one.counts, path).toBe(1);
+      const two = await statements(() => body(one.b.nextPage));
+      expect(two.counts, path).toBe(0);
+      expect(two.b).toMatchObject({ partial: true, total: null, totals: null, totalNote: page.READ_TOTAL_ON_PAGE_ONE });
+      expect(two.b.partialNote).toContain("page one");
+      expect(two.b.notes).toContain(page.READ_TOTALS_ON_PAGE_ONE);
+      expect(JSON.stringify([two.b.totalNote, two.b.notes])).not.toMatch(/was stopped|are complete/);
+    }
+  }, 60_000);
+  it("off: every page carries the totals, as today", async () => {
+    const one = await body(`${PATH.big}?limit=50`);
+    expect((await body(`${PATH.big}?limit=50&cursor=${one.next}`)).totals).toEqual(one.totals);
+  });
+  it("page one's totals are the ones served with the switch off", async () => {
+    for (const k of ["over", "key", "big", "writer", "account"] as const) {
+      off();
+      const was = (await body(PATH[k])).totals;
+      on();
+      expect((await body(PATH[k])).totals, k).toEqual(was);
+      expect((await body(`${PATH[k]}?limit=200&order=newest`)).totals, k).toEqual(was);
+    }
+  }, 120_000);
+});
+
+describe("the order of a paged read", () => {
+  const cursorWalk = async (path: string, q: string) => {
+    const pages = [await body(`${path}?${q}`)];
+    while (pages.at(-1)!.next) pages.push(await body(`${path}?${q}&cursor=${pages.at(-1)!.next}`));
+    return pages.flatMap((p) => p.facts);
+  };
+  for (const v of ["off", "on"] as const) {
+    it(`switch ${v}: limit alone and order=oldest are today's order, order=newest is its exact reverse`, async () => {
+      for (const [k, limit] of [["big", 173], ["writer", 7], ["account", 4]] as const) {
+        off();
+        const whole = (await body(PATH[k])).facts;
+        if (v === "on") on();
+        expect(await cursorWalk(PATH[k], `limit=${limit}`), k).toEqual(whole);
+        expect(await cursorWalk(PATH[k], `limit=${limit}&order=oldest`), k).toEqual(whole);
+        expect(await cursorWalk(PATH[k], `limit=${limit}&order=newest`), k).toEqual([...whole].reverse());
+      }
+    }, 120_000);
+  }
+  it("order=newest with group and permission: the same groups, newest first in each", async () => {
+    const old = await cursorWalk(PATH.big, "limit=200&group=permission");
+    const now = await cursorWalk(PATH.big, "limit=200&group=permission&order=newest");
+    const idOf = (f: any) => String(f.terms.delegationHash ?? f.terms.permissionId ?? "~").toLowerCase();
+    const runs = (fs: any[]) => fs.reduce((a: any[][], f) => (a.length && idOf(a.at(-1)![0]) === idOf(f) ? a.at(-1)!.push(f) : a.push([f]), a), []);
+    expect(now).toEqual(runs(old).flatMap((r) => [...r].reverse()));
+    const id = (await body(`${PATH.big}?limit=1`)).totals.byPermission[0].permissionId;
+    const under = await cursorWalk(PATH.big, `limit=50&permission=${id}`);
+    expect(await cursorWalk(PATH.big, `limit=50&permission=${id}&order=newest`)).toEqual([...under].reverse());
+    expect(await cursorWalk(PATH.big, "limit=200&group=date&order=newest")).toEqual((await body(PATH.big)).facts.reverse());
+  }, 120_000);
+  it("a cursor keeps its order when order is left out, and is refused with another", async () => {
+    const one = await body(`${PATH.writer}?limit=5&order=newest`);
+    const two = await body(`${PATH.writer}?limit=5&cursor=${one.next}`);
+    expect(two.facts).toEqual((await body(PATH.writer)).facts.reverse().slice(5, 10));
+    expect((await get(`${PATH.writer}?limit=5&order=oldest&cursor=${one.next}`)).status).toBe(400);
+    const old = await body(`${PATH.writer}?limit=5`);
+    expect((await get(`${PATH.writer}?limit=5&order=newest&cursor=${old.next}`)).status).toBe(400);
+    for (const q of ["order=newest", "limit=5&order=down", "limit=5&order=newest&order=newest"]) expect((await get(`${PATH.writer}?${q}`)).status, q).toBe(400);
+  });
+});
+
+describe("facts that arrive between two pages: no gap and no repeat", () => {
+  const GROW = `0x${"b3".repeat(32)}`;
+  const entry = (block: number, log: number, i: number, subject = GROW) =>
+    recordRow({ chainId: ARB, block: BigInt(block), ts: 1_790_000_000n + BigInt(block), tx: hash(0x660000 + block), log } as never, { subject, writer: subject, kindName: "ACTION_STATEMENT", seq: BigInt(i) });
+  const drop = (from: number, subject: string) => harness.t!.pg.exec(`delete from "${SCHEMA}".record_entries where subject = '${subject}' and seq >= ${from}`);
+  const grow = async (path: string, more: Record<string, unknown>[], subject: string) => {
+    const pages = [await body(path), null as unknown as Body];
+    pages[1] = await body(pages[0]!.nextPage);
+    await insert(harness.t!, "record_entries" as never, more);
+    try {
+      while (pages.at(-1)!.nextPage && pages.length < 60) pages.push(await body(pages.at(-1)!.nextPage));
+    } finally {
+      await drop(900_000, subject);
+    }
+    return pages.flatMap((p) => p.facts);
+  };
+  // Three to a block, so pages end inside one. The new ones: in the newest block itself, and after it.
+  const seed = Array.from({ length: 31 }, (_, i) => entry(540_000_000 + Math.floor(i / 3), i % 3, i));
+  const later = [entry(540_000_010, 7, 900_000), entry(540_000_011, 0, 900_001), entry(540_000_012, 0, 900_002)];
+
+  it("newest first: every fact there was when page one was read, once; the new ones are newer than page one", async () => {
+    await insert(harness.t!, "record_entries" as never, seed);
+    on();
+    const before = (await body(`/read/${ARB}/${GROW}`)).facts;
+    expect(before).toHaveLength(31);
+    for (const limit of [1, 4, 7]) expect(await grow(`/read/${ARB}/${GROW}?limit=${limit}&order=newest`, later, GROW)).toEqual([...before].reverse());
+  }, 60_000);
+  it("oldest first: every fact, once, the new ones at the end", async () => {
+    on();
+    const before = (await body(`/read/${ARB}/${GROW}`)).facts;
+    const all = await grow(`/read/${ARB}/${GROW}?limit=4`, later, GROW);
+    expect(all.slice(0, 31)).toEqual(before);
+    expect(all).toHaveLength(34);
+    expect(new Set(all.map(key)).size).toBe(34);
+  }, 60_000);
+  it("a very large full read, whose first page was never asked for", async () => {
+    const before = (await body(PATH.key)).facts;
+    on();
+    const all = await grow(PATH.key, [entry(540_000_000, 0, 900_000, LARGE_KEY), entry(540_000_001, 0, 900_001, LARGE_KEY)], LARGE_KEY);
+    expect(all).toEqual([...before].reverse());
+  }, 180_000);
 });

@@ -323,7 +323,7 @@ describe("parameters", () => {
   });
   it("parseReadPaging and the cursor", () => {
     expect(parseReadPaging({})).toBeNull();
-    expect(parseReadPaging({ limit: ["200"] })).toEqual({ limit: 200, cursor: null, group: null, permission: null });
+    expect(parseReadPaging({ limit: ["200"] })).toEqual({ limit: 200, cursor: null, group: null, permission: null, order: "oldest" });
     const c = { mode: "p" as const, noPermission: 0 as const, permission: "0xab", block: 123n, logIndex: 4, rank: 5 };
     expect(decodeReadCursor(encodeReadCursor(c))).toEqual(c);
     expect(decodeReadCursor(Buffer.from("r1.c.0..1.2.9").toString("base64url"))).toBeNull();
