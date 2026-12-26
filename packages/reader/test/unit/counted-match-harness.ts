@@ -10,9 +10,10 @@ import { resetR11 } from "../../src/verified-root";
 import * as schema from "../../ponder.schema";
 import { handlers, memoryDb } from "./handler-harness";
 import { C, DM, USDC } from "./dm-builders";
-import { replayKey } from "../../scripts/r11-evidence";
-import rootEvidence from "../fixtures/s253-root-evidence.json" with { type: "json" };
 import tokenEvidence from "../fixtures/s252-token-evidence.json" with { type: "json" };
+import otherUsdc from "../fixtures/polygon-linea-usdc.json" with { type: "json" };
+import { arbitrumCode, codeOn } from "./account-code";
+import { VERIFIED_DELEGATORS } from "../../src/verified-delegators";
 
 export const ARB = 42161;
 export const BLOCK = 560_000_000n;
@@ -68,6 +69,8 @@ export type Tx = {
   receipt?: Record<string, unknown>;
   /** A root's code; the listed designator when unset. */
   rootCode?: Hex;
+  /** Another code for every listed account implementation. */
+  accountCode?: Hex;
   /** Another code for USDC's implementation: a changed token. */
   usdcCode?: Hex;
   /** USDC's Upgraded logs in the block. */
@@ -78,25 +81,30 @@ export type Tx = {
   seen?: string[];
 };
 
-const reads = (rootEvidence as { reads: Record<string, unknown> }).reads;
 const tokens = tokenEvidence as { storage: Record<string, Hex>; code: Record<string, Hex> };
+const others = otherUsdc as { storage: Record<string, Hex>; code: Record<string, Hex> };
+/** Native USDC by chain; the tests' USDC is Arbitrum One's. */
+export const USDC_ON: Record<number, Address> = { [ARB]: USDC, 137: "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", 59144: "0x176211869cA2b568f2A7D4EE941E073a821EE1ff" };
+const IMPLEMENTATIONS = new Map(VERIFIED_DELEGATORS.map((v) => [v.implementation.toLowerCase(), v]));
 
 export async function runTx(o: Tx) {
   resetR11();
   const chainId = o.chainId ?? ARB;
   const block = o.block ?? BLOCK;
   const blockHash = keccak256(toHex(block));
-  const usdcSlot = Object.entries(tokens.storage).find(([k]) => k.startsWith(`${ARB}:${USDC.toLowerCase()}:`))![1];
+  const usdc = (USDC_ON[chainId] ?? USDC).toLowerCase();
+  const usdcSlot = others.storage[`${chainId}:${usdc}`] ?? Object.entries(tokens.storage).find(([k]) => k.startsWith(`${ARB}:${USDC.toLowerCase()}:`))![1];
   const usdcImpl = `0x${usdcSlot.slice(-40)}`.toLowerCase();
   const client = {
     getTransactionReceipt: async () => ({ status: "success", logsBloom: bloomOf(o.logs), from: o.from ?? C, to: o.to ?? DM, logs: o.logs, ...o.receipt }),
-    getStorageAt: async (a: { address: Address }) => (o.seen?.push(`getStorageAt ${a.address.toLowerCase()}`), a.address.toLowerCase() === USDC.toLowerCase() ? usdcSlot : undefined),
+    getStorageAt: async (a: { address: Address }) => (o.seen?.push(`getStorageAt ${a.address.toLowerCase()}`), a.address.toLowerCase() === usdc ? usdcSlot : undefined),
     getCode: async (a: { address: Address; blockNumber?: bigint }) => {
       const at = a.address.toLowerCase();
       o.seen?.push(`getCode ${at}`);
-      if (at === usdcImpl) return o.usdcCode ?? tokens.code[`${ARB}:${usdcImpl}`];
-      const listed = reads[replayKey("getCode", { chainId: ARB, address: at, blockNumber: "latest" })] as Hex | undefined;
-      return listed ?? o.rootCode ?? DESIGNATOR;
+      if (at === usdcImpl) return o.usdcCode ?? others.code[`${chainId}:${usdcImpl}`] ?? tokens.code[`${ARB}:${usdcImpl}`];
+      const v = IMPLEMENTATIONS.get(at);
+      if (v) return o.accountCode ?? (chainId === ARB ? arbitrumCode(at) : codeOn(chainId, v.name, v.implementation));
+      return o.rootCode ?? DESIGNATOR;
     },
     request: async (a: { method: string; params: unknown[] }) => {
       o.seen?.push(a.method);

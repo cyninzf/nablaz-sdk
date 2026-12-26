@@ -122,7 +122,7 @@ const designator = (impl: string) => `0xef0100${impl.slice(2).toLowerCase()}` as
 beforeEach(() => resetR11());
 
 describe("R11 the list", () => {
-  it("six rows, Arbitrum One and Base, each with a code hash and a pointer kind; the pinned proxy is 163 bytes", () => {
+  it("twelve rows, Arbitrum One, Base, Polygon and Linea, each with a code hash and a pointer kind; the pinned proxy is 163 bytes", () => {
     expect(VERIFIED_DELEGATORS.map((r) => [r.chainId, r.name, r.pointer])).toEqual([
       [42161, "EIP7702StatelessDeleGator", "eip7702-designator"],
       [42161, "HybridDeleGator", "erc1967-slot"],
@@ -130,12 +130,19 @@ describe("R11 the list", () => {
       [8453, "EIP7702StatelessDeleGator", "eip7702-designator"],
       [8453, "HybridDeleGator", "erc1967-slot"],
       [8453, "MultiSigDeleGator", "erc1967-slot"],
+      [137, "EIP7702StatelessDeleGator", "eip7702-designator"],
+      [137, "HybridDeleGator", "erc1967-slot"],
+      [137, "MultiSigDeleGator", "erc1967-slot"],
+      [59144, "EIP7702StatelessDeleGator", "eip7702-designator"],
+      [59144, "HybridDeleGator", "erc1967-slot"],
+      [59144, "MultiSigDeleGator", "erc1967-slot"],
     ]);
     expect(PINNED_PROXY.size).toBe(163);
   });
 
-  it("each listed implementation's recorded code hashes to its row", () => {
-    for (const r of VERIFIED_DELEGATORS) {
+  // Polygon's and Linea's rows: accounts-polygon-linea.test.ts.
+  it("each listed implementation's recorded code hashes to its row, on Arbitrum One and Base", () => {
+    for (const r of VERIFIED_DELEGATORS.filter((x) => x.chainId === 42161 || x.chainId === 8453)) {
       const code = reads[replayKey("getCode", { chainId: r.chainId, address: r.implementation, blockNumber: "latest" })] as Hex;
       expect(keccak256(code), `${r.chainId} ${r.name}`).toBe(r.codeHash);
     }
@@ -150,7 +157,7 @@ describe("R11 the list", () => {
     expect(codeShape(42161, designator(impl), verified)).toBe("eip7702");
     // The HybridDeleGator is listed behind a proxy only: a designator to it is not listed.
     expect(codeShape(42161, designator("0x48dBe696A4D990079e039489bA2053B36E8FFEC4"), new Set(["0x48dbe696a4d990079e039489ba2053b36e8ffec4"]))).toBe("unlisted");
-    expect(codeShape(137, designator(impl), verified)).toBe("unlisted");
+    expect(codeShape(10, designator(impl), verified)).toBe("unlisted");
   });
 });
 
@@ -698,7 +705,7 @@ describe("R11 the checks (recorded receipts and reads)", () => {
   it("a chain with no list rows, and any other manager, fail as not on the list", async () => {
     const r = receipts[LISTED_TX]!;
     const x = { root: rootOf(LISTED_TX), blockNumber: BigInt(r.blockNumber), blockHash: hashOf(r.blockNumber, r.chainId), tx: { hash: LISTED_TX as Hex, ...txs[LISTED_TX]! }, logs: r.logs };
-    expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 137, manager: DELEGATION_MANAGER }))).toBe("unlisted-code");
+    expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 10, manager: DELEGATION_MANAGER }))).toBe("unlisted-code");
     expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 42161, manager: "0x0000000000000000000000000000000000000001" }))).toBe("unlisted-code");
   });
 

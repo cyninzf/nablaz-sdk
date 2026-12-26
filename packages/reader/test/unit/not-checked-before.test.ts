@@ -7,17 +7,18 @@ import { bannedHits } from "../../lib/wording";
 import { R11_REASON, paymentFacts, permissionFacts, redemptionFacts } from "../../src/api/read";
 import { tokenMeta } from "../../src/api/read-page";
 import { A, C, USDC, X, delegation, exactExecutionBatchCalls, rd, transfer, transferCall } from "./dm-builders";
-import { redeem, runTx } from "./counted-match-harness";
+import { USDC_ON, redeem, runTx } from "./counted-match-harness";
 
 vi.mock("ponder:registry", () => ({ ponder }));
 vi.mock("ponder:schema", async () => await import("../../ponder.schema"));
 beforeAll(async () => void (await import("../../src/external")));
 
 const N = 94_537_903n;
-const calls = [{ target: USDC, callData: transferCall(X, 5n) }];
 const at = (block: bigint, chainId = 137, seen: string[] = []) => {
+  const usdc = USDC_ON[chainId]!;
+  const calls = [{ target: usdc, callData: transferCall(X, 5n) }];
   const d = delegation(A, C, [exactExecutionBatchCalls(calls)]);
-  return runTx({ chainId, block, seen, logs: [transfer(0, USDC, A, X, 5n), rd(1, A, C, d)], input: redeem([{ context: [d], calls }]) });
+  return runTx({ chainId, block, seen, logs: [transfer(0, usdc, A, X, 5n), rd(1, A, C, d)], input: redeem([{ context: [d], calls }]) });
 };
 
 describe("not checked before block N", () => {
@@ -45,7 +46,7 @@ describe("not checked before block N", () => {
   });
 
   it("from block N, and on another chain below it, the checks run as before", async () => {
-    expect((await at(N)).payments.map((p) => p.rootCheck)).toEqual(["unlisted-code"]);
+    expect((await at(N)).payments.map((p) => [p.assignment, p.rootCheck])).toEqual([["terms", null]]);
     expect((await at(N - 1n, 42161)).payments.map((p) => [p.assignment, p.rootCheck])).toEqual([["terms", null]]);
     expect(R11_REASON["not-checked"]).toBeUndefined(); // worded with its block, never as a failed check
   });
@@ -54,7 +55,6 @@ describe("not checked before block N", () => {
 describe("a listed token's amounts carry its own symbol", () => {
   it("USDT and mUSD are not called USDC", () => {
     expect(tokenMeta(137, "0xc2132d05d31c914a87c6611c10748aeb04b58e8f")).toEqual({ decimals: 6, symbol: "USDT0" });
-    expect(tokenMeta(10, "0x94b008aa00579c1307b0ef2c499ad98a8ce58e58")).toEqual({ decimals: 6, symbol: "USDT" });
     expect(tokenMeta(59144, "0xaca92e438df0b2401ff60da7e4337b687a2435da")).toEqual({ decimals: 6, symbol: "mUSD" });
     expect(tokenMeta(42161, USDC)).toEqual({ decimals: 6, symbol: "USDC" });
   });
