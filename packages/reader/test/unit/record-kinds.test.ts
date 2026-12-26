@@ -31,8 +31,8 @@ describe("the list of record kinds", () => {
     }
   });
 
-  it("three kinds are served: ACCOUNT_OPENED, GRANT_SET and ACTION_STATEMENT", () => {
-    expect(FEED_RECORD_KINDS).toEqual({ ACCOUNT_OPENED: "account", GRANT_SET: "grant", ACTION_STATEMENT: "action" });
+  it("four kinds are served: ACCOUNT_OPENED, GRANT_SET, GRANT_REVOKED and ACTION_STATEMENT", () => {
+    expect(FEED_RECORD_KINDS).toEqual({ ACCOUNT_OPENED: "account", GRANT_SET: "grant", GRANT_REVOKED: "revocation", ACTION_STATEMENT: "action" });
   });
 
   it("/feed and /count follow the one list: the same kinds, nothing the list does not serve", () => {

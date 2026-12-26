@@ -37,7 +37,7 @@ type Item = { table: CountTable; chainId: number; ts: bigint; kindName?: string 
 /** The feed kind of an item as the feed defines it (src/api/feed.ts), or null when the feed does not carry it. */
 const feedKind = (i: Item) =>
   i.table === "record_entries"
-    ? ({ ACCOUNT_OPENED: "account", GRANT_SET: "grant", ACTION_STATEMENT: "action" } as Record<string, string>)[i.kindName!] ?? null
+    ? ({ ACCOUNT_OPENED: "account", GRANT_SET: "grant", GRANT_REVOKED: "revocation", ACTION_STATEMENT: "action" } as Record<string, string>)[i.kindName!] ?? null
     : i.table === "external_permissions"
       ? ({ approval: "grant", use: "grant-seen-at-use", redemption: "grant-seen-at-use", revocation: "revocation" } as Record<string, string>)[i.kindName!]!
       : "payment";
@@ -121,6 +121,7 @@ function record(): Item[] {
     { table: "record_entries", chainId: 42161, ts: base + 3n * DAY + 5n, kindName: "GRANT_SET" },
     { table: "record_entries", chainId: 42161, ts: base + 4n * DAY, kindName: "PAY" }, // not a feed kind
     { table: "record_entries", chainId: 42161, ts: base + 4n * DAY + 9n, kindName: "ACTION_STATEMENT" },
+    { table: "record_entries", chainId: 42161, ts: base + 4n * DAY + 11n, kindName: "GRANT_REVOKED" },
     { table: "record_entries", chainId: 8453, ts: base + 6n * DAY, kindName: "ACTION_STATEMENT" },
     { table: "record_entries", chainId: 42161, ts: base + 5n * DAY, kindName: "CONTROLLER_ROTATED" },
   );
@@ -185,6 +186,8 @@ describe("live counter", () => {
     expect(byChainCounts(s)).toEqual(naive(items, cutoff, r.chains));
     expect(s.feedItems.byKind.account).toBe(1);
     expect(s.feedItems.byKind.action).toBe(2);
+    // The chain with no spend permission here: its one revocation is the grant's end.
+    expect(s.feedItems.byChain["42161"]!.byKind.revocation).toBe(1);
     expect(Object.values(s.feedItems.byChain).map((c) => c.byKind.action)).toEqual([1, 1]);
     expect(s.feedItems.total).toBe(Object.values(naive(items, cutoff, r.chains)).reduce((a, k) => a + Object.values(k).reduce((x, y) => x + y, 0), 0));
     // S251: only a permission first seen by its approval is a grant; the rest are counted under their own kinds.
@@ -359,7 +362,7 @@ describe("count SQL (PGlite)", () => {
     await pg.exec(`update "${S}"._ponder_meta set value = '{"is_ready": 1}'`);
     expect(readyOf((await pg.query(readySql(S))).rows[0] as never)).toBe(true);
 
-    for (const t of COUNT_TABLES) expect(countSql(S, t, 1n, 2n)).toMatch(/where block_timestamp >= 1::numeric\(78\) and block_timestamp < 2::numeric\(78\)( and kind_name in \('ACCOUNT_OPENED','GRANT_SET','ACTION_STATEMENT'\) and not authority_ignored)? group by/);
+    for (const t of COUNT_TABLES) expect(countSql(S, t, 1n, 2n)).toMatch(/where block_timestamp >= 1::numeric\(78\) and block_timestamp < 2::numeric\(78\)( and kind_name in \('ACCOUNT_OPENED','GRANT_SET','GRANT_REVOKED','ACTION_STATEMENT'\) and not authority_ignored)? group by/);
     // S251: permissions are counted by the log that first named them.
     expect(countSql(S, "external_permissions", 1n, 2n)).toMatch(/group by chain_id, first_seen$/);
 
