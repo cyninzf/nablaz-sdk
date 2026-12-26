@@ -14,6 +14,9 @@ import { index, onchainTable, type PgColumnsBuilders } from "ponder";
 // more column, and every such pair has an index leading with it: the block time (the *_feed indexes, or *_time where a
 // table has none), the amount (*_amount: chain_id, token, amount) and each party column a counterparty prefix is
 // matched on (the per-side indexes; a prefix is the half-open range [prefix, prefix + 1)). Explicit names, as feed.
+// page (GET /read, a subject's page newest first): (chain_id, column, block_number, log_index) on the fourteen columns a
+// subject is found by, so a search on one column is read backward in the page's own order with no sort
+// (test/unit/read-indexes.test.ts). Each stands for the (chain_id, column) index it leads with.
 // The door stays off (NABLAZ_SEARCH) until a plain EXPLAIN on the served schema shows these used.
 
 const evidence = (t: PgColumnsBuilders) => ({
@@ -77,6 +80,7 @@ export const recordEntries = onchainTable(
   }),
   (t) => ({
     bySubject: index().on(t.chainId, t.subject, t.seq),
+    bySubjectNewest: index("record_entries_subject").on(t.chainId, t.subject, t.blockNumber, t.logIndex),
     feed: index("record_entries_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("record_entries_tx").on(t.chainId, t.txHash),
     amount: index("record_entries_amount").on(t.chainId, t.asset, t.amount),
@@ -361,7 +365,7 @@ export const vaultPayments = onchainTable(
     callsStatus: t.text().notNull(),
   }),
   (t) => ({
-    byAccount: index().on(t.chainId, t.account),
+    byAccount: index("vault_payments_account").on(t.chainId, t.account, t.blockNumber, t.logIndex),
     feed: index("vault_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("vault_payments_tx").on(t.chainId, t.txHash),
     amount: index("vault_payments_amount").on(t.chainId, t.token, t.value),
@@ -437,8 +441,8 @@ export const externalPermissions = onchainTable(
     useCount: t.integer().notNull(),
   }),
   (t) => ({
-    bySubject: index().on(t.chainId, t.subject),
-    byGrantee: index().on(t.chainId, t.grantee),
+    bySubject: index("external_permissions_subject").on(t.chainId, t.subject, t.blockNumber, t.logIndex),
+    byGrantee: index("external_permissions_grantee").on(t.chainId, t.grantee, t.blockNumber, t.logIndex),
     feed: index("external_permissions_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("external_permissions_tx").on(t.chainId, t.txHash),
   }),
@@ -464,8 +468,8 @@ export const externalPermissionEvents = onchainTable(
     terms: t.json().notNull(),
   }),
   (t) => ({
-    bySubject: index().on(t.chainId, t.subject),
-    byGrantee: index().on(t.chainId, t.grantee),
+    bySubject: index("external_permission_events_subject").on(t.chainId, t.subject, t.blockNumber, t.logIndex),
+    byGrantee: index("external_permission_events_grantee").on(t.chainId, t.grantee, t.blockNumber, t.logIndex),
     byPermission: index().on(t.chainId, t.permissionRowId),
     tx: index("external_permission_events_tx").on(t.chainId, t.txHash),
   }),
@@ -500,8 +504,8 @@ export const externalPayments = onchainTable(
     rootCheck: t.text(),
   }),
   (t) => ({
-    byPayer: index().on(t.chainId, t.payer),
-    byPayee: index().on(t.chainId, t.payee),
+    byPayer: index("external_payments_payer").on(t.chainId, t.payer, t.blockNumber, t.logIndex),
+    byPayee: index("external_payments_payee").on(t.chainId, t.payee, t.blockNumber, t.logIndex),
     feed: index("external_payments_feed").on(t.blockTimestamp, t.chainId, t.blockNumber, t.logIndex),
     tx: index("external_payments_tx").on(t.chainId, t.txHash),
     amount: index("external_payments_amount").on(t.chainId, t.token, t.amount),
@@ -540,7 +544,7 @@ export const railSettlements = onchainTable(
     executorLogIndex: t.integer(),
   }),
   (t) => ({
-    byAuthorizer: index().on(t.chainId, t.authorizer),
+    byAuthorizer: index("rail_settlements_authorizer").on(t.chainId, t.authorizer, t.blockNumber, t.logIndex),
     // search (S254): the time window, the amount, and the two receiving sides of a counterparty prefix. S255: the
     // receiving sides carry block_timestamp after the party, so a busy intake's prefix search checks the window in the
     // index and reads only the window's rows (4M-row synthetic database: 40,000 rows read, 194 ms -> 10,002, 35 ms).
@@ -582,9 +586,9 @@ export const externalRedemptions = onchainTable(
     rootCheck: t.text(),
   }),
   (t) => ({
-    byRoot: index().on(t.chainId, t.rootDelegator),
-    byDelegator: index().on(t.chainId, t.delegator),
-    byDelegate: index().on(t.chainId, t.delegate),
+    byRoot: index("external_redemptions_root_delegator").on(t.chainId, t.rootDelegator, t.blockNumber, t.logIndex),
+    byDelegator: index("external_redemptions_delegator").on(t.chainId, t.delegator, t.blockNumber, t.logIndex),
+    byDelegate: index("external_redemptions_delegate").on(t.chainId, t.delegate, t.blockNumber, t.logIndex),
     tx: index("external_redemptions_tx").on(t.chainId, t.txHash),
     time: index("external_redemptions_time").on(t.chainId, t.blockTimestamp),
   }),
@@ -628,7 +632,7 @@ export const creditLineEvents = onchainTable(
     dueAt: t.bigint(),
     label: t.text().notNull(),
   }),
-  (t) => ({ byAgent: index().on(t.chainId, t.agentId), byParty: index().on(t.chainId, t.party), tx: index("credit_line_events_tx").on(t.chainId, t.txHash) }),
+  (t) => ({ byAgent: index().on(t.chainId, t.agentId), byParty: index("credit_line_events_party").on(t.chainId, t.party, t.blockNumber, t.logIndex), tx: index("credit_line_events_tx").on(t.chainId, t.txHash) }),
 );
 
 /**
@@ -645,7 +649,7 @@ export const feedbacks = onchainTable(
     client: t.hex().notNull(),
     feedbackIndex: t.bigint().notNull(),
   }),
-  (t) => ({ byAgent: index().on(t.chainId, t.agentId), byClient: index().on(t.chainId, t.client) }),
+  (t) => ({ byAgent: index("feedbacks_agent_id").on(t.chainId, t.agentId, t.blockNumber, t.logIndex), byClient: index().on(t.chainId, t.client) }),
 );
 
 /**
