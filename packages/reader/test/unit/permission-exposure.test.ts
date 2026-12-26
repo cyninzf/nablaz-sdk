@@ -143,6 +143,43 @@ describe("a periodic grant mid-period", () => {
   });
 });
 
+describe("one payment recorded twice: PAY_AUTHORIZED when it is set aside, PAY when it is made", () => {
+  const RECORD = "0xf62849f9a0b5bf2913b396098f7c7019b51a820a";
+  const asOf = { block: 700_000_000n, time: S + DAY };
+  const entry = (kindName: string, amount: bigint, n: number, cites: number | null = null) => ({
+    ...use(amount, S + BigInt(n) * 60n, n, kindName),
+    emitter: RECORD,
+    seq: BigInt(n),
+    citesRecord: cites === null ? null : RECORD,
+    citesSubject: cites === null ? null : AG.toLowerCase(),
+    citesSeq: cites === null ? null : BigInt(cites),
+  });
+  const of = (spent: bigint, ...rows: ReturnType<typeof entry>[]) => synth(synthetic({ periodDuration: 0, spent }), rows, asOf);
+
+  it("counts once when the PAY cites its PAY_AUTHORIZED, and both entries are named", () => {
+    const e = of(2_000_000n, entry("PAY", 2_000_000n, 2, 1), entry("PAY_AUTHORIZED", 2_000_000n, 1));
+    expect(e.used).toMatchObject({ amount: "2.00" });
+    expect(e.remaining).toMatchObject({ amount: "8.00" });
+    expect(e.used!.uses).toHaveLength(1);
+    expect(e.used!.uses[0]).toMatchObject({ source: "record entry PAY_AUTHORIZED", cite: { logIndex: 1 }, alsoRecordedAs: [{ source: "record entry PAY", cite: { logIndex: 2 } }] });
+    expect(e.limits[0]!.reference).toMatchObject({ agreesWithUsed: true });
+  });
+  it("several payments out of one amount set aside count once, up to that amount; one that does not fit counts in full", () => {
+    const e = of(5_000_000n, entry("PAY_AUTHORIZED", 2_000_000n, 1), entry("PAY", 500_000n, 2, 1), entry("PAY", 1_500_000n, 3, 1), entry("PAY", 3_000_000n, 4, 1));
+    expect(e.used).toMatchObject({ amount: "5.00" });
+    expect(e.used!.uses.map((u) => u.cite.logIndex)).toEqual([1, 4]);
+  });
+  it("two payments with no citation between them both count, however alike: used is never too low, and the issuer's counter shows a difference", () => {
+    const e = of(2_000_000n, entry("PAY_AUTHORIZED", 2_000_000n, 1), entry("PAY", 2_000_000n, 2));
+    expect(e.used).toMatchObject({ amount: "4.00" });
+    expect(e.limits[0]!.reference).toMatchObject({ agreesWithUsed: false });
+  });
+  it("a PAY citing an entry that is not a counted PAY_AUTHORIZED before it counts in full", () => {
+    expect(of(4_000_000n, entry("PAY", 2_000_000n, 1), entry("PAY", 2_000_000n, 2, 1)).used).toMatchObject({ amount: "4.00" });
+    expect(of(4_000_000n, entry("PAY", 2_000_000n, 1, 2), entry("PAY_AUTHORIZED", 2_000_000n, 2)).used).toMatchObject({ amount: "4.00" });
+  });
+});
+
 describe("a revoked grant", () => {
   const T = S + 2n * DAY;
   const rows = [use(4_000_000n, S + 3600n, 1), row({ kindName: "GRANT_REVOKED", block: "600000009", time: String(T), tx: `0x${"09".padStart(64, "0")}`, logIndex: 9, writerAuth: GID, policyHash: PH })];
