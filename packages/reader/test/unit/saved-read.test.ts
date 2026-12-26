@@ -22,9 +22,10 @@ import { getAddress, type Hex } from "viem";
 import fx from "../fixtures/s257-permission-terms.json";
 import ux from "../fixtures/s261-permission-exposure.json";
 import ow from "../fixtures/s261-offchain-writer.json";
+import testRead from "../fixtures/test-account-read.json";
 import * as s from "../../ponder.schema.ts";
 import { CHAINS } from "../../src/chains.ts";
-import { NOT_DETERMINABLE } from "../../src/api/read.ts";
+import { NOT_DETERMINABLE, type Fact } from "../../src/api/read.ts";
 import {
   ALSO_CITES_POLICY,
   ENTRY_NO_PERIOD,
@@ -59,6 +60,8 @@ import {
   STORAGE_MISSING,
   WRITE_NOT_SET_UP,
   NETWORK_NOT_READ,
+  buildSavedRead,
+  citedPermission,
   epochOfUtc,
   jcs,
   parseSavedReadRequest,
@@ -231,6 +234,37 @@ describe("the request", () => {
   it("JCS: members sorted, no whitespace; the same value gives the same bytes whatever its key order", () => {
     expect(jcs({ b: [1, "x", null, true], a: { d: 2, c: "é" } })).toBe('{"a":{"c":"é","d":2},"b":[1,"x",null,true]}');
     expect(jcs({ z: 1, a: 2 })).toBe(jcs({ a: 2, z: 1 }));
+  });
+});
+
+describe("money that went back to the account", () => {
+  // NablaZ's test account, as GET /read served it (test/fixtures/test-account-read.json): its VAULT_SWEPT entry names the
+  // grant in writerAuth, as its PAY_AUTHORIZED does, and carries no policy hash.
+  const facts = testRead.facts.map((f, i) => ({ ...f, cite: { ...f.cite, time: String(sec("2026-10-26T00:00:00Z") + BigInt(i * 60)) } })) as unknown as Fact[];
+  const grant = facts.find((f) => (f.terms as any).kindName === "GRANT_SET")!.terms as Record<string, string>;
+  const statement = async (fs: Fact[]) => {
+    const r = await buildSavedRead({
+      request: parseSavedReadRequest({ subject: testRead.subject, kind: "statement", from: "2026-10-01T00:00:00Z", to: "2026-11-01T00:00:00Z" }) as never,
+      now: sec("2026-12-26T00:00:00Z"),
+      networks: [{ chainId: 42161, name: "arbitrum", ok: true, checkpoint: { block: "1", time: String(sec("2026-12-26T00:00:00Z")) }, body: { facts: fs } }] as never,
+      writerLast: async () => null,
+    });
+    if ("error" in r) throw new Error(r.error);
+    return r.doc as any;
+  };
+  const swept = facts.find((f) => (f.terms as any).kindName === "VAULT_SWEPT")!;
+
+  it("the entry that returns it is listed under the permission it names, with the payment it undoes", async () => {
+    expect(citedPermission(swept)).toEqual({ status: "cited", kind: "nablaz-grant", id: grant.writerAuth, field: "terms.writerAuth", chainId: 42161 });
+    const doc = await statement(facts);
+    const group = doc.groups.find((g: any) => g.permission.id === grant.writerAuth);
+    expect(group.actions).toContain(`a:42161:${swept.cite.tx}:${swept.cite.logIndex}:nablaz:record`);
+    // Only the account's opening is under no permission.
+    expect(doc.counts).toMatchObject({ actions: 5, groups: 1, notDeterminable: 1 });
+  });
+  it("one that names no permission stays under none", async () => {
+    const unnamed = { ...swept, terms: { ...swept.terms, writerAuth: `0x${"0".repeat(64)}` } } as Fact;
+    expect(citedPermission(unnamed)).toEqual({ status: NOT_DETERMINABLE, reason: NO_PERMISSION });
   });
 });
 
