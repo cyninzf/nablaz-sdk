@@ -95,16 +95,18 @@ paid under that permission. The evidence is NablaZ's own fork tests on Arbitrum 
 and 69,700,000.
 
 **Scope.** R11 covers redemptions through DelegationManager `0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3`. The list
-has rows for Arbitrum One (42161) and Base (8453).
+has rows for Arbitrum One (42161), Base (8453), Polygon (137) and Linea (59144).
 
-**Known limit** (S254 ruling 5): Polygon (137), OP Mainnet (10) and Linea (59144). The reader indexes this manager
-on all three, but there is no verified-account list on this chain yet; at most "possible" and no terms. No rows are
-to be added. In the code, every root on these chains fails as "the account's code is not on the verified list". Its
+**Known limit:** OP Mainnet (10). The reader indexes this manager there, but lists no account code and no token on it.
+Every root there fails as "the account's code is not on the verified list", with no account and no token read. Its
 Transfers are therefore `unverified-root`, below `possible`. Its redemptions carry no terms and read (c).
 
 **The list** (`packages/reader/src/verified-delegators.ts`). It names code, not accounts. These are the MetaMask
 Delegation Framework v1.3.0 implementations. Each reports `VERSION()` = `1.3.0` and `delegationManager()` = the
-manager above. All were re-read in S253 at 532,800,000 and 69,700,000, and at the head.
+manager above. Those of Arbitrum One and Base were re-read in S253 at 532,800,000 and 69,700,000, and at the head; those
+of Polygon and Linea were read on 2026-12-26. Polygon's and Linea's code is Arbitrum One's but for its two immutables, the
+chain id and the EIP-712 domain separator over it. Its source is verified on Sourcify on each chain and is byte for byte
+Arbitrum One's: `src/EIP7702/EIP7702StatelessDeleGator.sol`, `src/HybridDeleGator.sol`, `src/MultiSigDeleGator.sol`.
 
 | Chain | Name | Implementation | Runtime code hash | Pointer |
 |---|---|---|---|---|
@@ -114,6 +116,12 @@ manager above. All were re-read in S253 at 532,800,000 and 69,700,000, and at th
 | 8453 | EIP7702StatelessDeleGator | `0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B` | `0x6af675ac126c441bec5d5013da3331a52e7465fc0d5a662a8708a9f33ce497ba` | EIP-7702 designator |
 | 8453 | HybridDeleGator | `0x48dBe696A4D990079e039489bA2053B36E8FFEC4` | `0x0d4c08ee7b169e8f4b5e6fe81f03395f6887a3952c0fd6139efd5cf7a14b4a85` | ERC-1967 slot |
 | 8453 | MultiSigDeleGator | `0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7` | `0x89a7e11b8eb1d04d947ea51264132374220dec4aee17ad296bab8227583dd70c` | ERC-1967 slot |
+| 137 | EIP7702StatelessDeleGator | `0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B` | `0x0a0b90e8b2bb4701283c0b44939f18a5292af9ab58e0f1f4a3413fdbdbebcc35` | EIP-7702 designator |
+| 137 | HybridDeleGator | `0x48dBe696A4D990079e039489bA2053B36E8FFEC4` | `0xd8b4fd0fcd44ec79c86d8421ca79950e4d2e2b9a3e0b40b258d5d90d03fabef1` | ERC-1967 slot |
+| 137 | MultiSigDeleGator | `0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7` | `0x265a74833dc3134f5498b87f4e00bd72703c439530045703d84a50c41b5b4b18` | ERC-1967 slot |
+| 59144 | EIP7702StatelessDeleGator | `0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B` | `0xeef4fc75d341d7b9b0ae6748cb847a4e6558f34e0d9f441b636c39e82b9a6082` | EIP-7702 designator |
+| 59144 | HybridDeleGator | `0x48dBe696A4D990079e039489bA2053B36E8FFEC4` | `0x58abdb5dd3ec23a6576e7cc12d745befc09f06cc5a52ea7c613461ef4c63891d` | ERC-1967 slot |
+| 59144 | MultiSigDeleGator | `0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7` | `0x92726c725a1e71541b3998f9bfa596c1e5b04914aa596ea448af86a01333d92d` | ERC-1967 slot |
 
 Pinned proxy, the only proxy shape seen as a root: 163 bytes with runtime code hash
 `0x8678a7d794f76a790255c0db52d6276dc7259cc7a211426bca106e5ebb4b1ddf`. It was seen on Base at root
