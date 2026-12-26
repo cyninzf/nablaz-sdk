@@ -65,11 +65,17 @@ import { nablaGrantExposure } from "./permission-exposure";
 import { RPC_VAR } from "../oneliners";
 import { GRANT_NO_NABLA, allNotRead, grantTerms as grantTermsOf, type GrantReads, type GrantView, type PermissionTerms, type ReadBlockIn, type TermsContext } from "./permission-terms";
 import {
+  READ_C_SHARE_NOT_COMPUTED,
+  READ_FIRST_PAGE,
+  READ_SOURCES_NOT_CHECKED,
   READ_STATEMENT_TIMEOUT_MS,
   READ_TIMEOUT_ERROR,
   READ_TIMEOUT_HEADER,
   READ_TIMEOUT_MARK,
   READ_TOTALS_STOPPED,
+  READ_TOTALS_STOPPED_PAGE,
+  READ_WHOLE_MAX_FACTS,
+  countUpToSql,
   cut,
   groupsOf,
   groupsSql,
@@ -79,6 +85,8 @@ import {
   pageRowsOf,
   pageSql,
   parseReadPaging,
+  partFields,
+  readFirstPageEnabled,
   timeoutSql,
   totalsOf,
   totalsSql,
@@ -595,6 +603,8 @@ class ReadStopped extends Error {}
 
 /** What a read adds to its facts: the totals (null when stopped on a no-limit read), and the page when paged. */
 type ReadExtras = { totals: Totals | null; page: { rows: PageRow[]; next: string | null; groups: PageGroup[] | null } | null };
+/** The same, with the paging it was read with; `large`: a page of a record over READ_WHOLE_MAX_FACTS, or not counted; `parts`: it carries partFields. */
+type ReadParts = ReadExtras & { paging: ReadPaging | null; large: boolean; parts: boolean };
 
 /**
  * The totals statement and, when paged, the page's and its groups' statements: one transaction on one connection of
@@ -603,19 +613,10 @@ type ReadExtras = { totals: Totals | null; page: { rows: PageRow[]; next: string
  * totals null.
  */
 async function readExtras(scope: ReadScope, paging: ReadPaging | null): Promise<ReadExtras> {
-  const schema = (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD?.schema;
-  if (schema === undefined) throw new Error("no Ponder schema for the totals statement");
-  // Ponder types its read-only handle without transaction(); at run time it is drizzle's own (as GET /search, S255).
-  const tdb = db as typeof db & { transaction: <T>(f: (tx: typeof db) => Promise<T>) => Promise<T> };
   try {
-    return await tdb.transaction(async (tx) => {
-      const q = async (s: string) => (await tx.execute(sql.raw(s))).rows as Record<string, unknown>[];
-      await tx.execute(sql.raw(timeoutSql(READ_STATEMENT_TIMEOUT_MS)));
+    return await underLimit(async (q, schema) => {
       const totals = totalsOf(scope.chainId, await q(totalsSql(schema, scope)));
-      if (!paging) return { totals, page: null };
-      const { rows, next } = cut(pageRowsOf(await q(pageSql(schema, scope, paging))), paging);
-      const gs = groupsSql(schema, scope, paging, rows);
-      return { totals, page: { rows, next, groups: gs === null ? null : groupsOf(scope.chainId, paging, rows, await q(gs)) } };
+      return { totals, page: paging ? await pageOf(q, schema, scope, paging) : null };
     });
   } catch (e) {
     if (!isStatementTimeout(e)) throw e;
@@ -623,6 +624,51 @@ async function readExtras(scope: ReadScope, paging: ReadPaging | null): Promise<
     return { totals: null, page: null };
   }
 }
+
+type Query = (s: string) => Promise<Record<string, unknown>[]>;
+
+/** `f`'s statements in one read-only transaction, each under READ_STATEMENT_TIMEOUT_MS. */
+function underLimit<T>(f: (q: Query, schema: string) => Promise<T>): Promise<T> {
+  const schema = (globalThis as { PONDER_NAMESPACE_BUILD?: { schema: string } }).PONDER_NAMESPACE_BUILD?.schema;
+  if (schema === undefined) throw new Error("no Ponder schema for the totals statement");
+  // Ponder types its read-only handle without transaction(); at run time it is drizzle's own (as GET /search, S255).
+  const tdb = db as typeof db & { transaction: <R>(f: (tx: typeof db) => Promise<R>) => Promise<R> };
+  return tdb.transaction(async (tx) => {
+    await tx.execute(sql.raw(timeoutSql(READ_STATEMENT_TIMEOUT_MS)));
+    return f(async (s) => (await tx.execute(sql.raw(s))).rows as Record<string, unknown>[], schema);
+  });
+}
+
+/** One page: its rows, the cursor after them and, when grouped, its groups. */
+async function pageOf(q: Query, schema: string, scope: ReadScope, paging: ReadPaging, large = false): Promise<NonNullable<ReadExtras["page"]>> {
+  const { rows, next } = cut(pageRowsOf(await q(pageSql(schema, scope, paging, large))), paging);
+  const gs = groupsSql(schema, scope, paging, rows);
+  return { rows, next, groups: gs === null ? null : groupsOf(scope.chainId, paging, rows, await q(gs)) };
+}
+
+/**
+ * What GET /read/:chainId/:id reads beside its facts. Switch off (readFirstPageEnabled): readExtras. On: a read with no
+ * `limit` becomes its first page when the record holds more than READ_WHOLE_MAX_FACTS facts or can't be counted in time,
+ * and a page no longer needs the totals: each is read in a transaction of its own.
+ */
+async function readParts(scope: ReadScope, paging: ReadPaging | null): Promise<ReadParts> {
+  if (!readFirstPageEnabled()) return { ...(await readExtras(scope, paging)), paging, large: false, parts: false };
+  const stopped = (e: unknown) => {
+    if (!isStatementTimeout(e)) throw e;
+    return null;
+  };
+  const { totals } = await readExtras(scope, null);
+  const held = totals?.facts ?? (paging === null ? await underLimit(async (q, schema) => Number((await q(countUpToSql(schema, scope, READ_WHOLE_MAX_FACTS)))[0]!.n)).catch(stopped) : null);
+  const large = held === null || held > READ_WHOLE_MAX_FACTS;
+  if (paging === null && !large) return { totals, page: null, paging, large, parts: false };
+  const p = paging ?? READ_FIRST_PAGE;
+  const page = await underLimit((q, schema) => pageOf(q, schema, scope, p, large)).catch(stopped);
+  if (page === null) throw new ReadStopped();
+  return { totals, page, paging: p, large, parts: true };
+}
+
+/** A page's first fields while the switch is on (src/api/read-page.ts partFields); none otherwise. */
+const partOf = (x: ReadParts, path: string) => (x.parts && x.page && x.paging ? partFields({ path, paging: x.paging, shown: x.page.rows.length, total: x.totals?.facts ?? null, next: x.page.next }) : {});
 
 /** The answer to a paged read stopped by its limit: 503, marked for the front (READ_TIMEOUT_HEADER). */
 const readStoppedBody = () => ({ status: 503 as const, body: { error: READ_TIMEOUT_ERROR }, headers: { [READ_TIMEOUT_HEADER]: READ_TIMEOUT_MARK } });
@@ -796,8 +842,17 @@ async function eventPermissionsOf(events: { permissionRowId: string }[], perms: 
  */
 async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, paging: ReadPaging | null, readTime: bigint | null = null) {
   const chainId = chain.chainId;
+  let x: ReadParts;
+  try {
+    x = await readParts({ door: "key", chainId, subject: ref }, paging);
+  } catch (e) {
+    if (e instanceof ReadStopped) return readStoppedBody();
+    throw e;
+  }
+  // A page of a very large record: its own entries, and the ones the signers are read from.
+  const some = x.large && x.page ? or(inArray(recordEntries.id, x.page.rows.map((r) => r.id)), eq(recordEntries.kindName, "KEY_SET_CHANGED")) : undefined;
   const [records, signerRows, verifiers] = await Promise.all([
-    db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, ref))),
+    db.select().from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, ref), some)),
     db.select().from(subjectSigners).where(and(eq(subjectSigners.chainId, chainId), eq(subjectSigners.subject, ref))),
     db.select().from(recordVerifiers).where(eq(recordVerifiers.chainId, chainId)),
   ]);
@@ -807,24 +862,17 @@ async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, 
     notes.push(`signers: ${signers.reason}`);
     if (signerRows.length > 0) return { status: 422 as const, body: { error: signers.reason, subject: ref, chainId } };
   }
-  let x: ReadExtras;
-  try {
-    x = await readExtras({ door: "key", chainId, subject: ref }, paging);
-  } catch (e) {
-    if (e instanceof ReadStopped) return readStoppedBody();
-    throw e;
-  }
-  const cites = await resolveCites(chainId, records, checkedCiteEmitters(chain));
+  const cites = await resolveCites(chainId, x.large && x.page ? records.filter((r) => x.page!.rows.some((p) => p.id === r.id)) : records, checkedCiteEmitters(chain));
   // P4: a key or set subject's GRANT_SET has no account mandate to read: its terms are "not read", with the reason.
   const keyTerms = (rows: typeof records) => termsContextOf(chain, (publicClients as Record<string, PublicClient>)[chain.name]!, { number: asOfBlock, time: readTime }, rows, []);
   if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(await rangeNoteV3(chain, asOfBlock));
-  if (x.totals === null) notes.push(READ_TOTALS_STOPPED);
+  if (x.totals === null) notes.push(x.page ? READ_TOTALS_STOPPED_PAGE : READ_TOTALS_STOPPED);
   if (x.page) {
     const onPage = new Set(x.page.rows.map((r) => r.id));
     const mine = records.filter((r) => onPage.has(r.id));
     const built = new Map(recordFacts(mine, null, cites, await keyTerms(mine)).map((f, i) => [`record_entries:${mine[i]!.id}`, f] as const));
     const facts = inPageOrder(x.page.rows, built);
-    return { status: 200 as const, body: { subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, totals: x.totals, signers: signers.displayable ? signers : null, facts: withUtc(withOwnParties(chainId, facts, ref)), ...pageFields(x), notes } };
+    return { status: 200 as const, body: { ...partOf(x, `/read/${chainId}/${ref}`), subject: ref, subjectForm: "key-or-set" as const, chainId, asOfBlock, totals: x.totals, signers: signers.displayable ? signers : null, facts: withUtc(withOwnParties(chainId, facts, ref)), ...pageFields(x), notes } };
   }
   const facts = recordFacts(records, null, cites, await keyTerms(records)).sort((x, y) =>
     BigInt(x.cite.block) === BigInt(y.cite.block) ? x.cite.logIndex - y.cite.logIndex : BigInt(x.cite.block) < BigInt(y.cite.block) ? -1 : 1,
@@ -916,9 +964,9 @@ app.get("/read/:chainId/:address", async (c) => {
   // S256: totals (SQL) and, on ?limit, the page's rows (src/api/read-page.ts). `full`: the subject-level blocks
   // (selfDealing, exposure, cShare, authorityEpoch, the source notes) are computed, on a no-limit read and on a first
   // page. A later page (`narrow`) reads only its own rows.
-  let x: ReadExtras;
+  let x: ReadParts;
   try {
-    x = await readExtras({ door: "address", chainId, subject: a, feedbackAgentIds: registry !== null && transfersFromBlock !== null ? agentIds : null }, paging);
+    x = await readParts({ door: "address", chainId, subject: a, feedbackAgentIds: registry !== null && transfersFromBlock !== null ? agentIds : null }, paging);
   } catch (e) {
     if (e instanceof ReadStopped) {
       const s = readStoppedBody();
@@ -927,8 +975,11 @@ app.get("/read/:chainId/:address", async (c) => {
     throw e;
   }
   const page = x.page;
-  const full = page === null || (paging !== null && paging.cursor === null);
-  const narrow = !full;
+  const full = page === null || (x.paging !== null && x.paging.cursor === null);
+  // A first page of a very large record reads its own rows only, as a later page does (`large`): a figure that needs every
+  // row comes from the totals, or is said not to be computed.
+  const large = x.large && page !== null;
+  const narrow = !full || large;
   const sel = page ? idsByTable(page.rows) : null;
   // A later page's own rows of a table ("-" matches no id: a table with none on the page reads nothing).
   const within = (t: ReadTable, col: Parameters<typeof inArray>[0]) => (narrow ? inArray(col, sel!.get(t) ?? ["-"]) : undefined);
@@ -943,7 +994,7 @@ app.get("/read/:chainId/:address", async (c) => {
     .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a), acct0 ? undefined : within("record_entries", recordEntries.id)));
   // R5 (#381): NablaRecordV3 AuthorityEpochAdvanced about this address, if any (a V3 chain only).
   const epochRows = chain.nabla.NablaRecordV3 && full ? await db.select().from(authorityEpochs).where(and(eq(authorityEpochs.chainId, chainId), eq(authorityEpochs.subject, a))) : [];
-  const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a), within("vault_payments", vaultPayments.id)));
+  const vpay = await db.select().from(vaultPayments).where(and(eq(vaultPayments.chainId, chainId), eq(vaultPayments.account, a), full && acct0 ? undefined : within("vault_payments", vaultPayments.id)));
   const perms = await db
     .select()
     .from(externalPermissions)
@@ -997,7 +1048,7 @@ app.get("/read/:chainId/:address", async (c) => {
     if (nabla.shape === "c" && full) notes.push(`NablaZ label for ${subject}: ${nabla.label} (${nabla.reason})`);
     // S251: each own entry and vault payment takes the label as it stood at its own log (nablaLabelAt), not this one.
     // S256: on a later page, only the page's own rows are labelled (each label is read at its own row).
-    nablaAt = await labelHistoryOf(client, chain, a, records, canonicalMandateCodeHashes, [...(narrow ? onPage("record_entries", records) : records).filter((r) => lc(r.writer) === lc(r.subject)), ...vpay]);
+    nablaAt = await labelHistoryOf(client, chain, a, records, canonicalMandateCodeHashes, [...(narrow ? onPage("record_entries", records) : records).filter((r) => lc(r.writer) === lc(r.subject)), ...(large ? onPage("vault_payments", vpay) : vpay)]);
 
     // S256: the subject-level blocks, on a no-limit read and a first page only.
     if (full) {
@@ -1247,11 +1298,12 @@ app.get("/read/:chainId/:address", async (c) => {
   // S240: the record sources are noted one per source (./record-coverage), so the merged "record" note below is
   // suppressed and the per-source notes take its place, first among the NablaZ notes.
   const nablaIndexed = hasNabla(chain) && sourcesOn().has("nabla");
+  const emitters = large && full && !acct0 ? await db.selectDistinct({ emitter: recordEntries.emitter }).from(recordEntries).where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.subject, a))) : records;
   // Read only when a V3 note can be written: the subject has no V3 entry (one eth_getCode, cached per bound).
-  const v3Deployment = full && nablaIndexed && chain.nabla.NablaRecordV3 && !records.some((r) => lc(r.emitter) === lc(chain.nabla.NablaRecordV3!)) ? await v3DeploymentAt(chain, asOfBlock) : undefined;
+  const v3Deployment = full && nablaIndexed && chain.nabla.NablaRecordV3 && !emitters.some((r) => lc(r.emitter) === lc(chain.nabla.NablaRecordV3!)) ? await v3DeploymentAt(chain, asOfBlock) : undefined;
   const recordNotes = nablaIndexed && full
     ? recordCoverageNotes(
-        records,
+        emitters,
         recordSources({
           NablaRecord: chain.nabla.NablaRecord!,
           NablaRecordV2: chain.nabla.NablaRecordV2,
@@ -1264,9 +1316,11 @@ app.get("/read/:chainId/:address", async (c) => {
         }),
       )
     : [];
+  // Facts by source: from the rows read, or, when only a page's were, from the totals.
+  const heldBy = (n: number, ...sources: string[]) => (large ? sources.reduce((sum, k) => sum + (x.totals?.bySource[k] ?? 0), 0) : n);
   notes.push(
     ...recordNotes,
-    ...(!full ? [] : emptySourceNotes({
+    ...(!full ? [] : large && x.totals === null ? [READ_SOURCES_NOT_CHECKED] : emptySourceNotes({
       chainId,
       hasNabla: hasNabla(chain),
       indexed: sourcesOn(),
@@ -1285,14 +1339,14 @@ app.get("/read/:chainId/:address", async (c) => {
           .map(([key]) => key),
       ),
       counts: {
-        record: nablaIndexed ? 1 : records.length, // per source in recordNotes
-        vault_payment: vpay.length,
-        spm: perms.filter((p) => p.source === "spm").length + pays.filter((p) => p.source === "spm").length,
-        dm: reds.length,
-        credit: credit.length,
+        record: nablaIndexed ? 1 : heldBy(records.length, "nablaz:record"), // per source in recordNotes
+        vault_payment: heldBy(vpay.length, "nablaz:vault_payment"),
+        spm: heldBy(perms.filter((p) => p.source === "spm").length + pays.filter((p) => p.source === "spm").length, "coinbase:spend_permission", "coinbase:spend_permission_payment"),
+        dm: heldBy(reds.length, "metamask:redemption"),
+        credit: heldBy(credit.length, "agent_credit_lines"),
         agent_wallet: agentIds.length,
-        feedback: fbs.length,
-        rail: rails.length,
+        feedback: heldBy(fbs.length, "erc8004:feedback_grounding"),
+        rail: heldBy(rails.length, "eip3009:authorized_transfer"),
       },
       ranges: {
         record: range(nablaStart(chain)),
@@ -1307,11 +1361,12 @@ app.get("/read/:chainId/:address", async (c) => {
     })),
     ...notDeterminableNotes(facts),
   );
-  if (x.totals === null) notes.push(READ_TOTALS_STOPPED);
+  if (x.totals === null) notes.push(page ? READ_TOTALS_STOPPED_PAGE : READ_TOTALS_STOPPED);
+  if (large && full) notes.push(READ_C_SHARE_NOT_COMPUTED);
 
   // R-S190-3: per token, the payment facts in this read labelled (c), over all payment facts.
   // A first page's cShare is the whole read's: every payment fact, built for it (each later page carries none).
-  const cShareOut = full ? { chainId, asOfBlock: asOfBlock.toString(), byToken: cShare(page ? [...vaultPaymentFacts(vpay, nablaAt ?? nabla), ...paymentFacts(pays, permById)] : facts) } : null;
+  const cShareOut = full && !large ? { chainId, asOfBlock: asOfBlock.toString(), byToken: cShare(page ? [...vaultPaymentFacts(vpay, nablaAt ?? nabla), ...paymentFacts(pays, permById)] : facts) } : null;
   const epochOut = full ? authorityEpochView(epochRows) : null;
   const subjectLevel = { selfDealing: selfDealingOut, exposure: exposureOut, cShare: cShareOut, ...(epochOut ? { authorityEpoch: epochOut } : {}) };
   // No limit: today's answer, unchanged, with totals last. A page: totals first, then its facts, next and groups, the
@@ -1320,7 +1375,7 @@ app.get("/read/:chainId/:address", async (c) => {
   // party; any other answer unchanged.
   const served = withUtc(withOwnParties(chainId, facts, subject));
   const out0 = page
-    ? { subject, chainId, asOfBlock, totals: x.totals, facts: served, ...pageFields(x), ...(full ? subjectLevel : {}), notes }
+    ? { ...partOf(x, `/read/${chainId}/${subject}`), subject, chainId, asOfBlock, totals: x.totals, facts: served, ...pageFields(x), ...(full ? subjectLevel : {}), notes }
     : { subject, chainId, asOfBlock, facts: served, ...subjectLevel, notes, totals: x.totals };
   const out = withOwnSubject(chainId, out0);
   if (datedRequested(c.req.header(SERVE_HEADER))) {
@@ -1400,17 +1455,21 @@ app.post(
     if (held > SAVED_READ_MAX_FACTS) return c.json({ error: SAVED_READ_RECORD_TOO_LARGE }, 413);
   }
   const now = BigInt(Math.floor(Date.now() / 1000));
+  let part = false;
   const networks: NetworkRead[] = await Promise.all(
     chains.map(async (ch): Promise<NetworkRead> => {
       const r = await app.request(new URL(`/read/${ch.chainId}/${subject}`, c.req.url).toString(), { headers: { [SERVE_HEADER]: SERVE_DATED } });
       const text = await r.text();
       if (r.status !== 200) return { chainId: ch.chainId, name: ch.name, ok: false, reason: `GET /read answered ${r.status}: ${text.slice(0, 300)}` };
-      const b = JSON.parse(text) as { asOf?: string; asOfBlock: string; facts: Fact[]; exposure?: unknown; notes?: string[]; signers?: unknown; authorityEpoch?: unknown; ownSubject?: unknown };
+      const b = JSON.parse(text) as { partial?: boolean; asOf?: string; asOfBlock: string; facts: Fact[]; exposure?: unknown; notes?: string[]; signers?: unknown; authorityEpoch?: unknown; ownSubject?: unknown };
+      // A page is not the record (src/api/read-page.ts partFields): nothing is ever saved from one.
+      if (b.partial === true) part = true;
       const time = typeof b.asOf === "string" ? epochOfUtc(b.asOf) : null;
       if (time === null) return { chainId: ch.chainId, name: ch.name, ok: false, reason: "GET /read gave no checkpoint time" };
       return { chainId: ch.chainId, name: ch.name, ok: true, checkpoint: { block: String(b.asOfBlock), time: time.toString() }, body: { facts: b.facts, exposure: b.exposure, notes: b.notes, signers: b.signers, authorityEpoch: b.authorityEpoch, ownSubject: b.ownSubject } };
     }),
   );
+  if (part) return c.json({ error: SAVED_READ_RECORD_TOO_LARGE }, 413);
   const writerLast = async (chainId: number, record: string, writer: string) => {
     const [r] = await db
       .select()

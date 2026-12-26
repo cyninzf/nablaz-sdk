@@ -88,7 +88,7 @@ describe("S256 paging at the front", () => {
     }
   });
   it("read_subject: an answer that is only a part says so in its first line, with how to read on", async () => {
-    const line = (o: object) => partLine({ facts: [], ...o });
+    const line = (o: Parameters<typeof partLine>[0]) => partLine(o);
     expect(line({})).toBe("");
     expect(line({ partial: false, total: 45, shown: 45, next: null })).toBe("");
     expect(line({ partial: true, total: 10001, shown: 200, next: "abc", nextPage: "/read/8453/0x1?limit=200&cursor=abc" })).toBe(

@@ -83,6 +83,39 @@ llms.txt example) reads what it read before. `read-page.test.ts` holds it byte f
 `47e44682`) to the same four fixtures, captured with the same harness, are pinned by sha256, and the new answer with
 the two additions taken out, serialized as the reader serializes, must hash the same.
 
+## A very large record: the first page, which says it is a part
+
+Off unless `NABLAZ_READ_FIRST_PAGE` is exactly `on`; off, every answer is as above. On:
+
+- **A read without `limit` whose record holds more than 10,000 facts is answered with its first page** (200 facts,
+  oldest first), status 200. So is one whose facts can't be counted within the time limit. A support-agent business with
+  a statement per closed ticket reaches this size, as does an address that many permissions name.
+- **A record of 10,000 facts or fewer is served whole**, byte for byte as with the switch off, with none of the fields below.
+- **Every page starts with these fields**, whether the reader chose to page or `limit` asked for it (after `current` and
+  `asOf` on a dated answer):
+
+  | Field | Meaning |
+  |---|---|
+  | `partial` | `true`: this is not the whole record. The last page says `true` too. `false` only on a first page that holds everything |
+  | `partialNote` | the same in words |
+  | `total` | how many facts the record holds, or `null` when that was not computed |
+  | `totalNote` | only when `total` is `null`: why |
+  | `shown` | how many facts this page holds |
+  | `nextPage` | the next page: a path on the host that answered, with this page's limit, group and permission; `null` when there is none |
+
+  ```json
+  { "partial": true,
+    "partialNote": "This is not the whole record: it holds 200 of 10001 facts, oldest first. Read on at nextPage, until it is null.",
+    "total": 10001, "shown": 200, "nextPage": "/read/8453/0x…?limit=200&cursor=…", "subject": "0x…", … }
+  ```
+- **To read it all**, ask for `nextPage` until it is `null` and put the `facts` end to end: no gap and no duplicate.
+- **A page of such a record reads its own rows only.** `cShare` is then `null`, with a note, since it needs every payment.
+  A NablaZ account's `exposure` and `selfDealing` are still of its whole record. When the totals were stopped the page is
+  served, `totals` is `null`, and no source is said to hold nothing. A page whose own statement is stopped is the marked 503.
+- **A saved read is never made from a page**: it is refused as too large (`saved-read.md`).
+- **`read_subject`** adds to its first line `ONLY A PART OF THE RECORD`, how much of it, and the `limit` and `cursor` to go on with.
+- The tx door is unchanged: one transaction's facts, paged only when `limit` asks.
+
 ## Time limits (as GET /search's, S255)
 
 The totals statement, the page's and the groups' run in one transaction on one connection, each under `SET LOCAL

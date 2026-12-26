@@ -67,6 +67,12 @@ never from the clock. Over HTTP the same body comes back with status 200 and the
 and `nablaz-as-of`. When you relay a dated read, say that it is not current and give its `asOf`. Never present it as
 the address's current state. Facts after `asOf` are not in it. A body without `"current": false` is current.
 
+**A part is not the record.** The answer for a record of more than 10,000 facts, or for a call with `limit`, can be one
+page. The body then starts with `"partial": true`, and the first part adds `ONLY A PART OF THE RECORD` with how many facts
+of how many it holds. Say so when you relay it, and never count, sum or conclude "nothing else" from it. To read on, call
+again with the `limit` and `cursor` the first part gives (over HTTP: the path in `nextPage`) until there is no next page.
+`total` is the number of facts in the whole record, or `null` when it was not computed.
+
 The error results (`packages/mcp/src/server.ts`):
 
 - While the reader has no settled checkpoint to date a read from (a fresh index still backfilling, or one

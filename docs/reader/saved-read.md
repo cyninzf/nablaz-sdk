@@ -39,6 +39,7 @@ Off unless `NABLAZ_SAVED_READ=on`; storage is `migrations/s261-0001-saved-reads.
   |---|---|---|
   | Saves at once | 2 | 429, `retry-after: 10` |
   | Facts in the record a save reads (all its networks, any date) | 10,000, or a count that takes over 3 s | 413, before the record is loaded |
+  | A read that is only a page of the record (`read-paging.md`) | none | 413: nothing is saved from a part |
   | One document | 10,000,000 bytes | 413 |
   | New documents a UTC day from one address | 20,000,000 bytes | 429, `retry-after` to 00:00 UTC |
   | New documents a UTC day | 200,000,000 bytes | 429, `retry-after` to 00:00 UTC, and one alert to Sentry that day |

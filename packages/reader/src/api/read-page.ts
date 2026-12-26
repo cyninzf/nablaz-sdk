@@ -30,6 +30,13 @@
 // page. Totals stopped on a no-limit read leave the facts served as before, with `totals` null and READ_TOTALS_STOPPED in
 // the notes: the facts themselves were never bounded and are not now.
 
+//
+// A very large record (READ_FIRST_PAGE_ENV, off unless exactly "on"). A read asked for without `limit` whose record holds
+// more than READ_WHOLE_MAX_FACTS facts, or can't be counted in time, is answered with its first page. That answer, and
+// every page while the switch is on, starts with partFields: whether it is a part, the total or that it was not
+// computed, and the address of the next page. A record of READ_WHOLE_MAX_FACTS or fewer is served whole, unchanged. A
+// page of a large record reads its own rows only, and is served also when the totals were stopped.
+
 import { getAddress, type Hex } from "viem";
 import { STANDARD_TOKENS } from "../standard-tokens";
 import { utcOf } from "./utc";
@@ -49,6 +56,15 @@ export const READ_TIMEOUT_MARK = "timeout";
 export const READ_TIMEOUT_ERROR = `this read took too long (more than ${READ_STATEMENT_TIMEOUT_MS / 1000} s) and was stopped before it finished, so no page is served: ask again, or a smaller limit`;
 /** On a no-limit read whose totals statement was stopped: the facts are served, the totals are not. */
 export const READ_TOTALS_STOPPED = `totals: not computed (the statement took more than ${READ_STATEMENT_TIMEOUT_MS / 1000} s and was stopped); the facts below are complete`;
+export const READ_FIRST_PAGE_ENV = "NABLAZ_READ_FIRST_PAGE";
+export const readFirstPageEnabled = (env: Record<string, string | undefined> = process.env) => env[READ_FIRST_PAGE_ENV] === "on";
+/** The most facts a read without `limit` serves whole, with the switch on. */
+export const READ_WHOLE_MAX_FACTS = 10_000;
+const READ_TOTAL_NOT_COMPUTED = `not computed: counting took more than ${READ_STATEMENT_TIMEOUT_MS / 1000} s and was stopped`;
+/** READ_TOTALS_STOPPED's words on a page: its facts are never said to be complete. */
+export const READ_TOTALS_STOPPED_PAGE = `totals: ${READ_TOTAL_NOT_COMPUTED}`;
+export const READ_C_SHARE_NOT_COMPUTED = "cShare: not computed on a page of a very large record";
+export const READ_SOURCES_NOT_CHECKED = "which sources hold nothing about this address was not checked, since the totals were not computed";
 /** totals.byPermission and totals.byToken list at most this many, largest first; the full number is beside them. */
 export const TOTALS_MAX_LISTED = 50;
 
@@ -219,7 +235,7 @@ const ARMS: Arm[] = [
 export const KIND_OF_TABLE: Record<ReadTable, ReadKind> = Object.fromEntries(ARMS.map((a) => [a.table, a.kind])) as Record<ReadTable, ReadKind>;
 
 /** The rows of every fact the read covers, one per fact, with the columns totals and paging use. */
-export function factRowsSql(schema: string, s: ReadScope): string {
+export function factRowsSql(schema: string, s: ReadScope, wrap: (arm: string, rank: number) => string = (arm) => arm): string {
   if (!/^[A-Za-z0-9_-]+$/.test(schema)) throw new Error(`not a schema name: ${schema}`);
   if (!Number.isSafeInteger(s.chainId)) throw new Error("not a chain id");
   const me = s.door === "tx" ? null : lit(s.subject);
@@ -232,12 +248,15 @@ export function factRowsSql(schema: string, s: ReadScope): string {
         ? ` and not exists (select 1 from "${schema}".external_permissions p where p.id = e.permission_row_id and lower(p.tx_hash) = lower(e.tx_hash) and p.log_index = e.log_index)`
         : "";
     return [
-      `select '${a.table}'::text as t, ${READ_RANK[a.table]} as rank, e.id, e.block_number, e.log_index, e.block_timestamp, '${a.kind}'::text as kind, ${a.source}::text as source, ${a.permission}::text as permission, ${a.token}::text as token, ${a.amount}::numeric as amount, ${a.counterparty(me)}::text as counterparty from "${schema}".${a.table} e where e.chain_id = ${s.chainId} and ${w}${own}`,
+      wrap(`select '${a.table}'::text as t, ${READ_RANK[a.table]} as rank, e.id, e.block_number, e.log_index, e.block_timestamp, '${a.kind}'::text as kind, ${a.source}::text as source, ${a.permission}::text as permission, ${a.token}::text as token, ${a.amount}::numeric as amount, ${a.counterparty(me)}::text as counterparty from "${schema}".${a.table} e where e.chain_id = ${s.chainId} and ${w}${own}`, READ_RANK[a.table]),
     ];
   });
   // Column names in the arms are unqualified; inside each arm they resolve to the arm's own table (alias e).
   return arms.join("\nunion all\n");
 }
+
+/** How many facts the read holds, counted no further than one over `max`. */
+export const countUpToSql = (schema: string, s: ReadScope, max: number) => `select count(*)::int as n from (select 1 from (${factRowsSql(schema, s)}) f limit ${max + 1}) g`;
 
 /** totals: one statement, every group at once. */
 export function totalsSql(schema: string, s: ReadScope): string {
@@ -330,7 +349,7 @@ export function totalsOf(chainId: number, rows: Record<string, unknown>[]): Tota
 const DAY = `to_char(to_timestamp(block_timestamp::double precision) at time zone 'UTC', 'YYYY-MM-DD')`;
 
 /** The page: at most limit + 1 rows (the extra one only says there is more), in the walk's order, after the cursor. */
-export function pageSql(schema: string, s: ReadScope, p: ReadPaging): string {
+export function pageSql(schema: string, s: ReadScope, p: ReadPaging, large = false): string {
   const byPermission = p.group === "permission";
   const order = byPermission ? "(permission is null)::int, coalesce(permission, ''), block_number, log_index, rank" : "block_number, log_index, rank";
   const where: string[] = [];
@@ -343,7 +362,10 @@ export function pageSql(schema: string, s: ReadScope, p: ReadPaging): string {
         : `(block_number, log_index, rank) > (${c.block}, ${c.logIndex}, ${c.rank})`,
     );
   }
-  return `with f as (${factRowsSql(schema, s)})
+  // A large record: each table gives its own first rows, so no more than a page of each is sorted together.
+  const first = (arm: string, rank: number) =>
+    `(select * from (${arm}) a${p.cursor ? ` where (block_number, log_index, ${rank}) > (${p.cursor.block}, ${p.cursor.logIndex}, ${p.cursor.rank})` : ""} order by block_number, log_index limit ${p.limit + 1})`;
+  return `with f as (${factRowsSql(schema, s, large && !byPermission && p.permission === null ? first : undefined)})
 select t, id, rank, block_number::text as block, log_index, permission, ${DAY} as day from f${where.length ? ` where ${where.join(" and ")}` : ""}
 order by ${order}
 limit ${p.limit + 1}`;
@@ -365,6 +387,28 @@ export function cut(rows: PageRow[], p: ReadPaging): { rows: PageRow[]; next: st
     rows: out,
     next: encodeReadCursor({ mode, noPermission: mode === "p" && last.permission === null ? 1 : 0, permission: mode === "p" ? (last.permission ?? "") : "", block: BigInt(last.block), logIndex: last.logIndex, rank: last.rank }),
   };
+}
+
+/** The page a very large record is answered with when no `limit` was given. */
+export const READ_FIRST_PAGE: ReadPaging = { limit: READ_MAX_LIMIT, cursor: null, group: null, permission: null };
+
+export type PartFields = { partial: boolean; partialNote: string; total: number | null; totalNote?: string; shown: number; nextPage: string | null };
+
+/**
+ * What a page says before anything else: whether it is only a part of the record (every page is, the last one too, but a
+ * first page that holds everything), how many facts there are in all, and where the next page is: a path on the host that
+ * answered, with the limit, group and permission of this one.
+ */
+export function partFields(x: { path: string; paging: ReadPaging; shown: number; total: number | null; next: string | null }): PartFields {
+  const { limit, cursor, group, permission } = x.paging;
+  const { shown, next } = x;
+  if (cursor === null && permission === null && next === null) return { partial: false, partialNote: "This is the whole record.", total: shown, shown, nextPage: null };
+  const nextPage = next === null ? null : `${x.path}?limit=${limit}${group ? `&group=${group}` : ""}${permission ? `&permission=${permission}` : ""}&cursor=${next}`;
+  const note = [
+    `This is not the whole record: it holds ${shown} ${x.total === null ? "facts, and how many there are in all was not computed" : `of ${x.total} facts`}${group === "permission" ? "" : ", oldest first"}${permission ? `, only facts under permission ${permission}` : ""}.`,
+    nextPage === null ? "There is no next page." : "Read on at nextPage, until it is null.",
+  ].join(" ");
+  return { partial: true, partialNote: note, total: x.total, ...(x.total === null ? { totalNote: READ_TOTAL_NOT_COMPUTED } : {}), shown, nextPage };
 }
 
 /** The whole size of each group on the page (?group, or ?permission alone): count and token sums, in one statement. */
