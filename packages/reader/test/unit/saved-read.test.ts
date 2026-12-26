@@ -30,11 +30,20 @@ import {
   ENTRY_NO_PERIOD,
   OFFCHAIN_COVERAGE_BASIS,
   OFFCHAIN_LATER_ENTRY,
+  SAVED_READ_AT_ONCE,
   SAVED_READ_BODY_TOO_LARGE,
+  SAVED_READ_BUSY,
+  SAVED_READ_DAY_BYTES,
+  SAVED_READ_DAY_FULL,
+  SAVED_READ_MAX_BYTES,
+  SAVED_READ_MAX_FACTS,
   SAVED_READ_PERIOD_TOO_LONG,
   SAVED_READ_RATE_LIMITED,
+  SAVED_READ_RECORD_TOO_LARGE,
+  SAVED_READ_TOO_LARGE,
   STORAGE_SQL,
   readSavedReadStorage,
+  reportSavedReadDayFull,
   reportSavedReadStorage,
   savedReadLimiter,
   savedReadStorageEvent,
@@ -438,6 +447,121 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
     expect((await post(body, "203.0.113.10")).status).toBe(201);
     expect(await post(JSON.stringify({ ...body, pad: "x".repeat(5000) }))).toEqual({ status: 413, body: { error: SAVED_READ_BODY_TOO_LARGE } });
     expect(await post({ ...body, from: "2025-01-01T00:00:00Z" })).toEqual({ status: 400, body: { error: SAVED_READ_PERIOD_TOO_LONG } });
+  });
+
+  // The limits over all callers.
+  const NOV = { subject: AG, kind: "statement", from: "2026-11-01T00:00:00Z", to: "2026-12-01T00:00:00Z" };
+  const rowCount = async () => (await harness.t!.pg.query<{ n: number }>("select count(*)::int as n from public.nablaz_saved_reads")).rows[0]!.n;
+  /** Runs `f` with each GET /read a save makes passed through `via`. */
+  const readsVia = async <T,>(via: (real: () => Promise<Response>) => Promise<Response>, f: () => Promise<T>): Promise<T> => {
+    const real = (app as any).request;
+    const spy = vi.spyOn(app as any, "request").mockImplementation(function (this: unknown, ...a: unknown[]) {
+      return /\/read\/\d+\//.test(String(a[0])) ? via(async () => real.apply(app, a)) : real.apply(app, a);
+    });
+    try {
+      return await f();
+    } finally {
+      spy.mockRestore();
+    }
+  };
+
+  it("at most two saves at once over all callers: a third is refused at once with a plain line and retry-after, never queued", async () => {
+    onArbitrumOnly();
+    expect(SAVED_READ_AT_ONCE).toBe(2);
+    let open: () => void = () => {};
+    const held = new Promise<void>((r) => (open = r));
+    let reading = 0;
+    await readsVia(
+      async (real) => {
+        reading++;
+        await held;
+        return real();
+      },
+      async () => {
+        const two = [post(NOV), post({ ...NOV, to: "2026-11-30T00:00:00Z" })];
+        await vi.waitFor(() => expect(reading).toBe(2));
+        const third = await app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json", "x-nablaz-client-ip": "203.0.113.77" }, body: JSON.stringify(NOV) });
+        // Answered while the two are still being made, and it read nothing.
+        expect(third.status).toBe(429);
+        expect(await third.json()).toEqual({ error: SAVED_READ_BUSY });
+        expect(Number(third.headers.get("retry-after"))).toBeGreaterThan(0);
+        expect(reading).toBe(2);
+        open();
+        expect((await Promise.all(two)).map((r) => r.status)).toEqual([201, 201]);
+      },
+    );
+    expect((await post(NOV)).status).toBe(201);
+  });
+
+  it("a save that fails gives its place back", async () => {
+    onArbitrumOnly();
+    for (let i = 0; i < 3; i++) expect((await readsVia(async () => { throw new Error("read failed"); }, () => app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json", "x-nablaz-client-ip": `203.0.113.${80 + i}` }, body: JSON.stringify(NOV) }) as Promise<Response>)).status).toBe(500);
+    expect((await post(NOV)).status).toBe(201);
+  });
+
+  it("a document over the largest size is refused whole with a plain line: nothing is cut and nothing is stored", async () => {
+    onArbitrumOnly();
+    const before = await rowCount();
+    const padded = async (real: () => Promise<Response>) => {
+      const b = (await (await real()).json()) as { notes: string[] };
+      return new Response(JSON.stringify({ ...b, notes: [...b.notes, "x".repeat(SAVED_READ_MAX_BYTES)] }));
+    };
+    expect(await readsVia(padded, () => post(NOV))).toEqual({ status: 413, body: { error: SAVED_READ_TOO_LARGE } });
+    expect(await rowCount()).toBe(before);
+  });
+
+  it("a subject whose record is over the most facts one save reads is refused before anything is read", async () => {
+    onArbitrumOnly();
+    const pg = harness.t!.pg;
+    const many = `0x${"b1".repeat(32)}`;
+    await asOperator(pg, () =>
+      pg.exec(`insert into "${SCHEMA}".record_entries select (jsonb_populate_record(r, jsonb_build_object('id', 'many-' || g, 'subject', '${many}'))).* from "${SCHEMA}".record_entries r, generate_series(1, ${SAVED_READ_MAX_FACTS + 1}) g where r.id = (select id from "${SCHEMA}".record_entries where subject = '${BULK}' limit 1)`),
+    );
+    let read = 0;
+    const r = await readsVia((real) => (read++, real()), () => post({ ...NOV, subject: many }));
+    expect(r).toEqual({ status: 413, body: { error: SAVED_READ_RECORD_TOO_LARGE } });
+    expect(read).toBe(0);
+  }, 60_000);
+
+  it("the daily total: over it a plain line with retry-after, nothing stored, and one alert to Sentry a day", async () => {
+    onArbitrumOnly();
+    const pg = harness.t!.pg;
+    const sent: any[] = [];
+    vi.stubGlobal("fetch", async (u: any, init?: RequestInit) => (String(u).startsWith("https://sentry.example/") ? (sent.push(JSON.parse(String(init!.body).split("\n")[2]!)), new Response("{}")) : fakeFetch(u, init)));
+    const dsn = process.env.SENTRY_DSN;
+    process.env.SENTRY_DSN = "https://k@sentry.example/42";
+    await asOperator(pg, () => pg.query("insert into public.nablaz_saved_reads (id, body) select lpad(g::text, 64, '0'), repeat('x', $1::int) from generate_series(1, 10) g", [SAVED_READ_DAY_BYTES / 10]));
+    try {
+      const before = await rowCount();
+      for (const ip of ["203.0.113.90", "203.0.113.91"]) {
+        const r = await app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json", "x-nablaz-client-ip": ip }, body: JSON.stringify(NOV) });
+        expect(r.status).toBe(429);
+        expect(await r.json()).toEqual({ error: SAVED_READ_DAY_FULL });
+        // To the next UTC midnight.
+        expect(Number(r.headers.get("retry-after"))).toBeGreaterThan(0);
+        expect(Number(r.headers.get("retry-after"))).toBeLessThanOrEqual(86_400);
+      }
+      expect(await rowCount()).toBe(before);
+      await vi.waitFor(() => expect(sent).toHaveLength(1));
+      expect(sent[0]).toMatchObject({ level: "warning", fingerprint: ["saved-reads-day-full"] });
+      expect(JSON.stringify(sent)).not.toMatch(/0x[0-9a-f]{40}|203\.0\.113/);
+    } finally {
+      vi.stubGlobal("fetch", fakeFetch);
+      if (dsn === undefined) delete process.env.SENTRY_DSN;
+      else process.env.SENTRY_DSN = dsn;
+      await asOperator(pg, () => pg.exec("truncate public.nablaz_saved_reads"));
+    }
+  }, 120_000);
+
+  it("the alert's id is its day's, so one sent again after a restart is the same event to Sentry", async () => {
+    const ids: string[] = [];
+    const fakePost = (async (_: string, init: RequestInit) => (ids.push(JSON.parse(String(init.body).split("\n")[0]!).event_id), new Response("{}"))) as unknown as typeof fetch;
+    const env = { SENTRY_DSN: "https://k@sentry.example/42" };
+    for (const day of ["2026-12-20", "2026-12-20", "2026-12-21"]) expect(await reportSavedReadDayFull(day, env, fakePost)).toBe(true);
+    expect(ids[0]).toMatch(/^[0-9a-f]{32}$/);
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
+    expect(await reportSavedReadDayFull("2026-12-20", {}, fakePost)).toBe(false);
   });
 
   it("the limiter: 100 a day per key, each key on its own", () => {

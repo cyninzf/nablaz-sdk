@@ -87,6 +87,13 @@ describe("the front's saved-read relay (S261)", () => {
     next = { status: 429, body: JSON.stringify({ error: reader.SAVED_READ_RATE_LIMITED }), headers: { "retry-after": "42" } };
     const r = await postTo(url);
     expect([r.status, r.headers.get("retry-after"), await r.json()]).toEqual([429, "42", { error: reader.SAVED_READ_RATE_LIMITED }]);
+    // The limits over all callers, each in the reader's words.
+    for (const [status, error, wait] of [[429, reader.SAVED_READ_BUSY, "10"], [429, reader.SAVED_READ_DAY_FULL, "3600"], [413, reader.SAVED_READ_TOO_LARGE, null], [413, reader.SAVED_READ_RECORD_TOO_LARGE, null]] as const) {
+      expect(error).toEqual(expect.any(String));
+      next = { status, body: JSON.stringify({ error }), headers: wait ? { "retry-after": wait } : {} };
+      const a = await postTo(url);
+      expect([a.status, a.headers.get("retry-after"), await a.json()]).toEqual([status, wait, { error }]);
+    }
     next = { status: 400, body: JSON.stringify({ error: reader.SAVED_READ_PERIOD_TOO_LONG }) };
     const p = await postTo(url);
     expect([p.status, await p.json()]).toEqual([400, { error: reader.SAVED_READ_PERIOD_TOO_LONG }]);

@@ -10,9 +10,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 let db: PGlite;
 vi.mock("pg", async () => (await import("./saved-read-pg.ts")).fakePg(() => db));
 
-import { POOL_LIMITS, SAVED_READ_DB_ENV, SAVED_READ_ROLE, SavedReadRoleError, roleProblem, savedReadStore } from "../../src/api/saved-read-store.ts";
+import { POOL_LIMITS, SAVED_READ_DB_ENV, SAVED_READ_ROLE, SavedReadDayFullError, SavedReadRoleError, roleProblem, savedReadStore } from "../../src/api/saved-read-store.ts";
 import { SAVED_READ_APP_ENV, SAVED_READ_ENV, networksToRead, savedReadEnabled } from "../../src/api/saved-read.ts";
-import { asOperator, opened, readOnly, role } from "./saved-read-pg.ts";
+import { asOperator, opened, readOnly, role, statements } from "./saved-read-pg.ts";
 
 const MIGRATION = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../migrations/s261-0001-saved-reads.sql"), "utf8");
 const URL_SET = { [SAVED_READ_DB_ENV]: "postgres://writer@127.0.0.1:1/db" };
@@ -105,6 +105,58 @@ describe("the write connection", () => {
     await s.save(ID, '{"a":1}');
     expect(opened.pools.at(-1)).toMatchObject({ connectionString: URL_SET[SAVED_READ_DB_ENV], ...POOL_LIMITS });
     expect(POOL_LIMITS.max).toBe(2);
+  });
+});
+
+describe("the daily total of new bytes, over all callers", () => {
+  const id = (n: number) => String(n).padStart(64, "0");
+  const doc = (n: number) => JSON.stringify("x".repeat(n - 2));
+  const today = async () => Number((await db.query<{ n: string }>("select coalesce(sum(octet_length(body)), 0)::text as n from public.nablaz_saved_reads where created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'")).rows[0]!.n);
+  beforeEach(() => asOperator(db, () => db.exec("truncate public.nablaz_saved_reads")));
+
+  it("is counted in the database, so a restart does not forget it; over it nothing is written, and what is saved stays readable", async () => {
+    expect(await savedReadStore(URL_SET, 100)!.save(id(1), doc(60))).toBe(doc(60));
+    // A new store is what a restart leaves: it knows nothing but what the database says.
+    const after = savedReadStore(URL_SET, 100)!;
+    await expect(after.save(id(2), doc(41))).rejects.toBeInstanceOf(SavedReadDayFullError);
+    expect(await count()).toBe(1);
+    // Exactly at the total is inside it; one byte more is not.
+    expect(await after.save(id(3), doc(40))).toBe(doc(40));
+    await expect(after.save(id(4), "1")).rejects.toBeInstanceOf(SavedReadDayFullError);
+    expect(await today()).toBe(100);
+    // Bytes already there are not new ones.
+    expect(await after.save(id(1), doc(60))).toBe(doc(60));
+  });
+
+  it("counts bytes, not characters", async () => {
+    await expect(savedReadStore(URL_SET, 100)!.save(id(1), JSON.stringify("é".repeat(60)))).rejects.toBeInstanceOf(SavedReadDayFullError);
+  });
+
+  it("starts again with each UTC day", async () => {
+    await asOperator(db, () => db.query("insert into public.nablaz_saved_reads (id, body, created_at) values ($1, $2, date_trunc('day', now() at time zone 'utc') at time zone 'utc' - interval '1 second')", [id(9), doc(100)]));
+    expect(await savedReadStore(URL_SET, 100)!.save(id(1), doc(100))).toBe(doc(100));
+  });
+
+  it("two saves at the same moment cannot both take the last of it: the count is made under a lock, before the write", async () => {
+    const asked: string[] = [];
+    const s = savedReadStore(URL_SET, 100)!;
+    statements.seen = asked;
+    try {
+      const r = await Promise.allSettled([s.save(id(1), doc(60)), s.save(id(2), doc(60))]);
+      expect(r.map((x) => x.status).sort()).toEqual(["fulfilled", "rejected"]);
+    } finally {
+      statements.seen = null;
+    }
+    const at = (w: RegExp) => asked.findIndex((q) => w.test(q));
+    expect(at(/pg_advisory_xact_lock/)).toBeGreaterThan(-1);
+    expect(at(/pg_advisory_xact_lock/)).toBeLessThan(at(/octet_length/));
+    expect(at(/octet_length/)).toBeLessThan(at(/^insert/));
+    expect(await today()).toBe(60);
+  });
+
+  it("the migration gives the count an index to read, so it never scans every saved read", async () => {
+    const { rows } = await db.query<{ indexdef: string }>("select indexdef from pg_indexes where tablename = 'nablaz_saved_reads'");
+    expect(rows.map((r) => r.indexdef).join("\n")).toMatch(/\(created_at\)/);
   });
 });
 
