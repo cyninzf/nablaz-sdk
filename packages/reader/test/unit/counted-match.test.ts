@@ -134,7 +134,10 @@ describe("counted match: never named", () => {
   it("several manager runs", async () => {
     const t = one([swap, fee], [pull(0), feeLog(1)]);
     const inner = delegation(B, C, []);
-    await nothing({ ...t.tx, logs: [...t.tx.logs, transfer(3, DAI, B, Y, 1n), rd(4, B, C, inner)] });
+    const logs = [...t.tx.logs, transfer(3, DAI, B, Y, 1n), rd(4, B, C, inner)];
+    await nothing({ ...t.tx, logs });
+    // Also where one direct call's calldata would list both, in order.
+    await nothing({ ...t.tx, logs, input: redeem([{ context: [t.d], calls: [swap, fee] }, { context: [inner], calls: [pay(Y, 1n, DAI)] }]) });
   });
 
   describe("a call list that cannot be bound", () => {
@@ -170,6 +173,17 @@ describe("counted match: never named", () => {
     it("a call relayed through another contract, though its trace is whole", async () => {
       const x = t();
       await nothing({ ...x.tx, to: ROUTER, input: "0x12345678", trace: { to: ROUTER, input: "0x12345678", calls: [{ to: DM, input: x.tx.input }] } });
+      // The same bytes sent to another contract are not a call to the manager.
+      await nothing({ ...x.tx, to: ROUTER, trace: { to: ROUTER, input: x.tx.input, calls: [{ to: DM, input: x.tx.input }] } });
+    });
+    it("the list that ran holds the payment another number of times than the logs, or in two redemptions of the account", async () => {
+      await nothing(one([swap, fee, fee], [pull(0), feeLog(1)], [], { listed: [swap, fee] }).tx);
+      const p = delegation(A, C, [exact([swap, fee])]);
+      const other = pay(Y, 7n);
+      const q = delegation(A, C, [exact([other])]);
+      const logs = [pull(0), feeLog(1), transfer(2, USDC, A, Y, 7n), rd(3, A, C, p), rd(4, A, C, q)];
+      expect(namedLogs(await runTx({ logs, input: redeem([{ context: [p], calls: [swap, fee] }, { context: [q], calls: [other] }]) }))).toContain(1);
+      expect(namedLogs(await runTx({ logs, input: redeem([{ context: [p], calls: [swap, fee] }, { context: [q], calls: [other, fee] }]) }))).not.toContain(1);
     });
     it("a transaction the receipt does not give as successful", async () => {
       await nothing({ ...t().tx, receipt: { status: "reverted" } });
@@ -188,6 +202,7 @@ describe("counted match: never named", () => {
     const x = one([fee], [feeLog(0)]).tx;
     expect(namedLogs(await runTx(x))).toEqual([0]);
     await nothing({ ...x, receipt: { logsBloom: bloomOf([...x.logs, transfer(2, DAI, B, Y, 1n)]) } });
+    await nothing({ ...x, logs: [feeLog(0), { ...x.logs[1]!, logIndex: 2 }] });
   });
   it("an incomplete trace: the relayed call's trace misses a redemption", async () => {
     const x = one([swap, fee], [pull(0), feeLog(1)]).tx;
