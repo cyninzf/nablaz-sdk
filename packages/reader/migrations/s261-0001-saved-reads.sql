@@ -10,6 +10,9 @@ create table if not exists public.nablaz_saved_reads (
   created_at timestamptz not null default now()
 );
 
+-- The daily total of new bytes (src/api/saved-read-store.ts DAY_SQL) reads the day's rows by this index.
+create index if not exists nablaz_saved_reads_created_at on public.nablaz_saved_reads (created_at);
+
 create or replace function public.nablaz_saved_reads_immutable() returns trigger language plpgsql as $$
 begin
   raise exception 'nablaz_saved_reads is append-only: % refused', tg_op;

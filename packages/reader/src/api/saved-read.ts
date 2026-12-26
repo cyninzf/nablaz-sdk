@@ -26,6 +26,9 @@
 //
 // Limits (S261): POST is rate-limited per client IP (10 a minute, 100 a day; 429 with a plain line), its body
 // is at most SAVED_READ_MAX_BODY bytes (413), and a period is at most SAVED_READ_MAX_DAYS days (refused, never cut).
+// Over all callers: SAVED_READ_AT_ONCE saves at once, SAVED_READ_MAX_FACTS facts in the record a save reads,
+// SAVED_READ_MAX_BYTES in one document and SAVED_READ_DAY_BYTES of new documents a UTC day. Each is a refusal with a
+// plain line; nothing is queued, and no document is ever cut to fit.
 // Rows are kept for ever; their storage size is reported (savedReadStorage*, below) on /metrics/reader and to Sentry.
 //
 // An entry read reads one network, the entry's own (networksToRead); a statement reads every network of the subject.
@@ -106,6 +109,39 @@ export function savedReadLimiter(perMinute = SAVED_READ_PER_MINUTE, perDay = SAV
       seen.set(key, day);
       if (seen.size > 100_000) for (const [k, v] of seen) if (!v.some((t) => t > nowMs - 86_400_000)) seen.delete(k);
       return null;
+    },
+  };
+}
+
+// ── Limits over all callers ────────────────────────────────────────
+
+/** A save reads every network of its subject; two at once is what the reader's own answers can spare. */
+export const SAVED_READ_AT_ONCE = 2;
+export const SAVED_READ_BUSY_RETRY_SECONDS = 10;
+export const SAVED_READ_BUSY = `${SAVED_READ_AT_ONCE} saved reads are being made now, the most at one time: nothing is saved; try again in a few seconds`;
+/** One document's canonical bytes (UTF-8). Room for about 3,000 actions, such as a month of a business's closed tickets. */
+export const SAVED_READ_MAX_BYTES = 10_000_000;
+export const SAVED_READ_TOO_LARGE = `this saved read would be larger than ${SAVED_READ_MAX_BYTES} bytes: nothing is saved, and nothing is ever cut to fit; ask for a shorter period`;
+/** The facts a save reads before it keeps the period's own: the whole record of its subject, on the networks it reads. */
+export const SAVED_READ_MAX_FACTS = 10_000;
+export const SAVED_READ_RECORD_TOO_LARGE = `this record is too large to save from: more than ${SAVED_READ_MAX_FACTS} facts, or too many to count in time; nothing is saved, and it can still be read page by page`;
+/** New documents' bytes a UTC day, counted in the database (src/api/saved-read-store.ts). */
+export const SAVED_READ_DAY_BYTES = 200_000_000;
+export const SAVED_READ_DAY_FULL = "today's room for new saved reads, shared by every caller, is used up: nothing is saved; saved reads already made can still be read, and there is new room at 00:00 UTC";
+export const secondsToNextUtcDay = (nowMs: number) => Math.ceil((86_400_000 - (nowMs % 86_400_000)) / 1000);
+
+/** Places for `max` saves at once. take(): the function that gives the place back, or null when every place is taken. */
+export function savedReadPlaces(max = SAVED_READ_AT_ONCE) {
+  let taken = 0;
+  return {
+    take(): (() => void) | null {
+      if (taken >= max) return null;
+      taken++;
+      let given = false;
+      return () => {
+        if (!given) taken--;
+        given = true;
+      };
     },
   };
 }
@@ -487,12 +523,30 @@ export function savedReadStorageEvent(x: { rows: string; bytes: string; at: stri
   };
 }
 
-/** Sends the storage event when SENTRY_DSN is set. Never throws; nothing about the DSN or the endpoint is logged. */
-export async function reportSavedReadStorage(x: { rows: string; bytes: string; at: string }, env: Record<string, string | undefined> = process.env, post: typeof fetch = fetch): Promise<boolean> {
+/** Sends the storage event when SENTRY_DSN is set. */
+export const reportSavedReadStorage = (x: { rows: string; bytes: string; at: string }, env: Record<string, string | undefined> = process.env, post: typeof fetch = fetch): Promise<boolean> =>
+  sendEvent(savedReadStorageEvent(x, crypto.randomUUID().replace(/-/g, "")), env, post);
+
+/** The alert that a UTC day (YYYY-MM-DD) has no room left. Its id is the day's, so sent again after a restart it is the same event. */
+export function savedReadDayFullEvent(day: string) {
+  return {
+    event_id: createHash("sha256").update(`saved-reads-day-full:${day}`).digest("hex").slice(0, 32),
+    level: "warning",
+    platform: "node",
+    logger: "saved-read",
+    message: { formatted: `saved reads: the day's total of new bytes is reached (${day}, ${SAVED_READ_DAY_BYTES} bytes); new ones are refused until 00:00 UTC` },
+    fingerprint: ["saved-reads-day-full"],
+    tags: { metric: "saved_reads_day_full" },
+    extra: { day, limitBytes: SAVED_READ_DAY_BYTES },
+  };
+}
+export const reportSavedReadDayFull = (day: string, env: Record<string, string | undefined> = process.env, post: typeof fetch = fetch): Promise<boolean> => sendEvent(savedReadDayFullEvent(day), env, post);
+
+/** One event to Sentry. Never throws; nothing about the DSN or the endpoint is logged. */
+async function sendEvent(event: { event_id: string }, env: Record<string, string | undefined>, post: typeof fetch): Promise<boolean> {
   const target = sentryTarget(env.SENTRY_DSN);
   if (!target) return false;
-  const eventId = crypto.randomUUID().replace(/-/g, "");
-  const body = [JSON.stringify({ event_id: eventId, sent_at: new Date().toISOString() }), JSON.stringify({ type: "event" }), JSON.stringify(savedReadStorageEvent(x, eventId))].join("\n");
+  const body = [JSON.stringify({ event_id: event.event_id, sent_at: new Date().toISOString() }), JSON.stringify({ type: "event" }), JSON.stringify(event)].join("\n");
   try {
     const r = await post(target.url, {
       method: "POST",

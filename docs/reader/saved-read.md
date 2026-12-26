@@ -32,7 +32,26 @@ Off unless `NABLAZ_SAVED_READ=on`; storage is `migrations/s261-0001-saved-reads.
 - Limits (S261): per client IP, 10 POSTs a minute and 100 a day (429 `{"error": <plain line>}`, `retry-after`);
   a body of at most 4,096 bytes (413); a period of at most 366 days (400: a longer one is refused whole, never cut). The
   reader listens on loopback, so the IP is the one the front sets in `x-nablaz-client-ip`; a request without it shares
-  one bucket. Rows are kept for ever: their count and size (`pg_total_relation_size`) are read hourly, served on
+  one bucket.
+- Limits over all callers. Each is a refusal with a plain line; nothing is queued, stored in part or cut to fit.
+
+  | Limit | Value | Over it |
+  |---|---|---|
+  | Saves at once | 2 | 429, `retry-after: 10` |
+  | Facts in the record a save reads (all its networks, any date) | 10,000, or a count that takes over 3 s | 413, before the record is loaded |
+  | One document | 10,000,000 bytes | 413 |
+  | New documents a UTC day | 200,000,000 bytes | 429, `retry-after` to 00:00 UTC, and one alert to Sentry that day |
+
+  The day's bytes are summed from the table itself, by the index on `created_at`, in the save's own transaction, under a
+  lock and before the write: a restart forgets nothing, and two saves cannot both take the last of it. Saving a document
+  that is already there adds no bytes. The alert is a warning fingerprinted `saved-reads-day-full`; its id is made from
+  the day, so one sent again after a restart is the same event. It names the day and the limit, never a subject or a caller.
+- Measured on Dec 26 2026, a statement of a full year: an account with 6 actions, 41,849 bytes; one with 36, 83,114; one
+  with 3,238, 10,084,651; one with 6,039, 33,487,926. A month of 2,501 closed tickets by one writer (the test's own) is
+  8,298,079. So the largest document holds about 3,000 actions, and a busier subject asks for a shorter period. At the
+  daily total every day, 30 days add at most 6 GB of documents; the measured ones took a tenth to a quarter of their size
+  on disk, since Postgres compresses them.
+- Rows are kept for ever: their count and size (`pg_total_relation_size`) are read hourly, served on
   `/metrics/reader` (`nablaz_saved_reads_rows`, `nablaz_saved_reads_bytes`) and sent to Sentry once a UTC day as an info
   event fingerprinted `saved-reads-storage`, on the reader's existing envelope path (`SENTRY_DSN`; no new secret).
 - `GET /saved-read/<id>` → the frozen document's bytes: RFC 8785 (JCS) canonical JSON. `id` is their SHA-256, lowercase
@@ -45,7 +64,9 @@ dated so the checkpoint block and its time come from one `/status` read. Frozen:
 time; per network its checkpoint (block, time) and coverage; per off-chain writer (an entry placed by the door,
 `nablaz.write/1`, on NablaRecordV3) its last indexed entry; each action's stable id, event time, source reference
 (the log, and a record entry's (record, subject, seq)), the permission it cites, and GET /read's fact unchanged; the
-answer kind; and, for a NablaZ grant, GET /read's exposure block for it (#82) exactly as served. Per network, the
+answer kind; and, for a NablaZ grant, GET /read's exposure block for it (#82) exactly as served. In that block a payment
+recorded twice, as PAY_AUTHORIZED when it is set aside and as PAY when it is made, counts once in `used` when the PAY
+cites the PAY_AUTHORIZED, and both entries are named (`alsoRecordedAs`); with no citation both count. Per network, the
 subject's `signers` (a key or set id) and `authorityEpoch` (an address), as GET /read served them: who could act, under
 what authority, at the read's checkpoint. And `ownSubject`, the label NablaZ states about an account it operates.
 

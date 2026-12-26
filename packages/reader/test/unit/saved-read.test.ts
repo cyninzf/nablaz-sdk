@@ -549,7 +549,8 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
       vi.stubGlobal("fetch", fakeFetch);
       if (dsn === undefined) delete process.env.SENTRY_DSN;
       else process.env.SENTRY_DSN = dsn;
-      await asOperator(pg, () => pg.exec("truncate public.nablaz_saved_reads"));
+      // The filler goes; the rows the other tests made stay.
+      await asOperator(pg, () => pg.exec("alter table public.nablaz_saved_reads disable trigger all; delete from public.nablaz_saved_reads where id like '00000000%'; alter table public.nablaz_saved_reads enable trigger all"));
     }
   }, 120_000);
 

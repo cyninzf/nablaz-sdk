@@ -7,11 +7,14 @@
 // what the role may do. A role that may write anything else (the reader's own, a superuser, one that belongs to another
 // role) is refused and nothing is written.
 //
+// The day's new bytes, over all callers, are counted here, in the same transaction and before the write (DAY_SQL): the
+// database holds the count, so a restart does not forget it. Over the total nothing is written.
+//
 // The connection is opened by the first save and by nothing else: with saved reads off, none is ever opened.
 
 // @ts-expect-error: pg ships no types; the part used here is typed below (Client, PoolLike).
 import pg from "pg";
-import { SAVED_READ_TABLE } from "./saved-read";
+import { SAVED_READ_DAY_BYTES, SAVED_READ_TABLE } from "./saved-read";
 
 /** The write role's connection string. A secret of its own; DATABASE_URL is never used for a save. */
 export const SAVED_READ_DB_ENV = "NABLAZ_SAVED_READ_DATABASE_URL";
@@ -19,6 +22,12 @@ export const SAVED_READ_ROLE = "nablaz_saved_reads_writer";
 
 export const INSERT_SQL = `insert into ${SAVED_READ_TABLE} (id, body) values ($1, $2) on conflict (id) do nothing`;
 export const SELECT_SQL = `select body from ${SAVED_READ_TABLE} where id = $1`;
+
+/** One save at a time from here to its commit, so two cannot both take the last of the day's total. */
+export const LOCK_SQL = "select pg_advisory_xact_lock(hashtext('nablaz_saved_reads'))";
+/** The bytes saved since 00:00 UTC, and whether this id is there already (saving it again adds none). */
+export const DAY_SQL = `select coalesce(sum(octet_length(body)), 0)::text as bytes, exists (select 1 from ${SAVED_READ_TABLE} where id = $1) as there
+from ${SAVED_READ_TABLE} where created_at >= date_trunc('day', now() at time zone 'utc') at time zone 'utc'`;
 
 /** One row: what the connected role may do. Every count and flag but may_save must be nought or false. */
 export const ROLE_SQL = `select
@@ -63,6 +72,8 @@ export function roleProblem(r: RoleRow | undefined): string | null {
 }
 
 export class SavedReadRoleError extends Error {}
+/** The save would pass the day's total of new bytes; nothing was written. */
+export class SavedReadDayFullError extends Error {}
 
 type Client = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>; release: (destroy?: boolean) => void };
 type PoolLike = { connect: () => Promise<Client>; on: (event: "error", f: (e: Error) => void) => unknown };
@@ -75,8 +86,8 @@ export type SavedReadStore = {
   save: (id: string, body: string) => Promise<string | undefined>;
 };
 
-/** The store, or null when no write connection is set. Nothing connects until the first save. */
-export function savedReadStore(env: Record<string, string | undefined> = process.env): SavedReadStore | null {
+/** The store, or null when no write connection is set. Nothing connects until the first save. `dayBytes`: the most new bytes a UTC day takes. */
+export function savedReadStore(env: Record<string, string | undefined> = process.env, dayBytes = SAVED_READ_DAY_BYTES): SavedReadStore | null {
   const connectionString = env[SAVED_READ_DB_ENV];
   if (!connectionString) return null;
   let pool: PoolLike | null = null;
@@ -95,6 +106,9 @@ export function savedReadStore(env: Record<string, string | undefined> = process
         try {
           const problem = roleProblem((await c.query(ROLE_SQL)).rows[0] as RoleRow | undefined);
           if (problem) throw new SavedReadRoleError(problem);
+          await c.query(LOCK_SQL);
+          const day = (await c.query(DAY_SQL, [id])).rows[0] as { bytes: string; there: boolean };
+          if (!day.there && Number(day.bytes) + Buffer.byteLength(body, "utf8") > dayBytes) throw new SavedReadDayFullError("the day's total of new bytes is reached");
           await c.query(INSERT_SQL, [id, body]);
           const back = (await c.query(SELECT_SQL, [id])).rows[0]?.body as string | undefined;
           await c.query("commit");

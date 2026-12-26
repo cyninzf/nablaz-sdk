@@ -95,9 +95,16 @@ import {
   CLIENT_IP_HEADER,
   NO_CLIENT_IP,
   SAVED_READ_BODY_TOO_LARGE,
+  SAVED_READ_BUSY,
+  SAVED_READ_BUSY_RETRY_SECONDS,
+  SAVED_READ_DAY_FULL,
   SAVED_READ_ID,
   SAVED_READ_MAX_BODY,
+  SAVED_READ_MAX_BYTES,
+  SAVED_READ_MAX_FACTS,
   SAVED_READ_RATE_LIMITED,
+  SAVED_READ_RECORD_TOO_LARGE,
+  SAVED_READ_TOO_LARGE,
   SAVED_READ_URL,
   STORAGE_MISSING,
   buildSavedRead,
@@ -106,11 +113,14 @@ import {
   jcs,
   parseSavedReadRequest,
   readSavedReadStorage,
+  reportSavedReadDayFull,
   reportSavedReadStorage,
   savedReadEnabled,
   savedReadId,
   savedReadLimiter,
+  savedReadPlaces,
   savedReadStorageMetrics,
+  secondsToNextUtcDay,
   NETWORK_NOT_READ,
   SAVE_FAILED,
   WRITE_NOT_SET_UP,
@@ -118,7 +128,7 @@ import {
   type NetworkRead,
   type SavedReadStorage,
 } from "./saved-read";
-import { SavedReadRoleError, savedReadStore } from "./saved-read-store";
+import { SavedReadDayFullError, SavedReadRoleError, savedReadStore } from "./saved-read-store";
 import { checkedCiteEmitters, searchHandler } from "./search-route";
 import { accountHistory, canonicalMandateHashes, codeHash, codeHashNeed, labelsFrom } from "./label-history";
 import { GATE_DATED, GATE_HEADER, SERVE_DATED, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
@@ -1326,6 +1336,9 @@ app.get("/read/:chainId/:address", async (c) => {
 // S261: SAVED READ v0 (src/api/saved-read.ts): POST /saved-read freezes one read from this app's own GET /read answers
 // (full, dated, per network); GET /saved-read/<id> serves the frozen bytes. Off unless NABLAZ_SAVED_READ=on.
 const savedReadLimit = savedReadLimiter();
+const savedReadPlace = savedReadPlaces();
+/** The UTC day whose "no room left" alert was sent. */
+let dayFullTold = "";
 // Its own write connection, opened by the first save only; null when none is set.
 const savedReads = savedReadStore();
 // the storage size, read hourly on the hosted reader (Postgres only), served on /metrics/reader, sent to Sentry once a UTC day.
@@ -1373,6 +1386,18 @@ app.post(
   const chains = networksToRead(q, enabledChains().filter((ch) => (param.form === "key-or-set" ? hasNabla(ch) : true)));
   if (chains.length === 0) return c.json({ error: NETWORK_NOT_READ }, 404);
   if (savedReads === null) return c.json({ error: WRITE_NOT_SET_UP }, 503);
+  // Taken once the request is known to be good, so a slow or a bad one holds no place.
+  const giveBack = savedReadPlace.take();
+  if (giveBack === null) return c.json({ error: SAVED_READ_BUSY }, 429, { "retry-after": String(SAVED_READ_BUSY_RETRY_SECONDS) });
+  try {
+  // GET /read below loads the subject's whole record. Its size is counted first, under a time limit, so a record of
+  // hundreds of thousands of facts is refused before it is loaded.
+  let held = 0;
+  for (const ch of chains) {
+    const { totals } = await readExtras(param.form === "key-or-set" ? { door: "key", chainId: ch.chainId, subject } : { door: "address", chainId: ch.chainId, subject, feedbackAgentIds: null }, null);
+    held += totals === null ? Infinity : totals.facts;
+    if (held > SAVED_READ_MAX_FACTS) return c.json({ error: SAVED_READ_RECORD_TOO_LARGE }, 413);
+  }
   const now = BigInt(Math.floor(Date.now() / 1000));
   const networks: NetworkRead[] = await Promise.all(
     chains.map(async (ch): Promise<NetworkRead> => {
@@ -1398,6 +1423,7 @@ app.post(
   const built = await buildSavedRead({ request: { ...q, subject }, now, networks, writerLast });
   if ("error" in built) return c.json({ error: built.error }, built.status);
   const bytes = jcs(built.doc);
+  if (Buffer.byteLength(bytes, "utf8") > SAVED_READ_MAX_BYTES) return c.json({ error: SAVED_READ_TOO_LARGE }, 413);
   const id = savedReadId(bytes);
   try {
     if ((await savedReads.save(id, bytes)) !== bytes) return c.json({ error: "saved read: the stored bytes differ from the frozen bytes" }, 500);
@@ -1407,11 +1433,26 @@ app.post(
       console.error(`saved read refused: ${e.message}`);
       return c.json({ error: WRITE_NOT_SET_UP }, 503);
     }
+    if (e instanceof SavedReadDayFullError) {
+      const nowMs = Date.now();
+      const day = new Date(nowMs).toISOString().slice(0, 10);
+      if (dayFullTold !== day) {
+        dayFullTold = day;
+        // Not awaited: the answer does not wait for Sentry. One that was not taken is tried again at the next refusal.
+        void reportSavedReadDayFull(day).then((sent) => {
+          if (!sent) dayFullTold = "";
+        });
+      }
+      return c.json({ error: SAVED_READ_DAY_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(nowMs)) });
+    }
     // A driver's message can name the database's address: only its code goes to the log.
     console.error(`saved read: the write failed (${String((e as { code?: unknown } | null)?.code ?? "no code")})`);
     return c.json({ error: SAVE_FAILED }, 503);
   }
   return c.json({ id, url: `${SAVED_READ_URL}${id}` }, 201);
+  } finally {
+    giveBack();
+  }
   },
 );
 
