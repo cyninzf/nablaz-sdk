@@ -525,6 +525,14 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
     expect(read).toBe(0);
   }, 60_000);
 
+  it("a read that is only a part is never saved: refused as too large, nothing stored", async () => {
+    onArbitrumOnly();
+    const before = await rowCount();
+    const part = async (real: () => Promise<Response>) => new Response(JSON.stringify({ partial: true, total: null, nextPage: "/read/x", ...((await (await real()).json()) as object) }));
+    expect(await readsVia(part, () => post(NOV))).toEqual({ status: 413, body: { error: SAVED_READ_RECORD_TOO_LARGE } });
+    expect(await rowCount()).toBe(before);
+  });
+
   it("the daily total: over it a plain line with retry-after, nothing stored, and one alert to Sentry a day", async () => {
     onArbitrumOnly();
     const pg = harness.t!.pg;
