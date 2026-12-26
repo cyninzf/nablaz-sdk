@@ -60,19 +60,19 @@
 // (the ten indexes GET /search reads, docs/reader/search.md); the indexing hash is unchanged. S255 (#73): 5f5be4d5d6
 // to a4cc8900d3, ponder.schema.ts only (rail_settlements_intake and rail_settlements_final_receiver gain
 // block_timestamp after the party column); the indexing hash is unchanged. The next reindex, one move: a4cc8900d3
-// to 37e87c2385, src/counted-match.ts (new), src/delegation.ts and src/external.ts (R16, R17), src/standard-tokens.ts
-// and src/verified-root.ts (nine token codes on five chains; Polygon checked from a stated block) and ponder.schema.ts
-// (fourteen indexes in a subject page's order). Not deployed; the live schema stays a4cc8900d3 until it is. The pin
+// to 59ab1dce70, src/counted-match.ts (new), src/delegation.ts and src/external.ts (R16, R17), src/standard-tokens.ts
+// and src/verified-root.ts (seven token codes on four chains; Polygon checked from a stated block), src/verified-delegators.ts (the account codes
+// of Polygon and Linea) and ponder.schema.ts (fourteen indexes in a subject page's order). Not deployed; the live schema stays a4cc8900d3 until it is. The pin
 // always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "37e87c2385";
+const PINNED = "59ab1dce70";
 
 describe("Ponder build id", () => {
-  it(`HEAD still hashes to ${PINNED} (the next reindex: the counted match, the token lists, the page indexes)`, () => {
+  it(`HEAD still hashes to ${PINNED} (the next reindex: the counted match, the token and account lists, the page indexes)`, () => {
     // Every RPC name must be set for ponder.config.ts to evaluate; the values are not hashed.
     const env: Record<string, string> = { PATH: process.env.PATH!, HOME: process.env.HOME ?? "" };
     for (const c of Object.values(CHAINS)) env[c.rpcEnv] = env[c.groundingRpcEnv] = "http://127.0.0.1:1";
