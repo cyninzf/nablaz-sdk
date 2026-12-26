@@ -17,7 +17,7 @@ import { CHAINS } from "../../src/chains";
 import { KIND } from "../../src/derive";
 import { NablaRecordV3Abi } from "../../src/record-v3";
 import { countSql, firstSql } from "../../src/api/count";
-import { decodeCursor } from "../../src/api/feed";
+import { decodeCursor, encodeCursor } from "../../src/api/feed";
 import { handlers, memoryDb } from "./handler-harness";
 import { harness, provider, statusFetch } from "./read-route-harness";
 import { SCHEMA, addr, externalPaymentRow, hash, insert, recordRow } from "./search-db";
@@ -98,7 +98,7 @@ beforeAll(async () => {
   const at = (block: number, ts: number, log: number, n: number) => ({ chainId: ARB, block: BigInt(block), ts: BigInt(ts), tx: hash(n), log });
   await insert(t, "external_payments", [externalPaymentRow(at(BLOCK, T, 0, 1)), externalPaymentRow(at(BLOCK - 10, T - 3, 4, 2))]);
   await insert(t, "record_entries", [
-    recordRow(at(BLOCK - 5, T - 2, 1, 3), { kindName: "ACTION_STATEMENT", subject: addr(0xabc) }),
+    recordRow(at(BLOCK - 5, T - 2, 1, 3), { kindName: "ACTION_STATEMENT", subject: addr(0xabc), writer: addr(0xabc) }),
     recordRow(at(BLOCK - 4, T - 1, 1, 4), { kindName: "PAY_AUTHORIZED" }),
     recordRow(at(BLOCK - 3, T - 1, 1, 5), { kindName: "COUNTERPARTY_CONFIRMATION" }),
     recordRow(at(BLOCK - 2, T - 1, 1, 6), { kindName: null }),
@@ -176,7 +176,7 @@ describe("the end of a NablaZ grant", () => {
     ]);
   });
   it("a page that ends on it gives a cursor of rank 4, the revocations' own", async () => {
-    const { body } = await get(`/feed?at=${ARB}:${BLOCK - 7}&limit=1`);
+    const { body } = await get(`/feed?before=${encodeCursor([BigInt(T - 2), ARB, BigInt(BLOCK - 7), 3, 5])}&limit=1`);
     expect(decodeCursor(body.nextBefore)).toEqual([BigInt(T - 2), ARB, BigInt(BLOCK - 7), 3, 4]);
     expect((await get(`/feed?before=${body.nextBefore}&limit=500`)).body.items.map((x: any) => x.kind)).toEqual(["payment"]);
   });

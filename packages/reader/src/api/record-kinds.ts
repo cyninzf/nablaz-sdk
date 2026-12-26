@@ -19,13 +19,13 @@ const CONSENT = "it says who may write to the record about a subject, not what a
 export const RECORD_KIND_RULINGS: Readonly<Record<KindName, KindRuling>> = {
   ACCOUNT_OPENED: { servedAs: "account" },
   GRANT_SET: { servedAs: "grant" },
+  GRANT_REVOKED: { servedAs: "revocation" },
   ACTION_STATEMENT: { servedAs: "action" },
 
-  GRANT_REVOKED: { notServed: "the feed's revocation kind is today a spend permission first seen by its revocation, not the end of a grant already shown" },
   PAY: { notServed: "the feed's payments are settlements shown with their authorization, and this entry is not paired with one" },
   PAY_AUTHORIZED: { notServed: "it sets money aside for a payment, and the payment's own item cites it as the funding" },
   COUNTERPARTY_CONFIRMATION: { notServed: "it means something only beside the entry it confirms, and the feed does not check that link" },
-  EXTERNAL_ATTESTATION: { notServed: "it is one party's statement about another, and a feed item does not name the writer" },
+  EXTERNAL_ATTESTATION: { notServed: "it is one party's statement about another, not work an agent did" },
   PROOF_ACCEPTED: { notServed: "it says a proof was accepted, and a feed item does not name the proof or who accepted it" },
 
   APPROVE: { notServed: "it lets a spender take a token later, and is not a payment" },

@@ -12,10 +12,12 @@
 //   (external_permissions, firstSeen "approval").
 // - grant-seen-at-use (S251): a spend permission or delegation the reader first saw when it was used or redeemed
 //   (firstSeen "use" or "redemption"): its grant is not on chain in the indexed range, so it is not served as one.
-// - revocation (S251): a spend permission first seen by its SpendPermissionRevoked (firstSeen "revocation").
+// - revocation: a spend permission first seen by its SpendPermissionRevoked (firstSeen "revocation", S251), or the end of a
+//   NablaZ grant, its GRANT_REVOKED record entry.
 // - account: a NablaZ account's first appearance on the record, its ACCOUNT_OPENED entry.
 // - action: recorded work, an ACTION_STATEMENT record entry. Its subject is the entry's own, a 32-byte key or set id or an
 //   address, as the record's reads name it. The item says the statement is on the record, not that what it states is true.
+//   When another party wrote it, the item says so and names the writer (writtenBy); written by its subject, it adds nothing.
 // What each record kind is here, or why it is not: src/api/record-kinds.ts.
 // Every item: chainId, kind, subject, source (verbatim from the fact builders in src/api/read.ts), block, logIndex,
 // timestamp (epoch seconds) and timestampUtc (R-S205-5), and its citations. No amount field, and no count or
@@ -75,6 +77,8 @@ export type FeedItem = {
   timestamp: string;
   timestampUtc: string | null;
   citations: FeedCitation[];
+  /** Action items only, and only when the entry's writer is not its subject. Additive and optional. */
+  writtenBy?: { writer: string; note: string };
   /**
    * β (S222): payment items only, and only when the payer was bound to an ERC-8004 agentId at the payment's block
    * (src/api/actor-identity.ts). Additive and optional: an item without it reads as before.
@@ -149,12 +153,21 @@ function item(kind: FeedKind, r: Row, subject: string, source: string, citations
   };
 }
 
+/** What an action's writtenBy says beside the writer. */
+export const WRITTEN_BY_ANOTHER = "Written by another party, not by the subject.";
+
+/** An action's writer, named only when it is not the subject (both are stored as the record's reads name them). */
+function writtenByOf(kind: FeedKind, r: Row): Pick<FeedItem, "writtenBy"> {
+  const writer = String(r.writer).toLowerCase();
+  return kind === "action" && writer !== String(r.subject).toLowerCase() ? { writtenBy: { writer, note: WRITTEN_BY_ANOTHER } } : {};
+}
+
 /** Record entries of the kinds the feed carries (FEED_RECORD_KINDS), each citing its own log. The source comes from recordFacts. */
 export function recordItems(rows: Row[]): FeedItem[] {
   const sources = recordFacts(rows, null).map((f) => f.source);
   return rows.flatMap((r, i) => {
     const kind = recordFeedKind(r.kindName);
-    return kind ? [item(kind, r, r.subject, sources[i]!, [evidenceCite("entry", r)])] : [];
+    return kind ? [{ ...item(kind, r, r.subject, sources[i]!, [evidenceCite("entry", r)]), ...writtenByOf(kind, r) }] : [];
   });
 }
 
