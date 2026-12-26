@@ -12,8 +12,13 @@
 //   (external_permissions, firstSeen "approval").
 // - grant-seen-at-use (S251): a spend permission or delegation the reader first saw when it was used or redeemed
 //   (firstSeen "use" or "redemption"): its grant is not on chain in the indexed range, so it is not served as one.
-// - revocation (S251): a spend permission first seen by its SpendPermissionRevoked (firstSeen "revocation").
+// - revocation: a spend permission first seen by its SpendPermissionRevoked (firstSeen "revocation", S251), or the end of a
+//   NablaZ grant, its GRANT_REVOKED record entry.
 // - account: a NablaZ account's first appearance on the record, its ACCOUNT_OPENED entry.
+// - action: recorded work, an ACTION_STATEMENT record entry. Its subject is the entry's own, a 32-byte key or set id or an
+//   address, as the record's reads name it. The item says the statement is on the record, not that what it states is true.
+//   When another party wrote it, the item says so and names the writer (writtenBy); written by its subject, it adds nothing.
+// What each record kind is here, or why it is not: src/api/record-kinds.ts.
 // Every item: chainId, kind, subject, source (verbatim from the fact builders in src/api/read.ts), block, logIndex,
 // timestamp (epoch seconds) and timestampUtc (R-S205-5), and its citations. No amount field, and no count or
 // total anywhere in the response.
@@ -24,13 +29,19 @@
 
 import type { Hex } from "viem";
 import { FUNDING_BASIS, FUNDING_NOT_INDEXED, NOT_DETERMINABLE, paymentFacts, permissionFacts, recordFacts, vaultPaymentFacts } from "./read";
+import { RECORD_KIND_RULINGS } from "./record-kinds";
 import { utcOf } from "./utc";
 import type { ActorIdentity } from "./actor-identity";
 
 export const FEED_DEFAULT_LIMIT = 100;
 export const FEED_MAX_LIMIT = 500;
-/** Record kinds the feed carries, and the feed kind each maps to. */
-export const FEED_RECORD_KINDS = { ACCOUNT_OPENED: "account", GRANT_SET: "grant" } as const;
+/** Record kinds the feed carries, and the feed kind each maps to: the served ones of RECORD_KIND_RULINGS. */
+export const FEED_RECORD_KINDS: Readonly<Record<string, FeedKind>> = Object.fromEntries(
+  Object.entries(RECORD_KIND_RULINGS).flatMap(([name, r]) => ("servedAs" in r ? [[name, r.servedAs]] : [])),
+);
+/** The feed kind of a record_entries.kind_name; null for one the feed does not carry. */
+export const recordFeedKind = (kindName: unknown): FeedKind | null =>
+  typeof kindName === "string" && Object.hasOwn(FEED_RECORD_KINDS, kindName) ? FEED_RECORD_KINDS[kindName]! : null;
 export const AUTHORIZATION_NOT_INDEXED = `${NOT_DETERMINABLE}: authorization not indexed`;
 
 /**
@@ -42,9 +53,11 @@ export const AUTHORIZATION_NOT_INDEXED = `${NOT_DETERMINABLE}: authorization not
 export const FEED_ENV = "NABLAZ_FEED";
 export const feedEnabled = (env: Record<string, string | undefined> = process.env) => env[FEED_ENV] === "on";
 
-export type FeedKind = "account" | "grant" | "payment" | "grant-seen-at-use" | "revocation";
+export type FeedKind = "account" | "grant" | "payment" | "grant-seen-at-use" | "revocation" | "action";
 // The ranks are in the cursor: existing kinds keep theirs.
-const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2, "grant-seen-at-use": 3, revocation: 4 };
+const KIND_RANK: Record<FeedKind, number> = { account: 0, grant: 1, payment: 2, "grant-seen-at-use": 3, revocation: 4, action: 5 };
+/** Every feed kind, in the order of its rank. */
+export const FEED_KINDS = Object.keys(KIND_RANK) as FeedKind[];
 /** The highest rank a cursor may carry: every kind's, so a page may end on any kind. */
 const MAX_KIND_RANK = Math.max(...Object.values(KIND_RANK));
 /** external_permissions.firstSeen → feed kind (S251): only an approval is a grant. */
@@ -64,6 +77,8 @@ export type FeedItem = {
   timestamp: string;
   timestampUtc: string | null;
   citations: FeedCitation[];
+  /** Action items only, and only when the entry's writer is not its subject. Additive and optional. */
+  writtenBy?: { writer: string; note: string };
   /**
    * β (S222): payment items only, and only when the payer was bound to an ERC-8004 agentId at the payment's block
    * (src/api/actor-identity.ts). Additive and optional: an item without it reads as before.
@@ -138,12 +153,21 @@ function item(kind: FeedKind, r: Row, subject: string, source: string, citations
   };
 }
 
-/** ACCOUNT_OPENED and GRANT_SET record entries. The source comes from recordFacts. */
+/** What an action's writtenBy says beside the writer. */
+export const WRITTEN_BY_ANOTHER = "Written by another party, not by the subject.";
+
+/** An action's writer, named only when it is not the subject (both are stored as the record's reads name them). */
+function writtenByOf(kind: FeedKind, r: Row): Pick<FeedItem, "writtenBy"> {
+  const writer = String(r.writer).toLowerCase();
+  return kind === "action" && writer !== String(r.subject).toLowerCase() ? { writtenBy: { writer, note: WRITTEN_BY_ANOTHER } } : {};
+}
+
+/** Record entries of the kinds the feed carries (FEED_RECORD_KINDS), each citing its own log. The source comes from recordFacts. */
 export function recordItems(rows: Row[]): FeedItem[] {
   const sources = recordFacts(rows, null).map((f) => f.source);
   return rows.flatMap((r, i) => {
-    const kind = FEED_RECORD_KINDS[r.kindName as keyof typeof FEED_RECORD_KINDS];
-    return kind ? [item(kind, r, r.subject, sources[i]!, [evidenceCite("entry", r)])] : [];
+    const kind = recordFeedKind(r.kindName);
+    return kind ? [{ ...item(kind, r, r.subject, sources[i]!, [evidenceCite("entry", r)]), ...writtenByOf(kind, r) }] : [];
   });
 }
 

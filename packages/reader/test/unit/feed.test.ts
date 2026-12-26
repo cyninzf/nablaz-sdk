@@ -63,24 +63,43 @@ describe("query", () => {
     expect(decodeCursor(encodeCursor(k))).toEqual(k);
     expect(parseFeedQuery(undefined, encodeCursor(k))).toEqual({ limit: 100, before: k });
     // S251: a page may end on a grant-seen-at-use (rank 3) or revocation (rank 4) item; its cursor is accepted.
-    for (const rank of [3, 4]) {
+    // An action is rank 5, the next free one.
+    for (const rank of [3, 4, 5]) {
       const r: FeedKey = [1_700_000_000n, 8453, 53_160_100n, 7, rank];
       expect(parseFeedQuery(undefined, encodeCursor(r)), String(rank)).toEqual({ limit: 100, before: r });
     }
-    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.5").toString("base64url"), Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
+    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.6").toString("base64url"), Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
       expect(parseFeedQuery(undefined, bad), bad).toHaveProperty("error");
     }
   });
 });
 
 describe("items", () => {
-  it("ACCOUNT_OPENED is an account, GRANT_SET a grant, other record kinds are not in the feed; source verbatim", () => {
-    const items = recordItems([record("ACCOUNT_OPENED", 10, 1, 100), record("GRANT_SET", 11, 2, 101), record("PAY_AUTHORIZED", 12, 3, 102)]);
-    expect(items.map((i) => [i.kind, i.source])).toEqual([["account", "nablaz:record"], ["grant", "nablaz:record"]]);
+  it("the ranks in the cursors already given out stay: a new kind takes the next free one", () => {
+    const at = (kind: FeedItem["kind"]) => keyOf({ chainId: 1, kind, subject: A, source: "x", block: "1", logIndex: 0, timestamp: "1", timestampUtc: null, citations: [] })[4];
+    expect((["account", "grant", "payment", "grant-seen-at-use", "revocation", "action"] as const).map(at)).toEqual([0, 1, 2, 3, 4, 5]);
+    // A cursor as the feed gave it out before the action kind, byte for byte.
+    expect(decodeCursor("MTc5ODIyMDQ3OS40MjE2MS41MzY2NDkwNjcuOC4y")).toEqual([1_798_220_479n, 42161, 536_649_067n, 8, 2]);
+    expect(encodeCursor([1_798_220_479n, 42161, 536_649_067n, 8, 2])).toBe("MTc5ODIyMDQ3OS40MjE2MS41MzY2NDkwNjcuOC4y");
+  });
+
+  it("ACCOUNT_OPENED is an account, GRANT_SET a grant, GRANT_REVOKED a revocation, ACTION_STATEMENT an action, other record kinds are not in the feed; source verbatim", () => {
+    const items = recordItems([record("ACCOUNT_OPENED", 10, 1, 100), record("GRANT_SET", 11, 2, 101), record("PAY_AUTHORIZED", 12, 3, 102), record("ACTION_STATEMENT", 13, 4, 103), record("GRANT_REVOKED", 14, 5, 104)]);
+    expect(items.map((i) => [i.kind, i.source])).toEqual([["account", "nablaz:record"], ["grant", "nablaz:record"], ["action", "nablaz:record"], ["revocation", "nablaz:record"]]);
+    expect(items[3]!.citations).toEqual([{ role: "entry", block: "14", time: "104", tx: TX(14_005), logIndex: 5 }]);
     expect(items[0]).toEqual({
       chainId: 42161, kind: "account", subject: A.toLowerCase(), source: "nablaz:record", block: "10", logIndex: 1, timestamp: "100", timestampUtc: "1970-01-01T00:01:40Z",
       citations: [{ role: "entry", block: "10", time: "100", tx: TX(10_001), logIndex: 1 }],
     });
+  });
+
+  it("an action names its writer only when that is not its subject, whatever the letter case; no other kind does", () => {
+    const B = "0x00000000000000000000000000000000000000BB";
+    const by = (kind: string, writer: string) => recordItems([{ ...record(kind, 13, 4, 103), writer }])[0]!;
+    expect(by("ACTION_STATEMENT", B).writtenBy).toEqual({ writer: B.toLowerCase(), note: "Written by another party, not by the subject." });
+    expect(Object.keys(by("ACTION_STATEMENT", B)).at(-1)).toBe("writtenBy");
+    for (const same of [A, A.toLowerCase()]) expect(by("ACTION_STATEMENT", same)).not.toHaveProperty("writtenBy");
+    for (const kind of ["ACCOUNT_OPENED", "GRANT_SET", "GRANT_REVOKED"]) expect(by(kind, B), kind).not.toHaveProperty("writtenBy");
   });
 
   it("a vault payment is the pair: its PAY_AUTHORIZED entry and its settlement; an unindexed authorization is not determinable", () => {
@@ -118,7 +137,7 @@ describe("items", () => {
     const auth = record("PAY_AUTHORIZED", 12, 3, 102);
     const p = perm("spm", "0xab", 30, 1, 300);
     const items = [
-      ...recordItems([record("GRANT_SET", 11, 2, 101)]),
+      ...recordItems([record("GRANT_SET", 11, 2, 101), { ...record("ACTION_STATEMENT", 13, 4, 103), writer: "0x05" }, record("GRANT_REVOKED", 14, 5, 104)]),
       ...vaultPaymentItems([vpay(20, 4, 200, auth.id)], new Map([[auth.id, auth]])),
       ...externalPaymentItems([xpay("spm", "0xab", 31, 2, 301)], new Map([[p.id, p]])),
       ...permissionItems([p]),

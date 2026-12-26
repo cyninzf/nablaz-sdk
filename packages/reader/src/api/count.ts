@@ -1,6 +1,6 @@
 // GET /count (S236): how many items the record holds, served as two populations, each named as what it is.
 //
-// live  — the feed items (src/api/feed.ts kinds: account, grant, payment) counted by this process, by kind and per
+// live  — the feed items (src/api/feed.ts FEED_KINDS) counted by this process, by kind and per
 //         chain, through a SETTLED cutoff: every item whose block timestamp is before it. The cutoff is the earliest
 //         chain's indexed block timestamp (Ponder's checkpoint, the source of GET /status) minus
 //         HISTORY_SETTLED_SECONDS (3600 s, 20x Ponder's reorg window: src/api/feed.ts), so nothing counted can be
@@ -25,8 +25,7 @@
 // so a per-chain block-number range could not be an index range scan.
 // In src/api/, which Ponder leaves out of the build id.
 
-import { PERMISSION_FEED_KIND, type FeedKind } from "./feed";
-import { HISTORY_SETTLED_SECONDS } from "./feed";
+import { FEED_KINDS, FEED_RECORD_KINDS, HISTORY_SETTLED_SECONDS, PERMISSION_FEED_KIND, recordFeedKind, type FeedKind } from "./feed";
 import { utcOf } from "./utc";
 
 /** GET /feed's tables, as their SQL names; `record_entries` carries only the FEED_RECORD_KINDS entries. */
@@ -59,13 +58,10 @@ export const DATED_COUNT = {
   source: "docs/measurements/s233-record-size.md",
 } as const;
 
-const KINDS: readonly FeedKind[] = ["account", "grant", "payment", "grant-seen-at-use", "revocation"];
 const TABLE_KIND: Record<Exclude<CountTable, "record_entries" | "external_permissions">, FeedKind> = {
   vault_payments: "payment",
   external_payments: "payment",
 };
-/** record_entries kind_name → feed kind (FEED_RECORD_KINDS, src/api/feed.ts). */
-const RECORD_KIND: Record<string, FeedKind> = { ACCOUNT_OPENED: "account", GRANT_SET: "grant" };
 
 // ── SQL: schema-qualified (as db-watchdog.ts), every value an integer this module made, never caller input ──
 
@@ -76,7 +72,7 @@ const ts = (t: bigint) => `${BigInt(t).toString()}::numeric(78)`;
  * The record_entries rows /count counts: the feed's kinds, never an entry the reader ignored (S248 CTO ruling 3 on #65:
  * a v1/V2 authority entry after the account's hand-off to NablaRecordV3, record_entries.authority_ignored).
  */
-export const RECORD_FILTER = "kind_name in ('ACCOUNT_OPENED','GRANT_SET') and not authority_ignored";
+export const RECORD_FILTER = `kind_name in (${Object.keys(FEED_RECORD_KINDS).map((n) => `'${n}'`).join(",")}) and not authority_ignored`;
 
 /** Items of `table` with from <= block_timestamp < to, per chain (and per kind_name on record_entries). */
 export function countSql(schema: string, table: CountTable, from: bigint, to: bigint): string {
@@ -123,7 +119,7 @@ export type CountRow = { chain_id: unknown; k?: unknown; n: unknown };
 
 /** Feed kind of a count row of `table`; null for a record_entries kind the feed does not carry. */
 export function kindOf(table: CountTable, row: CountRow): FeedKind | null {
-  if (table === "record_entries") return RECORD_KIND[String(row.k)] ?? null;
+  if (table === "record_entries") return recordFeedKind(row.k);
   if (table === "external_permissions") return PERMISSION_FEED_KIND[String(row.k)] ?? null;
   return TABLE_KIND[table];
 }
@@ -145,7 +141,7 @@ export type CountDeps = {
 };
 
 type Tally = Map<number, Record<FeedKind, number>>;
-const zero = (): Record<FeedKind, number> => ({ account: 0, grant: 0, payment: 0, "grant-seen-at-use": 0, revocation: 0 });
+const zero = (): Record<FeedKind, number> => Object.fromEntries(FEED_KINDS.map((k) => [k, 0])) as Record<FeedKind, number>;
 
 export type LiveCount =
   | {
@@ -249,12 +245,12 @@ export function liveCounter(deps: CountDeps) {
     const byChain: Record<string, { total: number; byKind: Record<FeedKind, number> }> = {};
     for (const id of deps.chainIds) {
       const k = tally.get(id)!;
-      byChain[String(id)] = { total: KINDS.reduce((a, x) => a + k[x], 0), byKind: { ...k } };
-      for (const x of KINDS) byKind[x] += k[x];
+      byChain[String(id)] = { total: FEED_KINDS.reduce((a, x) => a + k[x], 0), byKind: { ...k } };
+      for (const x of FEED_KINDS) byKind[x] += k[x];
     }
     return {
       ready: true,
-      feedItems: { total: KINDS.reduce((a, x) => a + byKind[x], 0), byKind, byChain },
+      feedItems: { total: FEED_KINDS.reduce((a, x) => a + byKind[x], 0), byKind, byChain },
       asOf: { cutoff: through.toString(), cutoffUtc: utcOf(through), settledSeconds: HISTORY_SETTLED_SECONDS },
       countedAt: utcOf(Math.floor(countedAtMs / 1000))!,
       refreshSeconds: COUNT_REFRESH_MS / 1000,

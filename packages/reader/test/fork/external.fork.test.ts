@@ -344,7 +344,7 @@ describe.each([42161, 8453] as const)("GET /feed and GET /ready/head, chain %i (
       expect(p.asOfBlock).toEqual({ [String(chainId)]: String(WINDOWS[chainId].to) });
       expect(p.items.length).toBeLessThanOrEqual(37);
     }
-    const key = (i: any) => [BigInt(i.timestamp), i.chainId, BigInt(i.block), i.logIndex, ["account", "grant", "payment", "grant-seen-at-use", "revocation"].indexOf(i.kind)];
+    const key = (i: any) => [BigInt(i.timestamp), i.chainId, BigInt(i.block), i.logIndex, ["account", "grant", "payment", "grant-seen-at-use", "revocation", "action"].indexOf(i.kind)];
     const all = items();
     for (let k = 1; k < all.length; k++) {
       const a = key(all[k - 1]);
