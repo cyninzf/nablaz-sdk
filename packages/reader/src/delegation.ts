@@ -18,6 +18,7 @@ import {
   size,
   slice,
   stringToHex,
+  zeroAddress,
   type Address,
   type Hex,
 } from "viem";
@@ -579,6 +580,9 @@ export function redemptionFlags(mine: readonly Pick<TransferAssignment, "assignm
  * - a run's redeemer is a Transfer's sender: a self-authorized batch (empty context) in the same call runs on it with
  *   no hooks (DelegationManager.sol:230-232), so its Transfers are ambiguous.
  * In both, nothing is "terms" or "possible".
+ * R18: a Transfer to the zero address is tokens destroyed (WETH withdrawn, a bridged token sent back), not a payment: it
+ * is in no assignment. It still counts in every check before that, so leaving it out only lowers. One from the zero
+ * address (a deposit) is no root's, so it was never read.
  */
 export type AssignEvidence = {
   /** S252 R6: see MatchEvidence.standard. None given: no token is on the list. */
@@ -744,7 +748,9 @@ export function assignBatchTransfers(
       if (a.assignment === "terms" ? miscounted(a.transfer, c) || (over && !counted(a.transfer, c)) : over)
         Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const, unprovenBasis: null });
   }
-  return { window, batch: batch.map((b) => b.logIndex), chains: chains.map((c) => c.links), assignments };
+  // R18: tokens destroyed are not a payment. Left out last, so that they still count in the checks above.
+  const payments = assignments.filter((a) => a.transfer.to !== zeroAddress);
+  return { window, batch: batch.map((b) => b.logIndex), chains: chains.map((c) => c.links), assignments: payments };
 }
 
 /**

@@ -576,7 +576,8 @@ export const externalRedemptions = onchainTable(
     /** S251 A1 R5: a Transfer is stored against this redemption as "possible": no other redemption of the batch is
      *  left for it, but its terms do not name it. Not a statement that this redemption moved tokens. */
     possiblyMoved: t.boolean().notNull(),
-    /** S251 A1: ERC-20 Transfers from this hop's delegator inside its batch's window, assigned to it or not. */
+    /** S251 A1: ERC-20 Transfers from this hop's delegator inside its batch's window, assigned to it or not; none to the
+     *  zero address (R18). */
     windowTransfers: t.integer().notNull(),
     /** S254 relay 5, item 5: of those, the ones stored against this redemption that set no movement flag: paired with
      *  an EIP-3009 AuthorizationUsed (R12) or a self-transfer (R14). */

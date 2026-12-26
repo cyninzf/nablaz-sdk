@@ -93,6 +93,11 @@ Every assignment except `terms` is served as `(c) not determinable`.
 - **R17, one count for the whole transaction** (`assignBatchTransfers`). Only lowers, and applies inside the capacity
   check too: a `terms` Transfer is `ambiguous` when the transaction holds another number of Transfers like it than the
   terms list, or when the receipt's logs are shown not to be all there.
+- **R18, tokens destroyed are not a payment** (`assignBatchTransfers`). A Transfer to the zero address is not stored as a
+  payment, of any token, and sets no flag. WETH on Arbitrum One and Polygon emits one when it is withdrawn, and a bridged
+  token when it is sent back. It still counts in the capacity check and the counts above, so the rule only lowers. A
+  deposit's Transfer comes from the zero address, which is no root, so it was never read. WETH on Base and Linea emits
+  its own Deposit and Withdrawal events and no Transfer.
 
 ## R11: the verified-account rule
 

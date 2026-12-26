@@ -8,7 +8,7 @@ import { ponder } from "./handler-harness";
 import { wholeTxEvidence } from "../../src/counted-match";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, redemptionFlags, type Caveat, type ReceiptLogLike } from "../../src/delegation";
 import { NO_TRANSFER, redemptionFacts } from "../../src/api/read";
-import { A, C, DM, X, delegation, exactExecution, exactExecutionBatchCalls, periodTransfer, rd, transfer } from "./dm-builders";
+import { A, C, DM, X, delegation, exactExecution, exactExecutionBatchCalls, periodTransfer, rd, transfer, transferCall } from "./dm-builders";
 import { redeem, runTx } from "./counted-match-harness";
 import real from "../fixtures/weth-withdrawal.json" with { type: "json" };
 
@@ -43,10 +43,11 @@ describe("a deposit or a withdrawal is never a payment", () => {
     expect(read([], [deposit(0), withdrawal(1), transfer(2, WETH, A, X, 5n)])).toEqual({ payments: [[2, "possible"]], flags: { hadTransfer: false, possiblyMoved: true } });
   });
 
-  it("it only lowers: a withdrawal the terms do not list still counts against what they list", () => {
-    const pay = transfer(0, WETH, A, X, 5n);
-    expect(read([exactExecution(WETH, X, 5n)], [pay]).payments).toEqual([[0, "terms"]]);
-    expect(read([exactExecution(WETH, X, 5n)], [pay, withdrawal(1)]).payments).toEqual([[0, "ambiguous"]]);
+  it("it only lowers: the withdrawal still counts against what the terms list, so the payment beside it is not named by them alone", () => {
+    const terms = [exactExecutionBatchCalls([{ target: WETH, callData: WITHDRAW }, { target: WETH, callData: transferCall(X, 5n) }])];
+    const pay = transfer(1, WETH, A, X, 5n);
+    expect(read(terms, [transfer(0, WETH, X, A, 1n), pay]).payments).toEqual([[1, "terms"]]);
+    expect(read(terms, [withdrawal(0), pay]).payments).toEqual([[1, "ambiguous"]]);
   });
 
   it("the events WETH emits with no Transfer (Base, Linea) are not read", () => {

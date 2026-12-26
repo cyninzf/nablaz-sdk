@@ -24,7 +24,7 @@ export const NOT_DETERMINABLE = "not determinable";
 
 /** R-S190-5: a redemption with no same-transaction Transfer, stated as the fact. */
 /** S251 A1: a redemption's own executions are its batch's window, not the whole tx (src/delegation.ts redemptionWindow). */
-export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)";
+export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemption's executions, save any to the zero address (tokens destroyed, as when WETH is withdrawn); not a payment (R-S189-5)";
 /** S254 relay 5, item 5: Transfers stored against this redemption that set no movement flag (R12: paired with an
  *  EIP-3009 authorization; R14: a self-transfer). They are its, but do not establish that it moved tokens. */
 export const TRANSFER_NOT_ESTABLISHED =
