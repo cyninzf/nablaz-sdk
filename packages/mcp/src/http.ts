@@ -31,7 +31,8 @@
 // GET /ready is unchanged: the reader's 503 is still the front's own {"ready":false}, no header relayed.
 // GET /.well-known/agent-registration.json: the ERC-8004 registration file at EIP-8004's own path (also its
 // endpoint-domain verification artifact; packages/mcp/static/), the bytes read once at start-up. GET /favicon.ico: the
-// committed NablaZ icon (R-S205-6), image/png, cached as immutable. Any other path, any other /.well-known path included, is 404.
+// committed NablaZ icon (R-S205-6), image/png, cached as immutable. A target that does not parse is 400; an
+// error in the handler is the front's own 500, logged. Any other path, any other /.well-known path included, is 404.
 
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -190,9 +191,21 @@ async function relay(res: ServerResponse, readerUrl: string, path: string, get: 
   json(res, r.status, { error: "internal error" });
 }
 
+/** The exception (message and stack) is the server's, not the caller's (R-S198-4): to the server log only. */
+function logFailure(e: unknown) {
+  console.error(`request failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
+}
+
+/** The front's own answer to an error in its handler: 500 with a fixed text; an answer already begun is cut, not completed. */
+function failed(res: ServerResponse, e: unknown) {
+  logFailure(e);
+  if (res.headersSent) res.destroy();
+  else plain(res, 500, "internal error\n");
+}
+
 export function readHttpServer(opts: HttpServerOptions = {}): Server {
   const allow = rateLimiter(opts.rateLimitPerMin ?? DEFAULT_RATE_LIMIT_PER_MIN);
-  return createServer(async (req: IncomingMessage, res: ServerResponse) => {
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
     // P-GTM-4: header parsing only (no I/O); the line is written when the response closes, 429s included.
     const door = doorOf(req.method, req.url, READ_PATH, MCP_PATH, FEED_PATH, TX_PATH);
     const cls = door ? classify(req.headers) : null;
@@ -201,7 +214,12 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
       res.on("close", () => console.error(callerLogLine(door, cls, res.writableFinished ? res.statusCode : "aborted", ua)));
     }
     if (!allow(clientIp(req, opts.clientIpHeader))) return plain(res, 429, "rate limit exceeded, try again in a minute\n");
-    const url = new URL(req.url ?? "/", "http://x");
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://x");
+    } catch {
+      return plain(res, 400, "bad request\n");
+    }
     const path = url.pathname;
     if (req.method === "GET" && path === "/live") {
       if (opts.readerPid !== undefined) return processRunning(opts.readerPid) ? plain(res, 200, "live\n") : plain(res, 503, "reader process not running\n");
@@ -224,16 +242,18 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     const server = readServer({ ...opts, fetch: tagged(opts.fetch ?? fetch, "mcp", cls ?? "unclassified") });
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
-      void transport.close();
-      void server.close();
+      transport.close().catch(logFailure);
+      server.close().catch(logFailure);
     });
     try {
       await server.connect(transport);
       await transport.handleRequest(req, res);
     } catch (e) {
-      // The exception (message and stack) is the server's, not the caller's (R-S198-4).
-      console.error(`mcp request failed: ${e instanceof Error ? (e.stack ?? e.message) : String(e)}`);
-      if (!res.headersSent) plain(res, 500, "internal error\n");
+      failed(res, e);
     }
+  };
+  // Every error of the handler, thrown or rejected at any point, ends here: one request's answer, never the process.
+  return createServer((req, res) => {
+    handle(req, res).catch((e) => failed(res, e));
   });
 }
