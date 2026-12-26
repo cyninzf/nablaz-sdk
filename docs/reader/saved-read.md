@@ -86,7 +86,7 @@ what authority, at the read's checkpoint. And `ownSubject`, the label NablaZ sta
 ## Rules (p.13)
 
 - **Grouping.** Each action under the permission it cites, read off its own fact by id: a NablaZ account's GRANT_SET,
-  GRANT_REVOKED, PAY or PAY_AUTHORIZED entry, the grant id in writerAuth (#82's rule); any other record entry, an
+  GRANT_REVOKED, PAY, PAY_AUTHORIZED or VAULT_SWEPT entry, the grant id in writerAuth (#82's rule); any other record entry, an
   off-chain writer's included, its policyHash and policyVersion. Where a grant-citing entry also carries a policy hash,
   the action's line carries both: the grant as its permission, the policy hash as `alsoCites`, labelled (the group names
   the grant only). GET /read's `?permission=` still pages record entries by policy hash; accepting the grant id there

@@ -232,13 +232,13 @@ export type CitedPermission =
 
 const ZERO = /^0x0*$/;
 const nz = (v: unknown): v is string => typeof v === "string" && /^0x[0-9a-fA-F]+$/.test(v) && !ZERO.test(v);
-/** The kinds of a NablaZ account's record entry that cite a grant by its id in writerAuth (src/api/permission-exposure.ts USE_KINDS, plus the grant's own). */
-export const GRANT_CITING_KINDS = ["GRANT_SET", "GRANT_REVOKED", "PAY", "PAY_AUTHORIZED"] as const;
+/** The kinds of a NablaZ account's record entry that cite a grant by its id in writerAuth (src/api/permission-exposure.ts: USE_KINDS and VAULT_SWEPT, what went back, plus the grant's own). */
+export const GRANT_CITING_KINDS = ["GRANT_SET", "GRANT_REVOKED", "PAY", "PAY_AUTHORIZED", "VAULT_SWEPT"] as const;
 const isV3Fact = (f: Fact) => f.source === "nablaz:record" && "occurredAt" in f.terms;
 
 /**
  * The permission an action cites, read off its own fact, by id only:
- * - a NablaZ account's GRANT_SET, GRANT_REVOKED, PAY or PAY_AUTHORIZED entry (v1/V2): the grant id in writerAuth (#82's rule);
+ * - a NablaZ account's GRANT_SET, GRANT_REVOKED, PAY, PAY_AUTHORIZED or VAULT_SWEPT entry (v1/V2): the grant id in writerAuth (#82's rule);
  * - any other record entry, an off-chain writer's V3 entry included: its policyHash (and policyVersion), when not zero;
  * - a vault payment: its grant id from logs; a spend permission or delegation, its events and payments: permissionId,
  *   unless the payment's own permission field says the link is not proven; a redemption: its delegationHash;
