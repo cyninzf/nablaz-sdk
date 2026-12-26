@@ -10,6 +10,7 @@ import { selfStatementLabel, type NablaLabel } from "./nabla-label.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "../derive.ts";
 import { RPC_VAR, render } from "../oneliners.ts";
 import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "../record-v3.ts";
+import type { PermissionExposure } from "./permission-exposure.ts";
 import { GRANT_NOT_IN_ANSWER, allNotRead, delegationTerms, emptyTermsContext, spmTerms, type LogSource, type TermsContext } from "./permission-terms.ts";
 
 /** R-S189-4: the fixed sentence, verbatim (s3 §6.4a). */
@@ -213,8 +214,11 @@ export function selfDealing(x: SelfDealingInput) {
 export type ExposureGrant = {
   grantId: Hex;
   token: Address;
-  /** grantOf(account, grantId).allowances[i].remaining for this token, one per window. */
-  remaining: bigint[];
+  /**
+   * S261: the grant's three facts for this token (src/api/permission-exposure.ts): used, status, remaining as of the
+   * read block. Never the mandate's own allowances[i].remaining, which is not reduced for expiry or revocation.
+   */
+  facts: PermissionExposure;
   vault: Address | null;
   vaultBalance: bigint | null;
 };
@@ -226,14 +230,19 @@ export function exposure(canonicalMandate: boolean, grants: ExposureGrant[], asO
       notes: [`exposure: ${NOT_DETERMINABLE} (mandate is neither CAM V4 nor CAM V5 by code hash)`],
     };
   const rows = grants.map((g) => {
-    const window = g.remaining.length === 0 ? null : g.remaining.reduce((m, x) => (x < m ? x : m));
+    const r = g.facts.remaining as { units?: string };
+    const remaining = typeof r.units === "string" ? BigInt(r.units) : null;
     return {
       grantId: g.grantId,
       token: g.token,
-      minRemainingOverWindows: window?.toString() ?? null,
+      permission: g.facts.permission,
+      status: g.facts.status,
+      used: g.facts.used,
+      remaining: g.facts.remaining,
+      limits: g.facts.limits,
       vault: g.vault,
       vaultBalance: g.vaultBalance?.toString() ?? null,
-      exposure: window === null ? null : (window + (g.vaultBalance ?? 0n)).toString(),
+      exposure: remaining === null ? null : (remaining + (g.vaultBalance ?? 0n)).toString(),
     };
   });
   return {
