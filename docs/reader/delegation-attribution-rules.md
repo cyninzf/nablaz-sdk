@@ -1,4 +1,4 @@
-# DelegationManager attribution rules (R1 to R15)
+# DelegationManager attribution rules (R1 to R17)
 
 How the reader decides whether an ERC-20 Transfer in a MetaMask DelegationManager redemption is paid under a
 delegation's terms. Each rule names where it lives in code. They come from three passes on #65: the S251 A1
@@ -64,6 +64,26 @@ Every assignment except `terms` is served as `(c) not determinable`.
 - **R15** (`assignBatchTransfers`, `unprovenBasis`). An exact match that is still unproven reads as `possible`
   with its basis. The bases are: the token is not verified, the amount is zero, the Transfer is paired with an
   EIP-3009 authorization, or it is a self-transfer. A zero amount never sets `possiblyMoved`.
+- **R16, the counted match** (`assignBatchTransfers`, `src/counted-match.ts`). The capacity check (R3's last step:
+  a redemption is never credited with more Transfers than its exact-call terms list) stays the default. Over it, a
+  `terms` Transfer keeps its permission only when the whole transaction agrees on the count:
+  - the transaction is a successful `redeemDelegations` call to the manager itself, and its calldata binds one to
+    one, in order, to the receipt's redemptions: every link's delegation hash, a default mode, a call list that
+    decodes. A redemption more or fewer, an empty permission context, or a call relayed through another contract
+    binds nothing;
+  - no listed call goes to the manager or to a redeeming account (a bundle's inner calls are not read);
+  - the call list that ran holds N calls that are exactly this transfer: the token, no value, the 68 bytes of
+    `transfer(to, amount)`. N comes from the one list that ran, so terms stated by both a parent and a child add none;
+  - the receipt's logs are all there (their indexes run without a gap and give the receipt's own bloom), and the
+    whole transaction, before any window, holds N Transfers of that token, sender, receiver and amount;
+  - no other redemption of the same account lists the same payment.
+
+  So in [swap, fee] the fee names its permission and the swap's own Transfer does not. The name stands on the
+  payment's own row. A missing last or first log whose address and topics another log of the receipt also carries is
+  not seen by the bloom.
+- **R17, one count for the whole transaction** (`assignBatchTransfers`). Only lowers, and applies inside the capacity
+  check too: a `terms` Transfer is `ambiguous` when the transaction holds another number of Transfers like it than the
+  terms list, or when the receipt's logs are shown not to be all there.
 
 ## R11: the verified-account rule
 

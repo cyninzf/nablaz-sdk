@@ -6,6 +6,7 @@ import { agentOwners, agentWallets, creditLineEvents, externalPayments, external
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
 import { assignBatchTransfers, delegationHash, hopOf, redemptionFlags, type Delegation, type ReceiptLogLike } from "./delegation";
+import { wholeTxEvidence } from "./counted-match";
 import { assignmentEvidenceForTx } from "./standard-tokens";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { LABEL, SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
@@ -178,7 +179,12 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
     await context.db.insert(r11Incomplete).values(row).onConflictDoNothing();
     void reportR11Incomplete(row);
   }
-  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, { ...evidenceIn, rootCheck: verdictOf });
+  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, {
+    ...evidenceIn,
+    rootCheck: verdictOf,
+    // R16, R17: the call lists the transaction's own calldata holds, and whether the receipt's logs are all there.
+    whole: wholeTxEvidence({ to: event.transaction.to, input: event.transaction.input, status: receipt.status, logsBloom: receipt.logsBloom }, logs, event.log.address),
+  });
   // R11: this redemption's chain runs from its root delegator; failing, its delegation's terms are not read.
   const r11 = verdictOf(rootDelegator);
   const rootCheck = r11.pass ? null : r11.reason;
