@@ -68,7 +68,7 @@ describe("query", () => {
       const r: FeedKey = [1_700_000_000n, 8453, 53_160_100n, 7, rank];
       expect(parseFeedQuery(undefined, encodeCursor(r)), String(rank)).toEqual({ limit: 100, before: r });
     }
-    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.5").toString("base64url"), Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
+    for (const bad of ["", "not a cursor", "MS4yLjM", encodeCursor(k) + "=", Buffer.from("1.2.3.4.6").toString("base64url"), Buffer.from("1.2.3.4.9").toString("base64url"), Buffer.from("1.2.-3.4.0").toString("base64url")]) {
       expect(parseFeedQuery(undefined, bad), bad).toHaveProperty("error");
     }
   });
