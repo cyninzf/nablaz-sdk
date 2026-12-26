@@ -32,19 +32,30 @@ const reader = (chainId: number, code?: (impl: string) => Hex | undefined, logs:
 });
 
 describe("S252 R6: the verified-standard list", () => {
-  it("seven tokens, each by its exact code: native USDC on Arbitrum One, Base, Polygon and Linea, USDT on Arbitrum One and Polygon, mUSD on Linea", () => {
-    expect(STANDARD_TOKENS.map((e) => [e.chainId, e.symbol, e.token, e.implementationSlot, e.implementation, e.implementationCodeHash])).toEqual([
-      [42161, "USDC", ARB_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x86E721b43d4ECFa71119Dd38c0f938A75Fdb57B3", "0xda0578bf7fe0d04e320e166ab8f98061328fda8ae0a299882aeb38f1543c6a9d"],
-      [8453, "USDC", BASE_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779", "0x11b75a237997ab8328f65b2d5a55c10f0346d0a175741ed42ddf4f2c66b9e873"],
-      [137, "USDC", "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", ZEPPELINOS_IMPLEMENTATION_SLOT, "0x235AE97b28466Db30469b89A9fe4cFf0659f82Cb", "0x39ec98a4509fb2d4380a9cd4623e7b20cf651cb58edb8d8332bfad9c3d698143"],
-      [59144, "USDC", LINEA_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0xab838fe7d492C621a5B1b23952Af99Cc37a2E0d3", "0x19eb6091deb13c10e3b2ef54f19471ae3e6757e350bfe4e423b5e5208c6459e1"],
-      [42161, "USD₮0", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", ERC1967_SLOT, "0x3263CD783823d04a6B9819517E0E6840d37cA3F4", "0x1d4c20a1a19a0e182c0d2bffbe433a96bd70a1dbb383b7a2d293976df4042279"],
-      [137, "USDT0", "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", MATIC_PROXY_SLOT, "0x90040487A6C9F949C4F07CaDCFB0f3B8EEAb4229", "0x6d850049a76c4c4f44783ddfe28b88984e7301767c363105afe4e18908b1d056"],
-      [59144, "mUSD", "0xacA92E438df0B2401fF60dA7E4337B687a2435DA", ERC1967_SLOT, "0x58a3A9C561591bab0dd11110EcA755EA455f1841", "0xff8c4bf6eed18c935f12e62effabe7f2dd66ef15a010d16dc9e4ae7a8f9c9086"],
+  it("nineteen tokens, each by its exact code", () => {
+    expect(STANDARD_TOKENS.map((e) => [e.chainId, e.symbol, e.token, e.implementationSlot, e.implementation, e.implementationCodeHash, e.decimals])).toEqual([
+      [42161, "USDC", ARB_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x86E721b43d4ECFa71119Dd38c0f938A75Fdb57B3", "0xda0578bf7fe0d04e320e166ab8f98061328fda8ae0a299882aeb38f1543c6a9d", 6],
+      [8453, "USDC", BASE_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0x2Ce6311ddAE708829bc0784C967b7d77D19FD779", "0x11b75a237997ab8328f65b2d5a55c10f0346d0a175741ed42ddf4f2c66b9e873", 6],
+      [137, "USDC", "0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359", ZEPPELINOS_IMPLEMENTATION_SLOT, "0x235AE97b28466Db30469b89A9fe4cFf0659f82Cb", "0x39ec98a4509fb2d4380a9cd4623e7b20cf651cb58edb8d8332bfad9c3d698143", 6],
+      [59144, "USDC", LINEA_USDC, ZEPPELINOS_IMPLEMENTATION_SLOT, "0xab838fe7d492C621a5B1b23952Af99Cc37a2E0d3", "0x19eb6091deb13c10e3b2ef54f19471ae3e6757e350bfe4e423b5e5208c6459e1", 6],
+      [42161, "USD₮0", "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", ERC1967_SLOT, "0x3263CD783823d04a6B9819517E0E6840d37cA3F4", "0x1d4c20a1a19a0e182c0d2bffbe433a96bd70a1dbb383b7a2d293976df4042279", 6],
+      [137, "USDT0", "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", MATIC_PROXY_SLOT, "0x90040487A6C9F949C4F07CaDCFB0f3B8EEAb4229", "0x6d850049a76c4c4f44783ddfe28b88984e7301767c363105afe4e18908b1d056", 6],
+      [59144, "mUSD", "0xacA92E438df0B2401fF60dA7E4337B687a2435DA", ERC1967_SLOT, "0x58a3A9C561591bab0dd11110EcA755EA455f1841", "0xff8c4bf6eed18c935f12e62effabe7f2dd66ef15a010d16dc9e4ae7a8f9c9086", 6],
+      [42161, "ARB", "0x912CE59144191C1204E64559FE8253a0e49E6548", ERC1967_SLOT, "0xd47D14a315394ddf063174f2286Ab4Eb7C507fa0", "0x4ed0051dbe33461d7a75e3a6454026e3af9d2b25ba2811aa0b3eeaa1b73491d1", 18],
+      [42161, "DAI", "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", null, "0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1", "0xc98b96ae5d7eb1927fcc867d2d558f5e12503149075bebcc338316c7a5f0fe35", 18],
+      [42161, "WETH", "0x82aF49447D8a07e3bd95BD0d56f35241523fBab1", ERC1967_SLOT, "0x8b194bEae1d3e0788A1a35173978001ACDFba668", "0x0d1c20f9ed551efe8f402bc9aa1a9b5058f925ec615284c5b4a7a4623c3b2dcd", 18],
+      [42161, "USDC", "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8", ERC1967_SLOT, "0x1eFB3f88Bc88f03FD1804A5C53b7141bbEf5dED8", "0x391447ee520d8187660b4014cb7236ad755e0a1274cb8312d94b497dcf360744", 6],
+      [8453, "WETH", "0x4200000000000000000000000000000000000006", null, "0x4200000000000000000000000000000000000006", "0x8a3a1f6a9f9dce633117adee5b458245835a8645a8c8726a26382a4622508b1c", 18],
+      [8453, "cbBTC", "0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf", ZEPPELINOS_IMPLEMENTATION_SLOT, "0x7458bfDC30034EB860B265E6068121D18Fa5Aa72", "0xe0aec0f6e7056bff3d64782ea95ddf88ec9beb40b65b0c854a698b248a6ca547", 8],
+      [8453, "USDT", "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", null, "0xfde4C96c8593536E31F229EA8f37b2ADa2699bb2", "0x478746a8e4b17181c4efbeb2069d86f22ec395788099ed65c9442ca44df265bc", 6],
+      [137, "USDC", "0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174", MATIC_PROXY_SLOT, "0xDD9185DB084f5C4fFf3b4f70E7bA62123b812226", "0x6c32454db1ae150566833039d7172656e03f7fc718e96d2a4c4fd842f700e3c8", 6],
+      [137, "WETH", "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619", null, "0x7ceB23fD6bC0adD59E62ac25578270cFf1b9f619", "0x06025eef5a4b1b3cb0031bce61d6a571f478e213d24984621eafcb59b8d71473", 18],
+      [59144, "USDT", "0xA219439258ca9da29E9Cc4cE5596924745e12B93", ERC1967_SLOT, "0xc0583e2F5930EDE5Fab9D57bAC4169878730B010", "0x7a22db9479469fd0d062bcdfe04ff19b9188644683333d84170965460ac8f388", 6],
+      [59144, "LINEA", "0x1789e0043623282D5DCc7F213d703C6D8BAfBB04", ERC1967_SLOT, "0xe03F157dE67AC4b2A9a949D64d2A3C64Ffa1BC55", "0x7e31afe911495ddd0711bbc3ca849d8226f4a16dec2e9805f35ed46eb6cbfef7", 18],
+      [59144, "WETH", "0xe5D7C2a44FfDDf6b295A15c148167daaAf5Cf34f", null, "0xe5D7C2a44FfDDf6b295A15c148167daaAf5Cf34f", "0xa670ec6c272ddec6d328d6f3d5cad65a841a6ab45e8e5cf825150eb458be4f1f", 18],
     ]);
     for (const e of STANDARD_TOKENS) {
       expect(e.source).toMatch(/no fee, no hooks, reverts on failure, emits exactly the amount requested/);
-      expect(e.decimals).toBe(6);
       for (const a of [e.token, e.implementation]) expect(getAddress(a)).toBe(a);
       // The event a proxy's upgrade emits: Polygon's own proxy has another one; a token with no proxy has none.
       expect(e.upgradeTopic).toBe(e.implementationSlot === null ? null : e.implementationSlot === MATIC_PROXY_SLOT ? PROXY_UPDATED_TOPIC : UPGRADED);
@@ -130,7 +141,7 @@ describe("S252 R6: the verified-standard list", () => {
   it("a listed address on another chain, an unlisted token, and OP Mainnet's USDC and USDT: off the list, and nothing is read for them", async () => {
     const none = { getStorageAt: async () => { throw new Error("read"); }, getCode: async () => { throw new Error("read"); }, request: async () => { throw new Error("read"); } };
     expect(await standardTokensAt(none, 8453, [ARB_USDC], 1n)).toEqual(new Set());
-    expect(await standardTokensAt(none, 42161, ["0xDA10009cBd5D07dd0CeCc66161FC93D7c9000da1"], 1n)).toEqual(new Set());
+    expect(await standardTokensAt(none, 42161, ["0x2f2a2543B76A4166549F7aaB2e75Bef0aefC5B0f"], 1n)).toEqual(new Set());
     expect(await standardTokensAt(none, 10, ["0x0b2C639c533813f4Aa9D7837CAf62653d097Ff85", "0x94b008aA00579c1307B0EF2c499aD98a8ce58e58", "0x01bFF41798a0BcF287b996046Ca68b395DbC1071"], 1n)).toEqual(new Set());
   });
 

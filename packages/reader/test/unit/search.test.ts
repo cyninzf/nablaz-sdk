@@ -189,6 +189,8 @@ describe("parameters", () => {
     expect(STANDARD_TOKENS.filter((e) => [ARB_USDC, BASE_USDC].includes(e.token.toLowerCase() as never)).map((e) => [e.chainId, e.symbol, e.decimals])).toEqual([[42161, "USDC", 6], [8453, "USDC", 6]]);
     expect(ok({ ...OCT, chain: "42161", token: "0xFd086bC7CD5C481DCC9C85ebE478A1C0b69FCbb9", amountMin: "5", amountMax: "5" }).unit).toBe("token-units");
     expect(ok({ token: "usdc", from: "2026-10-25", to: "2026-10-25" }).tokens).toEqual(new Map([[42161, [ARB_USDC]], [8453, [BASE_USDC]]]));
+    // Bridged USDC.e calls itself USDC too; it is searched by its address, never as dollars.
+    expect(ok({ ...OCT, chain: "42161", token: "0xFF970A61A04b1cA14834A43f5dE4533eBDDB5CC8", amountMin: "5", amountMax: "5" }).unit).toBe("token-units");
     expect(bad({ token: "DAI", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^token DAI is not searched by symbol/);
     expect(bad({ chain: "137", token: "USDC", from: "2026-10-25", to: "2026-10-25" })).toMatch(/^USDC is searched by symbol only on chains 42161, 8453/);
     const listed = ok({ ...OCT, token: ARB_USDC.toUpperCase().replace("0X", "0x"), amountMin: "0.01", amountMax: "0.01" });
