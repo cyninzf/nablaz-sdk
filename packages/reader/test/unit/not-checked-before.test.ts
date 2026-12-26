@@ -34,6 +34,7 @@ describe("not checked before block N", () => {
     const words = [
       (paymentFacts(r.payments, new Map())[0]!.terms as { permission: string }).permission,
       (redemptionFacts(r.redemptions)[0]!.terms as { reason: string }).reason,
+      (redemptionFacts(r.redemptions)[0]!.terms as { payment: string }).payment,
       JSON.stringify(permissionFacts(r.permissions)),
     ];
     for (const w of words) {

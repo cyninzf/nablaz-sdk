@@ -181,7 +181,7 @@ describe("MetaMask delegation (today's Polygon and Base delegations)", () => {
     expect(t.perPayment).toMatchObject({
       status: "read",
       values: [
-        { token: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", units: "31810000", amount: null, decimals: null, exact: true, field: "enforcers[3].executions[0].erc20Transfer.amount" },
+        { token: "0xc2132D05D31c914a87C6611C10748AEb04B58e8F", units: "31810000", amount: "31.81", decimals: 6, symbol: "USDT0", exact: true, field: "enforcers[3].executions[0].erc20Transfer.amount" },
         { units: "11646", exact: true },
       ],
     });

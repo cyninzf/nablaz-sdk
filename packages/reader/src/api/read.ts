@@ -9,6 +9,7 @@ import { LABEL, SPM_LABEL, attestationLabel } from "../labels.ts";
 import { selfStatementLabel, type NablaLabel } from "./nabla-label.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "../derive.ts";
 import { RPC_VAR, render } from "../oneliners.ts";
+import { NOT_CHECKED_BEFORE } from "../verified-root.ts";
 import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "../record-v3.ts";
 import { GRANT_NOT_IN_ANSWER, allNotRead, delegationTerms, emptyTermsContext, spmTerms, type LogSource, type TermsContext } from "./permission-terms.ts";
 
@@ -66,15 +67,24 @@ export const R11_REASON: Record<string, string> = {
   incomplete: "the check could not be completed",
 };
 const r11Reason = (code: unknown) => R11_REASON[String(code)] ?? R11_REASON.incomplete!;
+/** A redemption below the block its chain is checked from (src/verified-root.ts NOT_CHECKED_BEFORE): not a failed
+ *  check. Null for every other reason. */
+const notCheckedBefore = (code: unknown, chainId: unknown) => (code === "not-checked" ? `not checked before block ${NOT_CHECKED_BEFORE[Number(chainId)] ?? "?"}` : null);
 /** R11: the redemption's own line: its terms are not read. */
-export const unverifiedRedemption = (code: unknown) =>
-  `${NOT_DETERMINABLE}: the account this redemption ran from did not pass the verified-account check (R11): ${r11Reason(code)}; its delegation's terms are not read and no Transfer is paired with it`;
+export const unverifiedRedemption = (code: unknown, chainId?: unknown) =>
+  notCheckedBefore(code, chainId) !== null
+    ? `${NOT_DETERMINABLE}: ${notCheckedBefore(code, chainId)}; its delegation's terms are not read and no Transfer is paired with it`
+    : `${NOT_DETERMINABLE}: the account this redemption ran from did not pass the verified-account check (R11): ${r11Reason(code)}; its delegation's terms are not read and no Transfer is paired with it`;
 /** R11: a Transfer from a root that failed the rule names no permission and no redemption. */
-export const unverifiedRootPayment = (candidates: number[], code: unknown) =>
-  `${NOT_DETERMINABLE}: the account that sent this Transfer ran the redemption${candidates.length === 1 ? "" : "s"} at RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx, and did not pass the verified-account check (R11): ${r11Reason(code)}; no redemption and no permission is assigned`;
+export const unverifiedRootPayment = (candidates: number[], code: unknown, chainId?: unknown) =>
+  notCheckedBefore(code, chainId) !== null
+    ? `${NOT_DETERMINABLE}: ${notCheckedBefore(code, chainId)}; no redemption and no permission is assigned`
+    : `${NOT_DETERMINABLE}: the account that sent this Transfer ran the redemption${candidates.length === 1 ? "" : "s"} at RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx, and did not pass the verified-account check (R11): ${r11Reason(code)}; no redemption and no permission is assigned`;
 /** R11: a permission first seen in a redemption that failed the rule. */
-export const unverifiedPermission = (code: unknown) =>
-  `${NOT_DETERMINABLE}: first seen in a redemption whose account did not pass the verified-account check (R11): ${r11Reason(code)}; its terms are not read`;
+export const unverifiedPermission = (code: unknown, chainId?: unknown) =>
+  notCheckedBefore(code, chainId) !== null
+    ? `${NOT_DETERMINABLE}: first seen in a redemption ${notCheckedBefore(code, chainId)}; its terms are not read`
+    : `${NOT_DETERMINABLE}: first seen in a redemption whose account did not pass the verified-account check (R11): ${r11Reason(code)}; its terms are not read`;
 
 /** A source's indexed range: from its start block to the block the read is taken at. */
 export type IndexedRange = { from: number | null; to: bigint };
@@ -478,7 +488,7 @@ const FIRST_SEEN_EVENT: Record<string, string> = { approval: "SpendPermissionApp
 /** P4 (S257): a spend permission's or a delegation's terms (src/api/permission-terms.ts). */
 function permissionTermsOf(r: Row, t: Row | null, event: string, status: string, ctx: TermsContext) {
   if (r.source === "spm") return spmTerms(Number(r.chainId), t, logSource(r, event, "spendPermission"), String(r.grantee), status, ctx.readBlock);
-  return delegationTerms(Number(r.chainId), t, logSource(r, event, "caveats"), ctx.disabled.get(String(r.id)), ctx.readBlock, t?.rootCheck ? unverifiedPermission(t.rootCheck) : undefined);
+  return delegationTerms(Number(r.chainId), t, logSource(r, event, "caveats"), ctx.disabled.get(String(r.id)), ctx.readBlock, t?.rootCheck ? unverifiedPermission(t.rootCheck, r.chainId) : undefined);
 }
 
 /** S251 B1: the status the log a permission row cites shows (its firstSeen), not the permission's latest status. */
@@ -501,7 +511,7 @@ export function permissionFacts(rows: Row[], terms: TermsContext = emptyTermsCon
       currentStatus: r.status,
       useCount: r.useCount,
       ...(r.terms as object),
-      ...((r.terms as { rootCheck?: string } | null)?.rootCheck ? { reason: unverifiedPermission((r.terms as { rootCheck: string }).rootCheck) } : {}),
+      ...((r.terms as { rootCheck?: string } | null)?.rootCheck ? { reason: unverifiedPermission((r.terms as { rootCheck: string }).rootCheck, r.chainId) } : {}),
       permissionTerms: permissionTermsOf(r, r.terms as Row | null, FIRST_SEEN_EVENT[String(r.firstSeen)] ?? "RedeemedDelegation", r.status, terms),
     },
     cite: cite(r),
@@ -550,7 +560,7 @@ export function paymentFacts(rows: Row[], permissions: Map<string, Row>): Fact[]
         ...plain(r, ["payer", "payee", "token", "amount", "permissionId", "redemptionTx", "redemptionLogIndex"]),
         ...(r.assignment ? { assignment: r.assignment } : {}),
         ...(r.assignment === "unverified-root"
-          ? { permission: unverifiedRootPayment((r.candidateRedemptions as number[]) ?? [], r.rootCheck) }
+          ? { permission: unverifiedRootPayment((r.candidateRedemptions as number[]) ?? [], r.rootCheck, r.chainId) }
           : r.assignment === "ambiguous"
           ? { permission: ambiguousPayment((r.candidateRedemptions as number[]) ?? []) }
           : r.assignment === "possible"
@@ -587,10 +597,12 @@ export function redemptionFacts(rows: Row[]): Fact[] {
     terms: {
       ...plain(r, ["rootDelegator", "redeemer", "delegate", "delegator", "authority", "hop", "delegationHash", "hadTransfer", "possiblyMoved"]),
       enforcers: r.enforcers,
-      ...(r.rootCheck ? { rootCheck: r.rootCheck, reason: unverifiedRedemption(r.rootCheck) } : r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
+      ...(r.rootCheck ? { rootCheck: r.rootCheck, reason: unverifiedRedemption(r.rootCheck, r.chainId) } : r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
       payment: r.rootCheck
         ? Number(r.windowTransfers ?? 0) > 0
-          ? UNVERIFIED_ROOT_TRANSFERS
+          ? r.rootCheck === "not-checked"
+            ? `the delegator's ERC-20 Transfers in this redemption's executions are paired with no redemption: ${notCheckedBefore(r.rootCheck, r.chainId)}; see the delegation_payment facts in this tx`
+            : UNVERIFIED_ROOT_TRANSFERS
           : NO_TRANSFER
         : r.hadTransfer
         ? "see the delegation_payment facts in this tx"

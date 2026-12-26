@@ -43,7 +43,13 @@ import { REDEEMED_DELEGATION_TOPIC, decodeRedeemedDelegation, hopOf, type Receip
 import { DELEGATION_MANAGER, ERC1967_IMPLEMENTATION_SLOT, PINNED_PROXY, VERIFIED_DELEGATORS, type VerifiedDelegator } from "./verified-delegators.ts";
 
 /** Why a redemption failed R11, one per check (src/api/read.ts R11_REASON words each). */
-export type R11Reason = "unlisted-code" | "code-changed" | "upgraded" | "try-mode" | "incomplete";
+export type R11Reason = "unlisted-code" | "code-changed" | "upgraded" | "try-mode" | "incomplete" | "not-checked";
+
+/** The first block a chain's redemptions are checked from, where that is later than the source's start: below it no
+ *  account and no token is read, and the rows say "not checked before block N" ("not-checked"). Polygon: the last 90
+ *  days, counted on 2026-12-26. */
+export const NOT_CHECKED_BEFORE: Readonly<Record<number, number>> = { 137: 94_537_903 };
+export const notChecked = (chainId: number, blockNumber: bigint) => blockNumber < BigInt(NOT_CHECKED_BEFORE[chainId] ?? 0);
 /** On an "incomplete" verdict: which read, and whether the answer was definitive or the transport's. */
 /** "internal": a fault in this rule's own code, not a read; counted, never reported as the transport's. */
 export type R11Failure = "definitive" | "transport" | "internal";
@@ -559,6 +565,7 @@ export function verifyRoots(client: RootReader, x: { chainId: number; manager: A
   return txVerdictMemo.get(`${blockKey(x.chainId, x.blockNumber, x.blockHash)}:${lc(x.tx.hash)}:${lc(x.manager)}`, async () => {
     const roots = [...new Set(x.logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(x.manager) && l.topics[1]).map((l) => lc(slice(l.topics[1]!, 12))))];
     const out = new Map<string, R11Verdict>();
+    if (notChecked(x.chainId, x.blockNumber)) return new Map(roots.map((r) => [r, fail("not-checked", `before block ${NOT_CHECKED_BEFORE[x.chainId]}`)]));
     for (const r of roots) out.set(r, await verifyRoot(client, { ...x, root: getAddress(r) }));
     return out;
   });

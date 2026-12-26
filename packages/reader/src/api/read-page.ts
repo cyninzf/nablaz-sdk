@@ -269,7 +269,7 @@ export type Totals = {
 /** Decimals of a token: only the verified-standard list's (src/standard-tokens.ts); any other token's are not indexed. */
 export function tokenMeta(chainId: number, token: string): { decimals: number | null; symbol: string | null } {
   const e = STANDARD_TOKENS.find((x) => x.chainId === chainId && x.token.toLowerCase() === token.toLowerCase());
-  return e ? { decimals: 6, symbol: "USDC" } : { decimals: null, symbol: null };
+  return e ? { decimals: e.decimals, symbol: e.symbol } : { decimals: null, symbol: null };
 }
 
 /** An integer amount in the token's smallest unit, as a decimal string with `decimals` places (trailing zeros kept to two). */

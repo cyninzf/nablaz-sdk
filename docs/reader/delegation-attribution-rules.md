@@ -41,8 +41,9 @@ Every assignment except `terms` is served as `(c) not determinable`.
   item 5). The sentence that the Transfers went to another redemption, are ambiguous or are of zero amount is kept
   for the rows it describes.
 - **R6** (`src/standard-tokens.ts`). Only a token on the verified-standard list, running its listed
-  implementation at the Transfer's block, can exclude a chain or be `terms`. Today that is native USDC on
-  Arbitrum One and Base.
+  code at the Transfer's block, can exclude a chain or be `terms`. Listed, each by its exact code: native USDC on
+  Arbitrum One, Base, Polygon, OP Mainnet and Linea; USDT on Arbitrum One, Polygon and OP Mainnet; mUSD on Linea.
+  On Polygon, OP Mainnet and Linea the token rows alone name nothing: no account code is listed there (R11).
 - **R7** (`assignBatchTransfers`). A Transfer from a root that sent the tx, or that ran a UserOperation in it, is
   ambiguous.
 - **R8** (`repeatedState`). A stateful amount caveat repeated on one link proves no amount.
@@ -54,7 +55,7 @@ Every assignment except `terms` is served as `(c) not determinable`.
   sets `hadTransfer` or `possiblyMoved`. A paired Transfer without the decoder's shape is not paired, never thrown
   (S254 relay 4, item 5).
 - **R13** (`standardTokensAt`). A token is off the verified-standard list for any block in which its proxy
-  emitted Upgraded. R13 only lowers (S254 relay 4, item 6): each Transfer is also judged with the list as R6 alone
+  emitted its upgrade event (Upgraded; ProxyUpdated for Polygon's own proxy). R13 only lowers (S254 relay 4, item 6): each Transfer is also judged with the list as R6 alone
   gives it, and keeps the lower of the two answers. A chain the token's terms excluded stays excluded, or the
   Transfer becomes ambiguous; it never becomes `possible` against a chain it was excluded from. The R6/R13
   evidence of a transaction is read once per (chain, block, block hash, tx) and shared by every handler of it, as
@@ -230,6 +231,12 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 | 3 | `upgraded` | the account was upgraded in that transaction |
 | 4 | `try-mode` | the call ran in try mode |
 | 5 | `incomplete` | the check could not be completed |
+| none run | `not-checked` | not checked before block N |
+
+**A range that is not checked.** On Polygon the checks run from block 94,537,903: the last 90 days, counted on
+2026-12-26 (`NOT_CHECKED_BEFORE`, `src/verified-root.ts`). A redemption below it is kept, with no account read and no
+token read; it carries no terms and its Transfers name no permission. The read says "not checked before block
+94537903", never that a check failed.
 
 **Where it fails closed** (`src/verified-root.ts`):
 
