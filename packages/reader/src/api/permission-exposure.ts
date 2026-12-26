@@ -1,5 +1,6 @@
 // S261: a permission's exposure, after use and after its end. Three separate facts, each cited, never one figure:
-//   used      — the sum of the uses citing the permission, inside a stated window;
+//   used      — the sum of the uses citing the permission, inside a stated window, less what was given back under it;
+//               no figure, with the reason, when what was given back can't be matched to it;
 //   status    — active, expired at <UTC>, or revoked at <UTC> (or not started / not determinable, with the reason);
 //   remaining — 0 once expired or revoked; for a one-time window, cap − used within that single window; for a periodic
 //               window, cap − used in the CURRENT period. Always with its as-of block and time.
@@ -32,6 +33,12 @@ export type Measure = { unit: "token"; chainId: number; token: Address | null } 
  */
 export type Use = { quantity: bigint; time: bigint; cite: Cite; source: string; alsoRecordedAs?: { source: string; cite: Cite }[] };
 
+/**
+ * Something given back under the permission. from: every use it can have come out of, counted here or not. named: whether
+ * the entry that records it names this permission; one that does not is never counted as if it did.
+ */
+export type Return = { quantity: bigint; time: bigint; cite: Cite; source: string; from: Use[]; named: boolean };
+
 /** One limit: a cap over a window. periodSeconds 0: one window, from start to the permission's end (one-time). */
 /** reference: the issuer's own used-counter for this limit (e.g. the mandate's spent), served beside ours as a check. */
 export type Limit = { field: string; cap: bigint; periodSeconds: bigint; start: bigint; reference?: { field: string; used: bigint; from: ReadSource } };
@@ -52,6 +59,7 @@ export type PermissionIn = {
   end: bigint | null;
   status: StatusIn;
   uses: Use[];
+  returns?: Return[];
   asOf: AsOfIn;
 };
 
@@ -67,6 +75,14 @@ export const REMAINING_PERIODIC = "cap − used in the current period (the perio
 export const REMAINING_NOT_STARTED = "cap: the window has not started at the as-of time, so nothing has been used in it";
 export const USED_BASIS = "the sum of the uses citing this permission whose chain time is inside the window, up to the as-of block";
 
+export const USED_LESS_RETURNED_BASIS = `${USED_BASIS}; less what was given back of those uses`;
+const NOT_DETERMINED = "not determinable";
+export const RETURN_NOT_NAMED = "an entry that gives back what was set aside under this permission does not name this permission, so how much of it is this permission's is not known";
+export const RETURN_OVER = "more was given back than the record shows set aside under this permission, so what was used of it is not known";
+export const RETURN_MIXED = "what was given back can be of uses inside this window or outside it, and the entry does not say which";
+export const RETURN_COUNT_DIFFERS = "something was given back under this permission, and our sum after it differs from the contract's own count (reference)";
+export const REMAINING_USED_UNKNOWN = "what was used can't be determined, so what remains can't be either";
+
 type Window = { kind: "one-time" | "periodic" | "whole life (ended)"; from: bigint; to: bigint | null; periodSeconds: bigint };
 
 /** The window a limit counts uses in, at the as-of time; for an ended permission, its whole life [start, end). */
@@ -80,6 +96,31 @@ function windowOf(l: Limit, ended: bigint | null, asOf: bigint, end: bigint | nu
 }
 
 const inside = (w: Window, t: bigint, asOf: bigint) => t >= w.from && (w.to === null || t < w.to) && t <= asOf;
+
+/** What was given back of the uses counted in one window, or why that can't be told. counted: whether a use is in the window's sum. */
+function returnedIn(p: PermissionIn, l: Limit, w: Window, counted: (u: Use) => boolean): { quantity: bigint; from: Return[]; touched: boolean; unknown: string | null } {
+  const sum = (us: Use[]) => us.reduce((a, u) => a + u.quantity, 0n);
+  const out = { quantity: 0n, from: [] as Return[], touched: false, unknown: null as string | null };
+  for (const r of p.returns ?? []) {
+    if (r.quantity === 0n) continue;
+    const here = r.from.filter(counted);
+    // A periodic window is not touched by what was given back in another period, of another period's uses.
+    if (here.length === 0 && w.kind === "periodic" && !inside(w, r.time, p.asOf.time)) continue;
+    if (!r.named) {
+      if (here.length) out.unknown ??= RETURN_NOT_NAMED;
+      continue;
+    }
+    out.touched = true;
+    const all = sum(r.from);
+    if (r.quantity > all) out.unknown ??= RETURN_OVER;
+    else if (here.length) {
+      if (r.quantity !== all && here.length !== r.from.length) out.unknown ??= RETURN_MIXED;
+      else out.quantity += r.quantity === all ? sum(here) : r.quantity;
+      out.from.push(r);
+    }
+  }
+  return out;
+}
 
 /** A permission's exposure: used, status and remaining, each with its basis and cite; one entry per limit beside them. */
 export function permissionExposure(p: PermissionIn) {
@@ -100,25 +141,34 @@ export function permissionExposure(p: PermissionIn) {
   const limits = p.limits.map((l) => {
     const w = windowOf(l, ended, p.asOf.time, p.end);
     const uses = p.uses.filter((u) => inside(w, u.time, p.asOf.time) && BigInt(u.cite.block) <= p.asOf.block);
-    const used = uses.reduce((a, u) => a + u.quantity, 0n);
+    const back = returnedIn(p, l, w, (u) => uses.includes(u));
+    const used = uses.reduce((a, u) => a + u.quantity, 0n) - back.quantity;
+    // The issuer's counter is of one window: an ended periodic permission's whole life is not that window.
+    const comparable = l.reference !== undefined && (ended === null || l.periodSeconds === 0n);
+    const unknown = back.unknown ?? (back.touched && comparable && l.reference!.used !== used ? RETURN_COUNT_DIFFERS : null);
     const left = l.cap > used ? l.cap - used : 0n;
     const remaining: bigint | null =
-      st.state === "not determinable" ? null : ended !== null ? 0n : st.state === "not started" ? l.cap : left;
+      st.state === "not determinable" ? null : ended !== null ? 0n : st.state === "not started" ? l.cap : unknown !== null ? null : left;
     const basis =
-      st.state === "not determinable" ? st.reason : ended !== null ? REMAINING_ENDED : st.state === "not started" ? REMAINING_NOT_STARTED : l.periodSeconds === 0n ? REMAINING_ONE_TIME : REMAINING_PERIODIC;
+      st.state === "not determinable" ? st.reason : ended !== null ? REMAINING_ENDED : st.state === "not started" ? REMAINING_NOT_STARTED : unknown !== null ? REMAINING_USED_UNKNOWN : l.periodSeconds === 0n ? REMAINING_ONE_TIME : REMAINING_PERIODIC;
     return {
       field: l.field,
       cap: valueOf(p.measure, l.cap),
       window: { kind: w.kind, periodSeconds: s(w.periodSeconds), from: timeOut(w.from), to: timeOut(w.to) },
-      used: { ...valueOf(p.measure, used), uses: uses.map((u) => ({ ...valueOf(p.measure, u.quantity), source: u.source, cite: u.cite, ...(u.alsoRecordedAs ? { alsoRecordedAs: u.alsoRecordedAs } : {}) })), basis: USED_BASIS },
-      remaining: { ...(remaining === null ? { status: "not read" } : valueOf(p.measure, remaining)), asOf, basis },
+      used: {
+        ...(unknown === null ? valueOf(p.measure, used) : { status: NOT_DETERMINED, reason: unknown }),
+        uses: uses.map((u) => ({ ...valueOf(p.measure, u.quantity), source: u.source, cite: u.cite, ...(u.alsoRecordedAs ? { alsoRecordedAs: u.alsoRecordedAs } : {}) })),
+        ...(back.from.length ? { returned: back.from.map((r) => ({ ...valueOf(p.measure, r.quantity), source: r.source, cite: r.cite })) } : {}),
+        basis: back.from.length ? USED_LESS_RETURNED_BASIS : USED_BASIS,
+      },
+      remaining: { ...(remaining !== null ? valueOf(p.measure, remaining) : st.state === "not determinable" ? { status: "not read" } : { status: NOT_DETERMINED, reason: basis }), asOf, basis },
       // The issuer's own counter at the as-of block, beside ours, never instead of it.
       ...(l.reference
         ? {
             reference: {
               field: l.reference.field,
               used: valueOf(p.measure, l.reference.used),
-              agreesWithUsed: l.reference.used === used,
+              agreesWithUsed: back.unknown !== null ? null : l.reference.used === used,
               from: l.reference.from,
               note: "the issuer's own used-counter at the as-of block, served as a check on used; its remaining is not served, since the issuer does not reduce it for the permission's end or revocation",
             },
@@ -127,8 +177,9 @@ export function permissionExposure(p: PermissionIn) {
       _remaining: remaining,
     };
   });
-  // The binding limit: the least remaining (the first on a tie). Its used and remaining are the permission's.
-  const bind = limits.reduce<(typeof limits)[number] | null>((m, x) => (m === null || (x._remaining !== null && (m._remaining === null || x._remaining < m._remaining)) ? x : m), null);
+  // The binding limit: the least remaining (the first on a tie). Its used and remaining are the permission's. A limit
+  // whose remaining can't be determined may be the least, so it is the one given.
+  const bind = limits.find((l) => (l.remaining as { status?: string }).status === NOT_DETERMINED) ?? limits.reduce<(typeof limits)[number] | null>((m, x) => (m === null || (x._remaining !== null && (m._remaining === null || x._remaining < m._remaining)) ? x : m), null);
   return {
     permission: p.permission,
     measure: p.measure.unit === "token" ? { unit: "token", token: p.measure.token === null ? null : getAddress(p.measure.token) } : p.measure,
@@ -155,6 +206,8 @@ type RecordRow = Record<string, any>;
 const lc = (a: unknown) => String(a).toLowerCase();
 const citeOf = (r: RecordRow): Cite => ({ chainId: Number(r.chainId), block: String(r.blockNumber), tx: r.txHash as Hex, logIndex: Number(r.logIndex) });
 
+const byLog = (p: RecordRow, q: RecordRow) => (BigInt(p.blockNumber) === BigInt(q.blockNumber) ? Number(p.logIndex) - Number(q.logIndex) : BigInt(p.blockNumber) < BigInt(q.blockNumber) ? -1 : 1);
+
 export const USE_KINDS = ["PAY", "PAY_AUTHORIZED"] as const;
 
 /**
@@ -168,8 +221,7 @@ function usesOf(rows: RecordRow[]): Use[] {
   const setAside = new Map<string, { use: Use; left: bigint }>();
   const same = new Set<RecordRow>();
   const uses = new Map(rows.map((r): [RecordRow, Use] => [r, { quantity: BigInt(r.amount), time: BigInt(r.blockTimestamp), cite: citeOf(r), source: `record entry ${r.kindName}` }]));
-  const inOrder = [...rows].sort((p, q) => (BigInt(p.blockNumber) === BigInt(q.blockNumber) ? Number(p.logIndex) - Number(q.logIndex) : BigInt(p.blockNumber) < BigInt(q.blockNumber) ? -1 : 1));
-  for (const r of inOrder) {
+  for (const r of [...rows].sort(byLog)) {
     const use = uses.get(r)!;
     if (r.kindName === "PAY_AUTHORIZED") setAside.set(`${lc(r.emitter)}:${lc(r.subject)}:${r.seq}`, { use, left: use.quantity });
     else if (r.citesRecord) {
@@ -183,12 +235,44 @@ function usesOf(rows: RecordRow[]): Use[] {
   return rows.filter((r) => !same.has(r)).map((r) => uses.get(r)!);
 }
 
+const ZERO_WORD = `0x${"0".repeat(64)}`;
+
+/**
+ * What went back to the account from the vaults a grant set money aside in: its VAULT_SWEPT entries. The entry names the
+ * grant in writerAuth, as a PAY does, and carries no policyHash. A sweep empties the vault, so it can only hold what was
+ * set aside there since the sweep before it. `rows`: the account's own entries in this token; `uses`: those counted.
+ */
+function returnsOf(rows: RecordRow[], grantId: Hex, uses: Use[]): Return[] {
+  const at = (c: Cite) => `${c.block}:${c.logIndex}`;
+  const counted = new Map(uses.map((u) => [at(u.cite), u]));
+  const since = new Map<string, Use[]>();
+  const out: Return[] = [];
+  const inOrder = rows.filter((r) => r.kindName === "VAULT_SWEPT" || (r.kindName === "PAY_AUTHORIZED" && lc(r.writerAuth) === lc(grantId))).sort(byLog);
+  for (const r of inOrder) {
+    const cite = citeOf(r);
+    const entry = { quantity: BigInt(r.amount), time: BigInt(r.blockTimestamp), cite, source: `record entry ${r.kindName}` };
+    if (r.kindName === "PAY_AUTHORIZED") {
+      // The vault's address, in the low 20 bytes of counterpartyAuth.
+      const vault = `0x${lc(r.counterpartyAuth ?? ZERO_WORD).slice(-40)}`;
+      since.set(vault, [...(since.get(vault) ?? []), counted.get(at(cite)) ?? entry]);
+      continue;
+    }
+    const vault = lc(r.counterparty);
+    const named = lc(r.writerAuth) === lc(grantId);
+    const from = since.get(vault) ?? [];
+    since.delete(vault);
+    if (named || from.length) out.push({ ...entry, from, named });
+  }
+  return out;
+}
+
 export const GRANT_ACTIVE_BASIS = "grantOf at the as-of block: neither revoked nor killed, started, and its expiry is after the as-of time";
 
 /**
  * A NablaZ grant's exposure for one token. `grant`: grantOf(account, grantId) at the as-of block (`from`). `records`:
  * the account's record entries (uses: its own PAY and PAY_AUTHORIZED entries citing the grant id with the grant's
- * policyHash, in this token, each payment once (usesOf); the revocation: its GRANT_REVOKED citing the grant id, or a KILL_SWITCH).
+ * policyHash, in this token, each payment once (usesOf); what went back: its VAULT_SWEPT
+ * entries (returnsOf); the revocation: its GRANT_REVOKED citing the grant id, or a KILL_SWITCH).
  */
 export function nablaGrantExposure(x: {
   chainId: number;
@@ -249,6 +333,7 @@ export function nablaGrantExposure(x: {
     end,
     status,
     uses,
+    returns: returnsOf(x.records.filter((r) => mine(r) && lc(r.asset) === lc(x.token)), x.grantId, uses),
     asOf: x.asOf,
   });
 }

@@ -187,7 +187,7 @@ describe("money that went back to the account: NablaZ's test account, 2.00 set a
   const TEST = testRead.subject.toLowerCase();
   const TIMES: Record<string, bigint> = { "518233895": 1_792_958_311n, "521815869": 1_793_975_410n };
   const rows = testRead.facts.filter((f) => f.source === "nablaz:record" && f.cite.block in TIMES).map((f) => {
-    const t = f.terms as Record<string, string>;
+    const t = f.terms as unknown as Record<string, string>;
     return { chainId: 42161, blockNumber: BigInt(f.cite.block), blockTimestamp: TIMES[f.cite.block]!, txHash: f.cite.tx, logIndex: f.cite.logIndex, subject: TEST, writer: t.writer, kindName: t.kindName, writerAuth: t.writerAuth, counterparty: t.counterparty, counterpartyAuth: t.counterpartyAuth, policyHash: t.policyHash, asset: t.asset, amount: BigInt(t.amount!), authorityIgnored: false };
   });
   const at = (block: bigint, spent: bigint, records = rows) =>

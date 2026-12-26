@@ -66,7 +66,11 @@ time; per network its checkpoint (block, time) and coverage; per off-chain write
 (the log, and a record entry's (record, subject, seq)), the permission it cites, and GET /read's fact unchanged; the
 answer kind; and, for a NablaZ grant, GET /read's exposure block for it (#82) exactly as served. In that block a payment
 recorded twice, as PAY_AUTHORIZED when it is set aside and as PAY when it is made, counts once in `used` when the PAY
-cites the PAY_AUTHORIZED, and both entries are named (`alsoRecordedAs`); with no citation both count. Per network, the
+cites the PAY_AUTHORIZED, and both entries are named (`alsoRecordedAs`); with no citation both count. Money set aside in a grant's vault that went
+back to the account is taken off `used` when the VAULT_SWEPT entry names the grant, also after the grant's end, and that
+entry is cited (`returned`). When it can't be matched, `used` is "not determinable" with the reason and no figure: the
+entry names no grant or another one, more came back than was set aside, it may be of another period, or our sum then
+differs from the contract's own count. Per network, the
 subject's `signers` (a key or set id) and `authorityEpoch` (an address), as GET /read served them: who could act, under
 what authority, at the read's checkpoint. And `ownSubject`, the label NablaZ states about an account it operates.
 
