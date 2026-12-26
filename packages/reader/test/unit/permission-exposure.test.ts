@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import type { Address, Hex } from "viem";
 import fx from "../fixtures/s257-permission-terms.json";
 import ux from "../fixtures/s261-permission-exposure.json";
+import testRead from "../fixtures/test-account-read.json";
 import { REMAINING_ENDED, REMAINING_ONE_TIME, REMAINING_PERIODIC, nablaGrantExposure, permissionExposure, type GrantAtAsOf } from "../../src/api/permission-exposure";
 import { exposure } from "../../src/api/read";
 
@@ -177,6 +178,97 @@ describe("one payment recorded twice: PAY_AUTHORIZED when it is set aside, PAY w
   it("a PAY citing an entry that is not a counted PAY_AUTHORIZED before it counts in full", () => {
     expect(of(4_000_000n, entry("PAY", 2_000_000n, 1), entry("PAY", 2_000_000n, 2, 1)).used).toMatchObject({ amount: "4.00" });
     expect(of(4_000_000n, entry("PAY", 2_000_000n, 1, 2), entry("PAY_AUTHORIZED", 2_000_000n, 2)).used).toMatchObject({ amount: "4.00" });
+  });
+});
+
+describe("money that went back to the account: NablaZ's test account, 2.00 set aside, 0.01 paid, 1.99 returned", () => {
+  // The account's own entries (test/fixtures/test-account-read.json) and grantOf read on Arbitrum One: allowances[0].spent
+  // is 2000000 at block 521815868 and 10000 at 521815869, the block of the VAULT_SWEPT entry, after the grant's expiry.
+  const TEST = testRead.subject.toLowerCase();
+  const TIMES: Record<string, bigint> = { "518233895": 1_792_958_311n, "521815869": 1_793_975_410n };
+  const rows = testRead.facts.filter((f) => f.source === "nablaz:record" && f.cite.block in TIMES).map((f) => {
+    const t = f.terms as Record<string, string>;
+    return { chainId: 42161, blockNumber: BigInt(f.cite.block), blockTimestamp: TIMES[f.cite.block]!, txHash: f.cite.tx, logIndex: f.cite.logIndex, subject: TEST, writer: t.writer, kindName: t.kindName, writerAuth: t.writerAuth, counterparty: t.counterparty, counterpartyAuth: t.counterpartyAuth, policyHash: t.policyHash, asset: t.asset, amount: BigInt(t.amount!), authorityIgnored: false };
+  });
+  const at = (block: bigint, spent: bigint, records = rows) =>
+    nablaGrantExposure({
+      chainId: 42161,
+      account: TEST as Address,
+      grantId: rows[0]!.writerAuth as Hex,
+      setBy: null,
+      token: USDC,
+      grant: { expiry: 1_793_491_200n, revoked: false, killed: false, policyHash: rows[0]!.policyHash as Hex, allowances: [{ allowance: { tokenAddress: USDC, periodAmount: 2_000_000n, periodDuration: 0, startTime: 1_792_800_000n, perTx: 1_000_000n, secondWindow: { periodAmount: 0n, periodDuration: 0 } }, spent, secondSpent: spent, remaining: 2_000_000n - spent }] },
+      from: FROM,
+      records,
+      asOf: { block, time: 1_793_975_410n },
+    });
+
+  it("before the return: used 2.00, as the contract counts it", () => {
+    const e = at(521_815_868n, 2_000_000n);
+    expect(e.used).toMatchObject({ amount: "2.00" });
+    expect(e.used).not.toHaveProperty("returned");
+    expect(e.limits[0]!.reference).toMatchObject({ agreesWithUsed: true });
+  });
+  it("after it: used 0.01, as the contract counts it, though the money went back after the grant's end; both entries are cited", () => {
+    const e = at(521_815_869n, 10_000n);
+    expect(e.used).toMatchObject({ units: "10000", amount: "0.01", uses: [{ amount: "2.00", cite: { block: "518233895" } }], returned: [{ amount: "1.99", source: "record entry VAULT_SWEPT", cite: { block: "521815869", logIndex: 30 } }] });
+    expect(e.limits[0]!.reference).toMatchObject({ used: { units: "10000" }, agreesWithUsed: true });
+    expect(e.remaining).toMatchObject({ units: "0", basis: REMAINING_ENDED });
+  });
+  it("the entry that returns the money names no permission, or another: used can't be determined, with the reason and no figure", () => {
+    for (const writerAuth of [`0x${"00".repeat(32)}`, GID]) {
+      const e = at(521_815_869n, 10_000n, rows.map((r) => (r.kindName === "VAULT_SWEPT" ? { ...r, writerAuth } : r)));
+      expect(e.used).toMatchObject({ status: "not determinable", reason: expect.stringMatching(/does not name this permission/) });
+      expect(e.used).not.toHaveProperty("amount");
+      expect(e.used).not.toHaveProperty("units");
+    }
+  });
+  it("our sum and the contract's count still differ after the return: used can't be determined, never a figure the contract contradicts", () => {
+    const e = at(521_815_869n, 500_000n);
+    expect(e.used).toMatchObject({ status: "not determinable", reason: expect.stringMatching(/contract's own count/) });
+    expect(e.used).not.toHaveProperty("amount");
+  });
+});
+
+describe("money that went back, on grants still active", () => {
+  const VAULT = `0x${"7a".repeat(20)}`;
+  const aside = (amount: bigint, time: bigint, n: number, o = {}) => ({ ...use(amount, time, n, "PAY_AUTHORIZED"), counterpartyAuth: `0x${"00".repeat(12)}${VAULT.slice(2)}`, ...o });
+  const back = (amount: bigint, time: bigint, n: number, o = {}) => ({ ...use(amount, time, n, "VAULT_SWEPT"), policyHash: `0x${"00".repeat(32)}`, counterparty: VAULT, ...o });
+  const asOf = { block: 700_000_000n, time: S + 3n * DAY + DAY / 2n };
+  const daily = (spent: bigint, ...rows: ReturnType<typeof use>[]) => synth(synthetic({ periodDuration: 86400, spent }), rows, asOf);
+
+  it("one window: what came back can be used again", () => {
+    const e = synth(synthetic({ periodDuration: 0, spent: 500_000n }), [aside(2_000_000n, S + 60n, 1), back(1_500_000n, S + 120n, 2)], asOf);
+    expect(e.used).toMatchObject({ amount: "0.50" });
+    expect(e.remaining).toMatchObject({ amount: "9.50" });
+  });
+  it("each return empties the vault, so it is taken from what was set aside since the one before", () => {
+    const e = synth(synthetic({ periodDuration: 0, spent: 3_000_000n }), [aside(2_000_000n, S + 60n, 1), back(1_000_000n, S + 120n, 2), aside(4_000_000n, S + 180n, 3), back(2_000_000n, S + 240n, 4)], asOf);
+    expect(e.used).toMatchObject({ amount: "3.00" });
+    expect((e.used as any).returned).toHaveLength(2);
+  });
+  it("a daily limit: a return of today's money counts today; of another day's, not", () => {
+    const today = S + 3n * DAY;
+    expect(daily(500_000n, aside(2_000_000n, today + 60n, 1), back(1_500_000n, today + 120n, 2)).used).toMatchObject({ amount: "0.50" });
+    const old = daily(1_000_000n, aside(2_000_000n, S + 60n, 1), back(1_500_000n, S + 120n, 2), use(1_000_000n, today + 60n, 3));
+    expect(old.used).toMatchObject({ amount: "1.00" });
+    expect(old.used).not.toHaveProperty("returned");
+  });
+  it("a return that may be of today's money or an earlier day's: used and remaining can't be determined", () => {
+    const e = daily(1_000_000n, aside(2_000_000n, S + 60n, 1), aside(2_000_000n, S + 3n * DAY + 60n, 2), back(1_000_000n, S + 3n * DAY + 120n, 3));
+    expect(e.used).toMatchObject({ status: "not determinable" });
+    expect(e.remaining).toMatchObject({ status: "not determinable", reason: expect.any(String) });
+    expect(e.remaining).not.toHaveProperty("units");
+    const g = (exposure(true, [{ grantId: GID, token: USDC, facts: e, vault: null, vaultBalance: 5n }], asOf.block).result as any).grants[0];
+    expect(g.exposure).toBeNull();
+  });
+  it("more came back than was set aside: used can't be determined", () => {
+    const e = synth(synthetic({ periodDuration: 0, spent: 0n }), [aside(2_000_000n, S + 60n, 1), back(3_000_000n, S + 120n, 2)], asOf);
+    expect(e.used).toMatchObject({ status: "not determinable" });
+  });
+  it("another token's or another account's return changes nothing", () => {
+    const e = synth(synthetic({ periodDuration: 0, spent: 2_000_000n }), [aside(2_000_000n, S + 60n, 1), back(1_000_000n, S + 120n, 2, { asset: VAULT }), back(1_000_000n, S + 180n, 3, { writer: VAULT })], asOf);
+    expect(e.used).toMatchObject({ amount: "2.00" });
   });
 });
 
