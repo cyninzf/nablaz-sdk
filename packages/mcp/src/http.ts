@@ -36,6 +36,13 @@
 // exactly "/": 302 to SITE_READ_URL, the page a person reads the record on. A target that does not parse is 400; an
 // error in the handler is the front's own 500, logged. Any other path, any other /.well-known path
 // included, is 404.
+// S261 saved reads (packages/reader/src/api/saved-read.ts): POST /saved-read and GET /saved-read/<id>, OFF unless
+// savedReadEnabled (NABLAZ_SAVED_READ=on, the variable the reader's own routes read): off, 503 {"ready":false} at once,
+// nothing relayed. On: POST is relayed with the caller's address in x-nablaz-client-ip, taken as the front's own limit
+// takes it (the socket peer, or MCP_CLIENT_IP_HEADER's header on Fly), so the reader's per-IP limit (10 a minute, 100 a
+// day) counts real callers. Every header the caller sent is dropped: a caller-sent x-nablaz-client-ip never reaches the
+// reader, so no caller picks its own bucket. The body is read up to SAVED_READ_MAX_BODY bytes (413 past it, the reader's
+// words). GET /saved-read/<id> is relayed byte for byte (the bytes hash to the id), cache-control passed through.
 
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -79,6 +86,13 @@ const READ_PATH = /^\/read\/[^/]+\/[^/]+$/;
 export const TX_PATH = /^\/read\/[^/]+\/tx\/[^/]+$/;
 export const FEED_PATH = "/feed";
 export const COUNT_PATH = "/count";
+/** S261 saved reads: the reader's paths, header, body cap and words (packages/reader/src/api/saved-read.ts; a test pins them equal). */
+export const SAVED_READ_PATH = "/saved-read";
+export const SAVED_READ_ID_PATH = /^\/saved-read\/[^/]+$/;
+export const SAVED_READ_ENV = "NABLAZ_SAVED_READ";
+export const CLIENT_IP_HEADER = "x-nablaz-client-ip";
+export const SAVED_READ_MAX_BODY = 4096;
+export const SAVED_READ_BODY_TOO_LARGE = `the request body is larger than ${SAVED_READ_MAX_BODY} bytes`;
 /** Record search (S254, packages/reader/src/api/search.ts), with its query. */
 export const SEARCH_PATH = "/search";
 
@@ -108,6 +122,11 @@ export type HttpServerOptions = ReadServerOptions & {
    * is not asked. main.ts sets it from SEARCH_ENV ("on" only), the variable the reader's own door reads.
    */
   searchEnabled?: boolean;
+  /**
+   * POST /saved-read and GET /saved-read/<id> are served (S261). Default false: every such request answers 503
+   * {"ready":false} at once and the reader is not asked. main.ts sets it from SAVED_READ_ENV ("on" only).
+   */
+  savedReadEnabled?: boolean;
 };
 
 /** The variable that turns GET /feed on, here and in the reader (packages/reader/src/api/feed.ts). */
@@ -223,6 +242,47 @@ function failed(res: ServerResponse, e: unknown) {
   else plain(res, 500, "internal error\n");
 }
 
+/** The request body, or null once it passes `max` bytes (the rest is not read). */
+async function bodyUpTo(req: IncomingMessage, max: number): Promise<Buffer | null> {
+  const chunks: Buffer[] = [];
+  let n = 0;
+  for await (const c of req) {
+    n += (c as Buffer).length;
+    if (n > max) return null;
+    chunks.push(c as Buffer);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * S261: a saved-read call to the reader. Only the headers named here are sent (the caller's are dropped, so a
+ * caller-sent x-nablaz-client-ip never reaches the reader). Below 500 the reader's answer goes back unchanged (status,
+ * content type, cache-control, retry-after, body bytes); its 503 {"ready":false} is the front's own; any other 5xx is
+ * {"error":"internal error"}, the reader's body to the server log only.
+ */
+async function relaySavedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, post: { body: Buffer; clientIp: string } | null) {
+  let r: Response;
+  try {
+    r = post
+      ? await get(new URL(path, readerUrl), { method: "POST", headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: post.clientIp }, body: new Uint8Array(post.body) })
+      : await get(new URL(path, readerUrl));
+  } catch {
+    return plain(res, 502, "reader unreachable\n");
+  }
+  const body = Buffer.from(await r.arrayBuffer());
+  if (r.status < 500) {
+    const pass: Record<string, string> = {};
+    for (const h of ["cache-control", "retry-after"]) {
+      const v = r.headers.get(h);
+      if (v) pass[h] = v;
+    }
+    return res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/octet-stream", ...pass }).end(body);
+  }
+  if (r.status === 503 && body.toString("utf8") === NOT_READY_BODY) return notReady(res);
+  logReaderError(r.status, path, body.toString("utf8"));
+  json(res, r.status, { error: "internal error" });
+}
+
 export function readHttpServer(opts: HttpServerOptions = {}): Server {
   const allow = rateLimiter(opts.rateLimitPerMin ?? DEFAULT_RATE_LIMIT_PER_MIN);
   // S255: one search budget per caller, shared by GET /search and the MCP tool search_record.
@@ -270,6 +330,15 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     if (req.method === "GET" && path === COUNT_PATH && !opts.feedEnabled) return notReady(res);
     // R-S245-1: /count behind the readiness check too (untagged: it is not a counted door), dated when datable.
     if (req.method === "GET" && path === COUNT_PATH) return gatedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, COUNT_PATH, opts.fetch ?? fetch, true);
+    // S261: saved reads, OFF unless savedReadEnabled.
+    if ((path === SAVED_READ_PATH || SAVED_READ_ID_PATH.test(path)) && !opts.savedReadEnabled) return notReady(res);
+    if (req.method === "POST" && path === SAVED_READ_PATH) {
+      const body = await bodyUpTo(req, SAVED_READ_MAX_BODY);
+      if (body === null) return json(res, 413, { error: SAVED_READ_BODY_TOO_LARGE }, { connection: "close" });
+      return relaySavedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, SAVED_READ_PATH, opts.fetch ?? fetch, { body, clientIp: ip });
+    }
+    if (req.method === "GET" && SAVED_READ_ID_PATH.test(path)) return relaySavedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, opts.fetch ?? fetch, null);
+    if (path === SAVED_READ_PATH || SAVED_READ_ID_PATH.test(path)) return res.writeHead(405, { allow: path === SAVED_READ_PATH ? "POST" : "GET", "content-type": "text/plain; charset=utf-8" }).end("method not allowed\n");
     if (req.method === "GET" && path === "/ready") return relay(res, opts.readerUrl ?? DEFAULT_READER_URL, READER_READY_PATH, opts.fetch ?? fetch);
     if (path !== MCP_PATH) return plain(res, 404, "not found\n");
     // Stateless: no session, no server-initiated stream, so only POST carries a request.
