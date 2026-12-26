@@ -10,7 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 let db: PGlite;
 vi.mock("pg", async () => (await import("./saved-read-pg.ts")).fakePg(() => db));
 
-import { POOL_LIMITS, SAVED_READ_DB_ENV, SAVED_READ_ROLE, SavedReadDayFullError, SavedReadRoleError, roleProblem, savedReadStore } from "../../src/api/saved-read-store.ts";
+import { POOL_LIMITS, SAVED_READ_DB_ENV, SAVED_READ_ROLE, SavedReadDayFullError, SavedReadRoleError, SavedReadShareFullError, callerOf, roleProblem, savedReadStore } from "../../src/api/saved-read-store.ts";
 import { SAVED_READ_APP_ENV, SAVED_READ_ENV, networksToRead, savedReadEnabled } from "../../src/api/saved-read.ts";
 import { asOperator, opened, readOnly, role, statements } from "./saved-read-pg.ts";
 
@@ -130,6 +130,50 @@ describe("the daily total of new bytes, over all callers", () => {
 
   it("counts bytes, not characters", async () => {
     await expect(savedReadStore(URL_SET, 100)!.save(id(1), JSON.stringify("é".repeat(60)))).rejects.toBeInstanceOf(SavedReadDayFullError);
+  });
+
+  it("each address has a share of its own, counted in the database: a restart does not forget it, and another address can still save", async () => {
+    const one = "203.0.113.1";
+    expect(await savedReadStore(URL_SET, 1000, 100)!.save(id(1), doc(60), one)).toBe(doc(60));
+    const after = savedReadStore(URL_SET, 1000, 100)!;
+    await expect(after.save(id(2), doc(41), one)).rejects.toBeInstanceOf(SavedReadShareFullError);
+    expect(await count()).toBe(1);
+    expect(await after.save(id(3), doc(40), one)).toBe(doc(40));
+    await expect(after.save(id(4), "1", one)).rejects.toBeInstanceOf(SavedReadShareFullError);
+    // Bytes already there are not new ones, whoever asks; another address has its own share.
+    expect(await after.save(id(1), doc(60), one)).toBe(doc(60));
+    expect(await after.save(id(5), doc(100), "203.0.113.2")).toBe(doc(100));
+    // The day's total still holds over every address, and is the reason given when both are reached.
+    await expect(savedReadStore(URL_SET, 200, 100)!.save(id(6), "1", one)).rejects.toBeInstanceOf(SavedReadDayFullError);
+  });
+
+  it("an address's share starts again with each UTC day", async () => {
+    const s = savedReadStore(URL_SET, 1000, 100)!;
+    await s.save(id(1), doc(100), "203.0.113.1");
+    await asOperator(db, () => db.exec("alter table public.nablaz_saved_reads disable trigger all; update public.nablaz_saved_reads set created_at = created_at - interval '1 day'; alter table public.nablaz_saved_reads enable trigger all"));
+    expect(await s.save(id(2), doc(100), "203.0.113.1")).toBe(doc(100));
+  });
+
+  it("the address itself is never stored: a keyed hash that changes each day stands for it", async () => {
+    await savedReadStore(URL_SET)!.save(id(1), "1", "203.0.113.1");
+    const { rows } = await db.query<Record<string, unknown>>("select * from public.nablaz_saved_reads");
+    expect(JSON.stringify(rows)).not.toContain("203.0.113");
+    expect(rows[0]!.caller).toMatch(/^[0-9a-f]{64}$/);
+    const day = (d: string) => Date.parse(`${d}T12:00:00Z`);
+    const k = callerOf("secret", "203.0.113.1", day("2026-12-20"));
+    expect(callerOf("secret", "203.0.113.1", day("2026-12-20"))).toBe(k);
+    expect(callerOf("secret", "203.0.113.1", day("2026-12-21"))).not.toBe(k);
+    expect(callerOf("other", "203.0.113.1", day("2026-12-20"))).not.toBe(k);
+    expect(callerOf("secret", "203.0.113.2", day("2026-12-20"))).not.toBe(k);
+  });
+
+  it("one IPv6 network (/64) is one address, as one connection is given all of it", () => {
+    const k = (ip: string) => callerOf("secret", ip, 0);
+    expect(k("2001:db8:1:2::1")).toBe(k("2001:0DB8:1:2:ffff:0:0:9"));
+    expect(k("2001:db8:1:2::1")).not.toBe(k("2001:db8:1:3::1"));
+    expect(k("2001:db8::1")).toBe(k("2001:db8:0:0:5::"));
+    expect(k("::ffff:203.0.113.1")).toBe(k("203.0.113.1"));
+    expect(k("::ffff:203.0.113.1")).not.toBe(k("::ffff:203.0.113.2"));
   });
 
   it("starts again with each UTC day", async () => {

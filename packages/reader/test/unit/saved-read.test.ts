@@ -33,6 +33,7 @@ import {
   SAVED_READ_AT_ONCE,
   SAVED_READ_BODY_TOO_LARGE,
   SAVED_READ_BUSY,
+  SAVED_READ_CALLER_DAY_BYTES,
   SAVED_READ_DAY_BYTES,
   SAVED_READ_DAY_FULL,
   SAVED_READ_MAX_BYTES,
@@ -40,6 +41,7 @@ import {
   SAVED_READ_PERIOD_TOO_LONG,
   SAVED_READ_RATE_LIMITED,
   SAVED_READ_RECORD_TOO_LARGE,
+  SAVED_READ_SHARE_FULL,
   SAVED_READ_TOO_LARGE,
   STORAGE_SQL,
   readSavedReadStorage,
@@ -551,6 +553,40 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
       else process.env.SENTRY_DSN = dsn;
       // The filler goes; the rows the other tests made stay.
       await asOperator(pg, () => pg.exec("alter table public.nablaz_saved_reads disable trigger all; delete from public.nablaz_saved_reads where id like '00000000%'; alter table public.nablaz_saved_reads enable trigger all"));
+    }
+  }, 120_000);
+
+  it("one address's share of the day: over it a plain line with retry-after and no alert, while another address still saves", async () => {
+    onArbitrumOnly();
+    const from = (ip: string, body: unknown) => app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json", "x-nablaz-client-ip": ip }, body: JSON.stringify(body) });
+    const sent: string[] = [];
+    vi.stubGlobal("fetch", async (u: any, init?: RequestInit) => (String(u).startsWith("https://sentry.example/") ? (sent.push(String(u)), new Response("{}")) : fakeFetch(u, init)));
+    const dsn = process.env.SENTRY_DSN;
+    process.env.SENTRY_DSN = "https://k@sentry.example/42";
+    expect(SAVED_READ_CALLER_DAY_BYTES).toBe(20_000_000);
+    // Just under half the share each: two fit, a third does not.
+    let n = 0;
+    const padded = async (real: () => Promise<Response>) => {
+      const b = (await (await real()).json()) as { notes: string[] };
+      return new Response(JSON.stringify({ ...b, notes: [...b.notes, `${++n}`.padEnd(9_900_000, "x")] }));
+    };
+    try {
+      await readsVia(padded, async () => {
+        for (const status of [201, 201]) expect((await from("203.0.113.70", NOV)).status).toBe(status);
+        const before = await rowCount();
+        const r = await from("203.0.113.70", NOV);
+        expect(r.status).toBe(429);
+        expect(await r.json()).toEqual({ error: SAVED_READ_SHARE_FULL });
+        expect(Number(r.headers.get("retry-after"))).toBeGreaterThan(0);
+        expect(Number(r.headers.get("retry-after"))).toBeLessThanOrEqual(86_400);
+        expect(await rowCount()).toBe(before);
+        expect((await from("203.0.113.71", NOV)).status).toBe(201);
+      });
+      expect(sent).toEqual([]);
+    } finally {
+      vi.stubGlobal("fetch", fakeFetch);
+      if (dsn === undefined) delete process.env.SENTRY_DSN;
+      else process.env.SENTRY_DSN = dsn;
     }
   }, 120_000);
 
