@@ -244,7 +244,7 @@ describe("the record is counted once, on page one", () => {
       const two = await statements(() => body(one.b.nextPage));
       expect(two.counts, path).toBe(0);
       expect(two.b).toMatchObject({ partial: true, total: null, totals: null, totalNote: page.READ_TOTAL_ON_PAGE_ONE });
-      expect(two.b.partialNote).toContain("page one");
+      expect(two.b.partialNote).toContain("Page one says how many");
       expect(two.b.notes).toContain(page.READ_TOTALS_ON_PAGE_ONE);
       expect(JSON.stringify([two.b.totalNote, two.b.notes])).not.toMatch(/was stopped|are complete/);
     }
@@ -342,7 +342,7 @@ describe("facts that arrive between two pages: no gap and no repeat", () => {
   it("a very large full read, whose first page was never asked for", async () => {
     const before = (await body(PATH.key)).facts;
     on();
-    const all = await grow(PATH.key, [entry(540_000_000, 0, 900_000, LARGE_KEY), entry(540_000_001, 0, 900_001, LARGE_KEY)], LARGE_KEY);
+    const all = await grow(PATH.key, [entry(541_000_000, 0, 900_000, LARGE_KEY), entry(541_000_001, 0, 900_001, LARGE_KEY)], LARGE_KEY);
     expect(all).toEqual([...before].reverse());
   }, 180_000);
 });

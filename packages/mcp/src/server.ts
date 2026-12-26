@@ -26,13 +26,13 @@ export const READ_TOOL_TITLE = "Read indexed facts about an address";
 
 /** Three sentences: the source-and-label model, what a nothing-indexed note means, and the label of NablaZ's own accounts. */
 export const READ_TOOL_DESCRIPTION =
-  "Returns the facts the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON (all of them, or one page of them when limit is given or when the answer starts with partial: true, as it can for a record of more than 10,000 facts; that is never the whole record: total says how many there are, or that it was not computed, and next is the cursor of the following page): each fact names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
+  "Returns the facts the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON (all of them, or one page of them when limit is given or when the answer starts with partial: true, as it can, newest facts first, for a record of more than 10,000 facts; that is never the whole record: total, on the first page, says how many there are, or that it was not computed, and next is the cursor of the following page): each fact names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
   "A note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain. " +
   "An account NablaZ operates itself is named as NablaZ's own in ownSubject (the address read) or ownCounterparties (another party of a fact), a label NablaZ states that is not itself a fact and changes none.";
 
 /**
  * S256: read_subject pages as GET /read does (packages/reader/src/api/read-page.ts): limit 1..READ_MAX_LIMIT gives the
- * subject's totals first, then that many facts and `next`; cursor, group and permission go with limit. Without limit the
+ * subject's totals first, then that many facts and `next`; cursor, group, permission and order go with limit. Without limit the
  * reader's answer is every fact, as before, with totals last. The reader's wire names, held equal by
  * test/unit/read-paging.test.ts.
  */
@@ -45,18 +45,18 @@ export const READ_TIMEOUT_TEXT = "this read took too long (more than 3 s) and wa
  * What the tool's first line adds when the reader says its answer is only a part of the record (partial: true,
  * packages/reader/src/api/read-page.ts partFields): how much of it, and how to read on. "" for any other answer.
  */
-export function partLine(b: { partial?: boolean; total?: number | null; shown?: number; next?: string | null; nextPage?: string | null }): string {
+export function partLine(b: { partial?: boolean; total?: number | null; totalNote?: string; shown?: number; order?: string; next?: string | null; nextPage?: string | null }): string {
   if (b.partial !== true) return "";
-  const held = typeof b.total === "number" ? `${b.shown} of ${b.total} facts` : `${b.shown} facts, the total not computed`;
+  const held = typeof b.total === "number" ? `${b.shown} of ${b.total} facts` : `${b.shown} facts (total: ${b.totalNote ?? "not computed"})`;
   const limit = /[?&]limit=(\d+)/.exec(b.nextPage ?? "")?.[1];
   const on = b.next && limit ? `for the next page call again with the same arguments, limit ${limit} and cursor ${b.next}` : "there is no next page";
-  return `, ONLY A PART OF THE RECORD: ${held}; ${on}`;
+  return `, ONLY A PART OF THE RECORD: ${held}${b.order ? `, ${b.order} first` : ""}; ${on}`;
 }
 
 /** The query of a paged read, in the reader's parameter names; nothing when no paging argument is given. */
-export function readQuery(args: { limit?: number; cursor?: string; group?: string; permission?: string }): string {
+export function readQuery(args: { limit?: number; cursor?: string; group?: string; permission?: string; order?: string }): string {
   const q = new URLSearchParams();
-  for (const k of ["limit", "cursor", "group", "permission"] as const) if (args[k] !== undefined) q.set(k, String(args[k]));
+  for (const k of ["limit", "cursor", "group", "permission", "order"] as const) if (args[k] !== undefined) q.set(k, String(args[k]));
   const s = q.toString();
   return s ? `?${s}` : "";
 }
@@ -188,7 +188,7 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
           .max(READ_MAX_LIMIT)
           .optional()
           .describe(
-            "At most this many facts (1 to 200): the answer starts with totals for the whole subject (facts by kind, source and permission, distinct counterparties, the first and last block, sums per token where there are payments) and gives next for the following page. Omitted: every fact, with totals last; for a very large record it can be the first page instead, which then starts with partial: true",
+            "At most this many facts (1 to 200): the answer starts with totals for the whole subject (facts by kind, source and permission, distinct counterparties, the first and last block, sums per token where there are payments) and gives next for the following page. Omitted: every fact, with totals last; for a very large record it can be the first page instead, newest facts first, which then starts with partial: true",
           ),
         cursor: z.string().optional().describe("The next value of the previous page, to read the following one; give with limit"),
         group: z.enum(["permission", "date"]).optional().describe("permission: the facts permission by permission; date: in time order, each UTC day named with its whole count; give with limit"),
@@ -196,11 +196,12 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
           .string()
           .optional()
           .describe("Only the facts under this permission, as a fact names it: a delegation or spend permission hash, a grant id, or the policy hash an entry was written under; give with limit"),
+        order: z.enum(["oldest", "newest"]).optional().describe("Which facts come first: oldest (when omitted) or newest; give with limit. A cursor keeps the order of the page it came from"),
       },
       annotations: { title: READ_TOOL_TITLE, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
-    async ({ chainId, address, limit, cursor, group, permission }) => {
-      const url = new URL(`/read/${chainId}/${encodeURIComponent(address)}${readQuery({ limit, cursor, group, permission })}`, base);
+    async ({ chainId, address, limit, cursor, group, permission, order }) => {
+      const url = new URL(`/read/${chainId}/${encodeURIComponent(address)}${readQuery({ limit, cursor, group, permission, order })}`, base);
       const readiness = await readerReadiness(base, get);
       if (readiness === "unreachable") return { isError: true, content: [{ type: "text", text: "the reader did not answer" }] };
       // R-S202-4: not ready is the same {"ready":false} as /read's 503, never an empty record. The literal is in the

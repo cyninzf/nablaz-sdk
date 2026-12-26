@@ -71,7 +71,8 @@ the address's current state. Facts after `asOf` are not in it. A body without `"
 page. The body then starts with `"partial": true`, and the first part adds `ONLY A PART OF THE RECORD` with how many facts
 of how many it holds. Say so when you relay it, and never count, sum or conclude "nothing else" from it. To read on, call
 again with the `limit` and `cursor` the first part gives (over HTTP: the path in `nextPage`) until there is no next page.
-`total` is the number of facts in the whole record, or `null` when it was not computed.
+`total`, on the first page, is the number of facts in the whole record, or `null` when it was not computed; later pages do
+not count again. Such a first page holds the newest facts and the next ones go back in time; `order` says which come first.
 
 The error results (`packages/mcp/src/server.ts`):
 

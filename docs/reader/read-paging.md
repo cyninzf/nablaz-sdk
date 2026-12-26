@@ -53,15 +53,22 @@ facts a page at a time.
 
 ## Paging (opt-in)
 
-`?limit=1..200` pages the read; `?cursor=` (opaque, as `/feed`'s) asks for the next page; `?group=permission|date`
-and `?permission=<id>` go with `limit`. The same on `/read/:chainId/:address` (an address or a 32-byte key or set id)
+`?limit=1..200` pages the read; `?cursor=` (opaque, as `/feed`'s) asks for the next page; `?group=permission|date`,
+`?permission=<id>` and `?order=oldest|newest` go with `limit`. The same on `/read/:chainId/:address` (an address or a 32-byte key or set id)
 and `/read/:chainId/tx/:txHash`.
 
 - **Order.** The read's own: `(block, logIndex)`, a tie broken by the order the full list has always kept (record
   entries, vault payments, permissions, permission events, payments, redemptions, credit lines, rail, feedback). A
   delegation first seen at its redemption cites the same log as that redemption: the permission comes first.
+- **`order`.** `oldest` when it is not given, so a caller that sends only `limit` keeps the order above; `newest` is its exact
+  reverse. A cursor keeps the order of the page it came from: `order` may be left out beside one, and another order is a 400.
+  With `group=permission`, the permissions keep their order and the facts in each are newest first.
+- **Facts that arrive between two pages** cause no gap and no repeat, in either order: a cursor is a place in the
+  record, not a count of facts to skip. Newest first, they are newer than page one and are not in the walk; oldest
+  first, they are at its end. One case is a new fact at a new log: a permission first seen without its terms is cited
+  at the later log that gives them, once that log is indexed; the use at its first log is still a fact there.
 - **A page.** `{ subject, chainId, asOfBlock, totals, facts, next, groups?, … , notes }`: `totals` first (the whole
-  subject's, the same on every page), then at most `limit` facts, then `next` (null on the last page). One statement
+  subject's, the same on every page; page one only once the switch below is on), then at most `limit` facts, then `next` (null on the last page). One statement
   finds the page's rows after the cursor; only those rows are read and built into facts, by the same builders as the
   full list, so a page's facts are the full list's, byte for byte.
 - **The subject-level blocks** (`selfDealing`, `exposure`, `cShare`, `authorityEpoch`, the per-source "nothing
@@ -72,8 +79,8 @@ and `/read/:chainId/tx/:txHash`.
   Either way, `groups` lists each group on the page, in page order: `{ by, key, onPage, count, byToken }`, where
   `count` and `byToken` are the whole group's.
 - **`permission=<id>`** walks only the facts under that permission (as `byPermission` names it), with its group.
-- **Errors (400).** `limit` outside 1..200 or not an integer; a parameter given twice; `cursor`, `group` or
-  `permission` without `limit`; a cursor this read did not issue, or one issued for another `group`.
+- **Errors (400).** `limit` outside 1..200 or not an integer; a parameter given twice; `cursor`, `group`,
+  `permission` or `order` without `limit`; a cursor this read did not issue, or one issued for another `group` or `order`.
 
 ## No limit: today's answer
 
@@ -87,8 +94,8 @@ the two additions taken out, serialized as the reader serializes, must hash the 
 
 Off unless `NABLAZ_READ_FIRST_PAGE` is exactly `on`; off, every answer is as above. On:
 
-- **A read without `limit` whose record holds more than 10,000 facts is answered with its first page** (200 facts,
-  oldest first), status 200. So is one whose facts can't be counted within the time limit. A support-agent business with
+- **A read without `limit` whose record holds more than 10,000 facts is answered with its newest facts** (200 of
+  them, newest first), status 200, and `nextPage` goes back in time. So is one whose facts can't be counted within the time limit. A support-agent business with
   a statement per closed ticket reaches this size, as does an address that many permissions name.
 - **A record of 10,000 facts or fewer is served whole**, byte for byte as with the switch off, with none of the fields below.
 - **Every page starts with these fields**, whether the reader chose to page or `limit` asked for it (after `current` and
@@ -98,16 +105,19 @@ Off unless `NABLAZ_READ_FIRST_PAGE` is exactly `on`; off, every answer is as abo
   |---|---|
   | `partial` | `true`: this is not the whole record. The last page says `true` too. `false` only on a first page that holds everything |
   | `partialNote` | the same in words |
-  | `total` | how many facts the record holds, or `null` when that was not computed |
-  | `totalNote` | only when `total` is `null`: why |
+  | `total` | how many facts the record holds: on page one only. `null` on a later page, and when it was not computed |
+  | `totalNote` | only when `total` is `null`: which of the two |
   | `shown` | how many facts this page holds |
-  | `nextPage` | the next page: a path on the host that answered, with this page's limit, group and permission; `null` when there is none |
+  | `order` | `newest` or `oldest`: which facts come first |
+  | `nextPage` | the next page: a path on the host that answered, with this page's limit, order, group and permission; `null` when there is none |
 
   ```json
   { "partial": true,
-    "partialNote": "This is not the whole record: it holds 200 of 10001 facts, oldest first. Read on at nextPage, until it is null.",
-    "total": 10001, "shown": 200, "nextPage": "/read/8453/0x…?limit=200&cursor=…", "subject": "0x…", … }
+    "partialNote": "This is not the whole record: it holds 200 of 10001 facts, newest first. Read on at nextPage, which goes back in time, until it is null.",
+    "total": 10001, "shown": 200, "order": "newest", "nextPage": "/read/8453/0x…?limit=200&order=newest&cursor=…", "subject": "0x…", … }
   ```
+- **The record is counted once, on page one.** A later page runs no count: `total` and `totals` are `null`, and `totalNote`
+  and a note say that page one gives them. (`groups`, when asked for, still gives the whole size of each group on the page.)
 - **To read it all**, ask for `nextPage` until it is `null` and put the `facts` end to end: no gap and no duplicate.
 - **A page of such a record reads its own rows only.** `cShare` is then `null`, with a note, since it needs every payment.
   A NablaZ account's `exposure` and `selfDealing` are still of its whole record. When the totals were stopped the page is
@@ -128,7 +138,7 @@ statement_timeout = 3000`.
 ## The front and MCP
 
 - The front relays `/read` and the tx door **with their query** (it relayed the path only), byte for byte.
-- `read_subject` takes `limit`, `cursor`, `group` and `permission` and passes them in the reader's names; given
+- `read_subject` takes `limit`, `cursor`, `group`, `permission` and `order` and passes them in the reader's names; given
   none, it sends no query, as before. With `limit`, an agent gets the whole subject's totals first and then pages.
 
 ## Deploying it

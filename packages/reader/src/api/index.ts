@@ -73,6 +73,7 @@ import {
   READ_TIMEOUT_HEADER,
   READ_TIMEOUT_MARK,
   READ_TOTALS_STOPPED,
+  READ_TOTALS_ON_PAGE_ONE,
   READ_TOTALS_STOPPED_PAGE,
   READ_WHOLE_MAX_FACTS,
   countUpToSql,
@@ -649,7 +650,8 @@ async function pageOf(q: Query, schema: string, scope: ReadScope, paging: ReadPa
 /**
  * What GET /read/:chainId/:id reads beside its facts. Switch off (readFirstPageEnabled): readExtras. On: a read with no
  * `limit` becomes its first page when the record holds more than READ_WHOLE_MAX_FACTS facts or can't be counted in time,
- * and a page no longer needs the totals: each is read in a transaction of its own.
+ * and a page no longer needs the totals: each is read in a transaction of its own. Page one alone counts the record: a
+ * later page has no totals, and is read as a very large record's, since it does not know the size.
  */
 async function readParts(scope: ReadScope, paging: ReadPaging | null): Promise<ReadParts> {
   if (!readFirstPageEnabled()) return { ...(await readExtras(scope, paging)), paging, large: false, parts: false };
@@ -657,7 +659,7 @@ async function readParts(scope: ReadScope, paging: ReadPaging | null): Promise<R
     if (!isStatementTimeout(e)) throw e;
     return null;
   };
-  const { totals } = await readExtras(scope, null);
+  const { totals } = paging?.cursor ? { totals: null } : await readExtras(scope, null);
   const held = totals?.facts ?? (paging === null ? await underLimit(async (q, schema) => Number((await q(countUpToSql(schema, scope, READ_WHOLE_MAX_FACTS)))[0]!.n)).catch(stopped) : null);
   const large = held === null || held > READ_WHOLE_MAX_FACTS;
   if (paging === null && !large) return { totals, page: null, paging, large, parts: false };
@@ -666,6 +668,9 @@ async function readParts(scope: ReadScope, paging: ReadPaging | null): Promise<R
   if (page === null) throw new ReadStopped();
   return { totals, page, paging: p, large, parts: true };
 }
+
+/** The note where a page has no totals. */
+const noTotalsNote = (x: ReadParts) => (x.page === null ? READ_TOTALS_STOPPED : x.parts && x.paging?.cursor ? READ_TOTALS_ON_PAGE_ONE : READ_TOTALS_STOPPED_PAGE);
 
 /** A page's first fields while the switch is on (src/api/read-page.ts partFields); none otherwise. */
 const partOf = (x: ReadParts, path: string) => (x.parts && x.page && x.paging ? partFields({ path, paging: x.paging, shown: x.page.rows.length, total: x.totals?.facts ?? null, next: x.page.next }) : {});
@@ -866,7 +871,7 @@ async function readKeySubject(chain: EnabledChain, ref: Hex, asOfBlock: bigint, 
   // P4: a key or set subject's GRANT_SET has no account mandate to read: its terms are "not read", with the reason.
   const keyTerms = (rows: typeof records) => termsContextOf(chain, (publicClients as Record<string, PublicClient>)[chain.name]!, { number: asOfBlock, time: readTime }, rows, []);
   if (records.length === 0 && chain.nabla.NablaRecordV3) notes.push(await rangeNoteV3(chain, asOfBlock));
-  if (x.totals === null) notes.push(x.page ? READ_TOTALS_STOPPED_PAGE : READ_TOTALS_STOPPED);
+  if (x.totals === null) notes.push(noTotalsNote(x));
   if (x.page) {
     const onPage = new Set(x.page.rows.map((r) => r.id));
     const mine = records.filter((r) => onPage.has(r.id));
@@ -1361,7 +1366,7 @@ app.get("/read/:chainId/:address", async (c) => {
     })),
     ...notDeterminableNotes(facts),
   );
-  if (x.totals === null) notes.push(page ? READ_TOTALS_STOPPED_PAGE : READ_TOTALS_STOPPED);
+  if (x.totals === null) notes.push(noTotalsNote(x));
   if (large && full) notes.push(READ_C_SHARE_NOT_COMPUTED);
 
   // R-S190-3: per token, the payment facts in this read labelled (c), over all payment facts.
