@@ -80,8 +80,16 @@ Every assignment except `terms` is served as `(c) not determinable`.
   - no other redemption of the same account lists the same payment.
 
   So in [swap, fee] the fee names its permission and the swap's own Transfer does not. The name stands on the
-  payment's own row. A missing last or first log whose address and topics another log of the receipt also carries is
-  not seen by the bloom.
+  payment's own row.
+
+  **Known gap: a missing log the receipt itself does not show.** The two checks on the logs see a gap in the indexes,
+  and a missing log whose address or topics no other log of the receipt carries. They do not see a missing first or
+  last log when other logs of the same receipt carry its address and every one of its topics: the indexes still run
+  without a gap and the bloom is the same. Two equal transfers of which the RPC left out the last are the plain case.
+  The count is then one short, and a payment can be named, or left unnamed, on it. The block's own logs would show the
+  difference, but the reader does not hold them where it assigns a payment: a handler gets its own event's log and the
+  transaction's receipt, and the only block logs the rules read are filtered to `Upgraded`. Comparing would take one
+  more read for each redemption transaction. It is not done.
 - **R17, one count for the whole transaction** (`assignBatchTransfers`). Only lowers, and applies inside the capacity
   check too: a `terms` Transfer is `ambiguous` when the transaction holds another number of Transfers like it than the
   terms list, or when the receipt's logs are shown not to be all there.
