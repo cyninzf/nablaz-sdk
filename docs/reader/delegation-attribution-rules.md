@@ -61,7 +61,10 @@ Every assignment except `terms` is served as `(c) not determinable`.
   gives it, and keeps the lower of the two answers. A chain the token's terms excluded stays excluded, or the
   Transfer becomes ambiguous; it never becomes `possible` against a chain it was excluded from. The R6/R13
   evidence of a transaction is read once per (chain, block, block hash, tx) and shared by every handler of it, as
-  R11's results are (S254 relay 5, item 3).
+  R11's results are (S254 relay 5, item 3). The blocks with an upgrade event are listed in
+  `packages/reader/src/token-upgrades.ts` up to one fixed block per chain, made and checked by
+  `scripts/token-upgrades.ts`. Up to that block no log is asked for. After it, for a token not in that list, and below
+  the first block the list covers, the block's logs are asked for, as before.
 - **R14** (`assignBatchTransfers`). A self-transfer keeps its row but is never `terms` and never sets
   `hadTransfer` or `possiblyMoved`.
 - **R15** (`assignBatchTransfers`, `unprovenBasis`). An exact match that is still unproven reads as `possible`

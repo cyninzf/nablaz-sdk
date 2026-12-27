@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { getAddress, keccak256, pad, stringToHex, type Address, type Hex } from "viem";
-import { ERC1967_SLOT, MATIC_PROXY_SLOT, PROXY_UPDATED_TOPIC, STANDARD_TOKENS, ZEPPELINOS_IMPLEMENTATION_SLOT, assignmentEvidence, assignmentEvidenceForTx, standardTokensAt, standardTokensWithR13 } from "../../src/standard-tokens";
+import { ERC1967_SLOT, MATIC_PROXY_SLOT, PROXY_UPDATED_TOPIC, STANDARD_TOKENS, UPGRADE_LIST, ZEPPELINOS_IMPLEMENTATION_SLOT, assignmentEvidence, assignmentEvidenceForTx, listedUpgrade, standardTokensAt, standardTokensWithR13 } from "../../src/standard-tokens";
 import { NOT_CHECKED_BEFORE, resetR11 } from "../../src/verified-root";
 import ev from "../fixtures/s252-token-evidence.json" with { type: "json" };
 
@@ -13,6 +13,8 @@ const ARB_USDC: Address = "0xaf88d065e77c8cC2239327C5EDb3A432268e5831";
 const BASE_USDC: Address = "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913";
 const LINEA_USDC: Address = "0x176211869cA2b568f2A7D4EE941E073a821EE1ff";
 const ARB_BLOCK = 532475454n;
+/** A block after the upgrade list's last one: the block's logs are asked for. The recorded reads answer at any block. */
+const AFTER_LIST = 10n ** 12n;
 const recorded = ev as { storage: Record<string, Hex>; code: Record<string, Hex> };
 
 /** R13: the proxy's Upgraded(address) logs in one block; none recorded at the fixture blocks (read 2026-12-13). */
@@ -117,15 +119,15 @@ describe("S252 R6: the verified-standard list", () => {
   it("R13: an Upgraded event of the proxy anywhere in the block (any tx) takes it off the list, though the end-of-block code is the listed one", async () => {
     const seen: any[] = [];
     const r = reader(42161, undefined, (q) => (seen.push(q), [upgradedLog(ARB_USDC)]));
-    expect(await standardTokensAt(r, 42161, [ARB_USDC], ARB_BLOCK)).toEqual(new Set());
-    expect(seen).toEqual([{ address: ARB_USDC, fromBlock: `0x${ARB_BLOCK.toString(16)}`, toBlock: `0x${ARB_BLOCK.toString(16)}`, topics: [UPGRADED] }]);
+    expect(await standardTokensAt(r, 42161, [ARB_USDC], AFTER_LIST)).toEqual(new Set());
+    expect(seen).toEqual([{ address: ARB_USDC, fromBlock: `0x${AFTER_LIST.toString(16)}`, toBlock: `0x${AFTER_LIST.toString(16)}`, topics: [UPGRADED] }]);
   });
 
   // S254 relay 4, item 6: the list before R13 is kept beside it, so R13 can only lower an assignment.
   it("R13 keeps the list before it: an upgrade in the block takes USDC off `listed` but not off `beforeR13`; other code takes it off both", async () => {
-    expect(await standardTokensWithR13(reader(42161, undefined, () => [upgradedLog(ARB_USDC)]), 42161, [ARB_USDC], ARB_BLOCK)).toEqual({ listed: new Set(), beforeR13: new Set([ARB_USDC.toLowerCase()]) });
-    expect(await standardTokensWithR13(reader(42161, () => "0x6000"), 42161, [ARB_USDC], ARB_BLOCK)).toEqual({ listed: new Set(), beforeR13: new Set() });
-    const e = await assignmentEvidence(reader(42161, undefined, () => [upgradedLog(ARB_USDC)]), 42161, ARB_BLOCK, null, [{ address: ARB_USDC, topics: [keccak256(stringToHex("Transfer(address,address,uint256)"))], data: "0x", logIndex: 0 }]);
+    expect(await standardTokensWithR13(reader(42161, undefined, () => [upgradedLog(ARB_USDC)]), 42161, [ARB_USDC], AFTER_LIST)).toEqual({ listed: new Set(), beforeR13: new Set([ARB_USDC.toLowerCase()]) });
+    expect(await standardTokensWithR13(reader(42161, () => "0x6000"), 42161, [ARB_USDC], AFTER_LIST)).toEqual({ listed: new Set(), beforeR13: new Set() });
+    const e = await assignmentEvidence(reader(42161, undefined, () => [upgradedLog(ARB_USDC)]), 42161, AFTER_LIST, null, [{ address: ARB_USDC, topics: [keccak256(stringToHex("Transfer(address,address,uint256)"))], data: "0x", logIndex: 0 }]);
     expect([e.standard!(ARB_USDC), e.standardBeforeR13!(ARB_USDC)]).toEqual([false, true]);
   });
 
@@ -148,5 +150,75 @@ describe("S252 R6: the verified-standard list", () => {
   it("a failed read is thrown, never read as off the list (a stored row never rests on a transient RPC failure)", async () => {
     const failing = { ...reader(42161), getCode: async () => { throw new Error("rpc down"); } };
     await expect(standardTokensAt(failing, 42161, [ARB_USDC], ARB_BLOCK)).rejects.toThrow("rpc down");
+  });
+
+  // The upgrade list (src/token-upgrades.ts): through its last block no log is asked for.
+  const LISTED_IMPL: Address = "0x00000000000000000000000000000000000000F2";
+  const OLD_IMPL: Address = "0x00000000000000000000000000000000000000f3";
+  const history = { through: { 10: 100 }, tokens: [{ chainId: 10, token: TOKEN, from: 10, first: OLD_IMPL, upgrades: [[20, LISTED_IMPL], [40, OLD_IMPL], [60, LISTED_IMPL]] as const }] };
+  /** The chain that history describes: the slot at the end of a block, each code, and the block's upgrade event. */
+  const chainOf = (h: typeof history, seen: string[]) => {
+    const e = h.tokens[0]!;
+    return {
+      getStorageAt: async (a: { blockNumber: bigint }) => pad((e.upgrades.filter(([b]) => BigInt(b) <= a.blockNumber).at(-1)?.[1] ?? e.first) as Hex, { size: 32 }),
+      getCode: async (a: { address: Address }) => (a.address.toLowerCase() === LISTED_IMPL.toLowerCase() ? CODE : "0x6003") as Hex,
+      request: async (a: { params: any[] }) => (seen.push("logs " + BigInt(a.params[0].fromBlock)), e.upgrades.filter(([b]) => BigInt(b) === BigInt(a.params[0].fromBlock))),
+    };
+  };
+  const without = { through: {}, tokens: [] };
+
+  it("the upgrade list: a Transfer in an upgrade block is off; one block before and after it is judged by its code, as without the list; no log is asked for", async () => {
+    const seen: string[] = [];
+    const at = async (n: number, list = history) => {
+      const r = await standardTokensWithR13(chainOf(history, seen), 10, [TOKEN], BigInt(n), entry({}), list);
+      return [r.beforeR13.has(TOKEN), r.listed.has(TOKEN)];
+    };
+    expect(await at(19)).toEqual([false, false]); // other code
+    expect(await at(20)).toEqual([true, false]); // the listed code at the block's end, but upgraded in it
+    expect(await at(21)).toEqual([true, true]);
+    expect(await at(39)).toEqual([true, true]);
+    expect(await at(40)).toEqual([false, false]);
+    expect(await at(41)).toEqual([false, false]);
+    expect(await at(60)).toEqual([true, false]);
+    expect(seen).toEqual([]);
+    // Every covered block has the one-block check's answer.
+    for (let n = 10; n <= 100; n++) expect(await at(n), String(n)).toEqual(await at(n, without as never));
+    expect(seen.length).toBeGreaterThan(0);
+  });
+
+  it("the upgrade list ends at its last block and starts at its first; outside them, and for a proxy not in it, the block's logs are asked for", async () => {
+    const ask = async (n: number, list: unknown, token = TOKEN) => {
+      const seen: string[] = [];
+      await standardTokensWithR13(chainOf(history, seen), 10, [token], BigInt(n), entry({ implementationCodeHash: keccak256(n < 20 ? "0x6003" : CODE) }), list as never);
+      return seen;
+    };
+    expect(await ask(100, history)).toEqual([]);
+    expect(await ask(101, history)).toEqual(["logs 101"]);
+    expect(await ask(10, history)).toEqual([]);
+    expect(await ask(9, history)).toEqual(["logs 9"]);
+    expect(await ask(100, { ...history, tokens: [] })).toEqual(["logs 100"]);
+    expect(await ask(100, { ...history, through: {} })).toEqual(["logs 100"]);
+    expect(await ask(100, { ...history, through: { 42161: 100 } })).toEqual(["logs 100"]);
+  });
+
+  it("the list in the code: listed proxies only, blocks in order inside its range, checksummed; at each upgrade block the token is off, with no request", async () => {
+    const { through, tokens } = UPGRADE_LIST;
+    expect(tokens.length).toBeGreaterThan(0);
+    for (const t of tokens) {
+      const e = STANDARD_TOKENS.find((x) => x.chainId === t.chainId && x.token === t.token)!;
+      expect(e.upgradeTopic, t.token).not.toBeNull();
+      const blocks = t.upgrades.map(([b]) => b);
+      expect(blocks).toEqual([...new Set(blocks)].sort((a, b) => a - b));
+      for (const b of blocks) expect(b >= t.from && b <= through[t.chainId]!, t.token + " " + b).toBe(true);
+      for (const a of [t.first, ...t.upgrades.map(([, i]) => i)]) expect(getAddress(a)).toBe(a);
+      // What runs at the last block is the code this repository lists.
+      expect(t.upgrades.at(-1)?.[1] ?? t.first).toBe(e.implementation);
+      for (const b of blocks) {
+        expect(listedUpgrade(t.chainId, t.token.toLowerCase(), BigInt(b))).toBe(true);
+        expect(listedUpgrade(t.chainId, t.token, BigInt(b + 1))).toBe(blocks.includes(b + 1));
+      }
+      expect(listedUpgrade(t.chainId, t.token, BigInt(through[t.chainId]! + 1))).toBeUndefined();
+    }
+    expect(new Set(tokens.map((t) => t.chainId + t.token)).size).toBe(tokens.length);
   });
 });

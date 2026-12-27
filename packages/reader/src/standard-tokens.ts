@@ -11,10 +11,12 @@
 // keccak256 of it with the entry. A mismatch or an empty slot takes the token off the list for that Transfer. Those
 // reads give the state at the END of the block, so (R13, #65 second re-check) a token is also off the list for the
 // whole block when its proxy emitted its upgrade event in that block, in any transaction: a Transfer earlier in the
-// block may have run other code. Code with no proxy cannot change.
+// block may have run other code. Code with no proxy cannot change. The blocks with an upgrade event are listed up to one
+// fixed block per chain (src/token-upgrades.ts); after it the block's logs are asked for.
 
 import { getAddress, keccak256, stringToHex, toHex, type Address, type Hex } from "viem";
 import { TRANSFER_TOPIC, type AssignEvidence, type ReceiptLogLike } from "./delegation";
+import { TOKEN_UPGRADES, UPGRADES_THROUGH, type TokenUpgrades } from "./token-upgrades";
 import { Memo, blockKey, notChecked } from "./verified-root";
 
 /** FiatTokenProxy (AdminUpgradeabilityProxy): keccak256("org.zeppelinos.proxy.implementation"). */
@@ -301,20 +303,33 @@ export type CodeReader = {
   request(a: { method: "eth_getLogs"; params: [{ address: Address; fromBlock: Hex; toBlock: Hex; topics: Hex[] }] }): Promise<unknown>;
 };
 
+/** R13's list of upgrade blocks, and the last block it covers per chain (src/token-upgrades.ts). */
+export type UpgradeList = { through: Readonly<Record<number, number>>; tokens: readonly TokenUpgrades[] };
+export const UPGRADE_LIST: UpgradeList = { through: UPGRADES_THROUGH, tokens: TOKEN_UPGRADES };
+
+/** Whether the token's proxy emitted its upgrade event in `blockNumber`, by the list; undefined where the list does not
+ *  cover the block: a token that is not in it, a block before the token's first or after the chain's last. */
+export function listedUpgrade(chainId: number, token: string, blockNumber: bigint, list: UpgradeList = UPGRADE_LIST): boolean | undefined {
+  const t = list.tokens.find((x) => x.chainId === chainId && lc(x.token) === lc(token));
+  const through = list.through[chainId];
+  if (!t || through === undefined || blockNumber < BigInt(t.from) || blockNumber > BigInt(through)) return undefined;
+  return t.upgrades.some(([b]) => BigInt(b) === blockNumber);
+}
+
 /**
  * R6: which of `tokens` are on the list at `blockNumber`: listed for this chain, and the code it runs at that block (the
  * implementation its proxy names, or its own) has the listed code hash. R13: and the proxy emitted no upgrade event
- * anywhere in that block.
+ * anywhere in that block: read from `upgrades` where that list covers the block, else asked with one eth_getLogs.
  * Lowercased addresses. An empty slot, another code hash or an upgrade in the block leaves the token off; a failed
  * read throws.
  */
-export async function standardTokensAt(client: CodeReader, chainId: number, tokens: readonly Address[], blockNumber: bigint, list: readonly StandardToken[] = STANDARD_TOKENS): Promise<Set<string>> {
-  return (await standardTokensWithR13(client, chainId, tokens, blockNumber, list)).listed;
+export async function standardTokensAt(client: CodeReader, chainId: number, tokens: readonly Address[], blockNumber: bigint, list: readonly StandardToken[] = STANDARD_TOKENS, upgrades: UpgradeList = UPGRADE_LIST): Promise<Set<string>> {
+  return (await standardTokensWithR13(client, chainId, tokens, blockNumber, list, upgrades)).listed;
 }
 
 /** standardTokensAt's two answers (S254 relay 4, item 6): `listed` with R13, and `beforeR13`, R6 alone (the listed
  *  code hash at the block, the upgrade in the block not read against it). `listed` is a subset of `beforeR13`. */
-export async function standardTokensWithR13(client: CodeReader, chainId: number, tokens: readonly Address[], blockNumber: bigint, list: readonly StandardToken[] = STANDARD_TOKENS): Promise<{ listed: Set<string>; beforeR13: Set<string> }> {
+export async function standardTokensWithR13(client: CodeReader, chainId: number, tokens: readonly Address[], blockNumber: bigint, list: readonly StandardToken[] = STANDARD_TOKENS, upgrades: UpgradeList = UPGRADE_LIST): Promise<{ listed: Set<string>; beforeR13: Set<string> }> {
   const out = new Set<string>();
   const beforeR13 = new Set<string>();
   for (const token of new Set(tokens.map(lc))) {
@@ -335,10 +350,15 @@ export async function standardTokensWithR13(client: CodeReader, chainId: number,
       out.add(token); // no proxy: the code cannot change
       continue;
     }
+    const known = listedUpgrade(chainId, token, blockNumber, upgrades);
+    if (known !== undefined) {
+      if (!known) out.add(token);
+      continue;
+    }
     const b = toHex(blockNumber);
-    const upgrades = await client.request({ method: "eth_getLogs", params: [{ address: getAddress(token), fromBlock: b, toBlock: b, topics: [e.upgradeTopic] }] });
-    if (!Array.isArray(upgrades)) throw new Error(`eth_getLogs for ${token} at ${blockNumber}: not a list`);
-    if (upgrades.length === 0) out.add(token);
+    const events = await client.request({ method: "eth_getLogs", params: [{ address: getAddress(token), fromBlock: b, toBlock: b, topics: [e.upgradeTopic] }] });
+    if (!Array.isArray(events)) throw new Error(`eth_getLogs for ${token} at ${blockNumber}: not a list`);
+    if (events.length === 0) out.add(token);
   }
   return { listed: out, beforeR13 };
 }
