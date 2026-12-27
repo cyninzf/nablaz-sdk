@@ -331,6 +331,7 @@ function stopOver<A extends { f: Fact }>(facts: A[], account: string, since: { f
 }
 /** The permissions whose end this reader reads as a fact. The record keeps the withdrawal kinds for accounts, so an off-chain writer's policy has none; a delegation's disabling is chain state, in its permissionTerms, and no fact of its own. */
 const END_HELD = new Set(["nablaz-grant", "coinbase-spend-permission"]);
+export const ENDED_BEFORE_PERIOD = "ended before the period; kept because an action in the period cites it";
 export const ENDED_AFTER_PERIOD = "ended after the period; kept because an action in the period cites it";
 export const ENDED_NONE = "no end of this permission is in the read, up to its checkpoint; one recorded later is not in this copy";
 export const ENDED_NOT_HELD = "this reader holds no fact that ends a permission of this kind: the empty list does not say that it is still in force";
@@ -501,10 +502,10 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
   }
   type Held = { f: Fact; et: EventTime };
   /** One fact beside the actions: what set a permission, or what ended it. */
-  const beside = (id: string, a: Held) => {
+  const beside = (id: string, a: Held, ended = false) => {
     const before = fromS !== null && BigInt(a.et.time) < fromS;
     const after = toS !== null && BigInt(a.et.time) >= toS;
-    return { actionId: id, inActions: chosen.includes(id), ...(before ? { beforePeriod: true, note: SET_BEFORE_PERIOD } : after ? { afterPeriod: true, note: ENDED_AFTER_PERIOD } : {}), eventTime: a.et, fact: a.f };
+    return { actionId: id, inActions: chosen.includes(id), ...(before ? { beforePeriod: true, note: ended ? ENDED_BEFORE_PERIOD : SET_BEFORE_PERIOD } : after && ended ? { afterPeriod: true, note: ENDED_AFTER_PERIOD } : {}), eventTime: a.et, fact: a.f };
   };
   for (const g of groups.values()) {
     const p = g.permission as Extract<CitedPermission, { status: "cited" }>;
@@ -524,7 +525,7 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
       const stop = stopOver([...all.values()].filter((a) => a.f.cite.chainId === p.chainId), q.subject, since);
       if (stop) ends.push([actionIdOf(stop.f), stop]);
     }
-    g.endedBy = ends.sort(([, a], [, b]) => byStableOrder(a, b)).map(([id, a]) => beside(id, a));
+    g.endedBy = ends.sort(([, a], [, b]) => byStableOrder(a, b)).map(([id, a]) => beside(id, a, true));
     if (g.setBy.length === 0) (g as any).setByNote = "the fact that set this permission is not in this subject's read";
     if (g.endedBy.length === 0) (g as any).endedByNote = !END_HELD.has(p.kind) ? ENDED_NOT_HELD : g.setBy.length === 0 ? ENDED_SETTING_NOT_HELD : ENDED_NONE;
     // A NablaZ grant's exposure: GET /read's exposure block for this grant, per token, exactly as served and cited.

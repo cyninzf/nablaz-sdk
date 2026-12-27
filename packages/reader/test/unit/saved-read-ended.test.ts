@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import testRead from "../fixtures/test-account-read.json";
 import type { Fact } from "../../src/api/read.ts";
 import { AUTHORITY_IGNORED } from "../../src/api/read.ts";
-import { ENDED_AFTER_PERIOD, ENDED_NONE, ENDED_NOT_HELD, ENDED_SETTING_NOT_HELD, buildSavedRead, epochOfUtc, parseSavedReadRequest } from "../../src/api/saved-read.ts";
+import { ENDED_AFTER_PERIOD, ENDED_BEFORE_PERIOD, ENDED_NONE, ENDED_NOT_HELD, ENDED_SETTING_NOT_HELD, buildSavedRead, epochOfUtc, parseSavedReadRequest } from "../../src/api/saved-read.ts";
 
 const sec = (utc: string) => epochOfUtc(utc)!;
 const START = sec("2026-10-26T00:00:00Z");
@@ -61,6 +61,14 @@ describe("a grant that ended", () => {
     expect(await endsOf([lifted(6500), first, ...facts])).toEqual([]);
     // Stopped, lifted, stopped: the second stop is the one that holds.
     expect(await endsOf([lifted(6500), again, first, ...facts])).toEqual([id(again)]);
+  });
+
+  it("a stop from before the period says so in words of an end, not of a setting", async () => {
+    const early = stopped(-5);
+    const doc = await save([early, ...facts], { kind: "statement", from: "2026-10-26T00:00:00Z", to: "2026-10-27T00:00:00Z" });
+    const g = doc.groups.find((x: any) => x.permission.id === GRANT);
+    expect(g.endedBy).toEqual([expect.objectContaining({ actionId: id(early), inActions: false, beforePeriod: true, note: ENDED_BEFORE_PERIOD })]);
+    expect(ENDED_BEFORE_PERIOD).toMatch(/^ended before the period/);
   });
 
   it("a stop from before the grant blocks it too, unless the account has changed its mandate in between", async () => {
