@@ -261,10 +261,16 @@ async function bodyUpTo(req: IncomingMessage, max: number): Promise<Buffer | nul
   return Buffer.concat(chunks);
 }
 
+/** The reader's two sentences for a storage that does not answer (packages/reader/src/api/saved-read.ts; a test pins them): fixed text, so they pass. */
+const SAVED_READ_STORAGE_DOWN = [
+  "saved reads: the write failed, nothing is known to be saved; try again later",
+  "saved reads: the storage did not answer, so whether this one exists is not known; try again later",
+];
+
 /**
  * S261: a saved-read call to the reader. Only the headers named here are sent (the caller's are dropped, so a
  * caller-sent x-nablaz-client-ip never reaches the reader, nor a visitor named without the site's key). Below 500 the reader's answer goes back unchanged (status,
- * content type, cache-control, retry-after, body bytes); its 503 {"ready":false} is the front's own; any other 5xx is
+ * content type, cache-control, retry-after, body bytes); its 503 {"ready":false} is the front's own, and SAVED_READ_STORAGE_DOWN passes; any other 5xx is
  * {"error":"internal error"}, the reader's body to the server log only.
  */
 async function relaySavedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, post: { body: Buffer; clientIp: string; visitor: string | null } | null) {
@@ -286,6 +292,8 @@ async function relaySavedRead(res: ServerResponse, readerUrl: string, path: stri
     return res.writeHead(r.status, { "content-type": r.headers.get("content-type") ?? "application/octet-stream", ...pass }).end(body);
   }
   if (r.status === 503 && body.toString("utf8") === NOT_READY_BODY) return notReady(res);
+  const down = r.status === 503 && SAVED_READ_STORAGE_DOWN.find((error) => body.toString("utf8") === JSON.stringify({ error }));
+  if (down) return json(res, 503, { error: down });
   logReaderError(r.status, path, body.toString("utf8"));
   json(res, r.status, { error: "internal error" });
 }
