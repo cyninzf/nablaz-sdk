@@ -1,0 +1,35 @@
+# The Fly configuration of an index build that runs beside the live reader, on its own app and its own database.
+#   flyctl deploy -c fly.reindex.toml --ha=false --env READER_BUILD_BUDGET_UNITS=<units>
+# It differs from fly.toml in one way: a build that stops stays stopped.
+app = "nablaz-reader-v4"
+primary_region = "iad"
+
+[build]
+
+[env]
+  PORT = "3042"
+  # Fail closed: with no budget given at the deploy, the build stops before its first metered request.
+  READER_BUILD_BUDGET_UNITS = "0"
+
+# A crash (any non-zero exit) is started again. The spend guard's stop exits 0, which is not.
+[[restart]]
+  policy = "on-failure"
+  retries = 10
+
+[http_service]
+  internal_port = 3042
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = false       # a web request never starts a stopped build
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/live"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "60s"
+
+[[vm]]
+  size = "performance-1x"
+  memory = "4gb"
