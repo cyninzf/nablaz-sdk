@@ -114,6 +114,18 @@ export const COUNTERPARTY_KINDS = new Set<KindName>([
   "EXTERNAL_ATTESTATION",
 ]);
 
+/**
+ * NablaRecordV3's counterparty is a bytes32. These kinds state an action or a claim, whose counterparty may be
+ * off-chain (a repository, a ticket, an order): on V3 it is kept whole, 32 bytes, even when its top 96 bits are zero (a
+ * small off-chain id is not an address). Every other named kind's counterparty is an account or a contract by the
+ * kind's meaning (a payee, a grantee, a mandate, an implementation, a controller), so a left-padded one is stored and
+ * served as the 20-byte address, as V2 has it. An unknown kind's counterparty is kept whole.
+ */
+export const V3_WHOLE_COUNTERPARTY_KINDS = new Set<KindName>(["ACTION_STATEMENT", "COUNTERPARTY_CONFIRMATION", "PROOF_ACCEPTED", "REFUSED", "KEY_SET_CHANGED"]);
+
+/** Whether a V3 counterparty of this kind is read as an address when it is one in form. */
+export const v3CounterpartyIsAddressKind = (name: KindName | null): boolean => name !== null && !V3_WHOLE_COUNTERPARTY_KINDS.has(name);
+
 /** DEPENDENCY_SET.writerAuth field id for the mandate. */
 export const DEPENDENCY_FIELD_MANDATE: Hex = pad("0x0", { size: 32 });
 
@@ -365,8 +377,9 @@ export function spmApprovalOrRevocation<T>(
 /**
  * The account's latest DEPENDENCY_SET (field 0, the mandate) that still counts as its authority, from candidate rows
  * newest first. R4 / F11: an entry flagged authorityIgnored (a v1/V2 authority entry after the account handed off
- * to NablaRecordV3) never chooses the mandate. Null when none counts.
+ * to NablaRecordV3) never chooses the mandate. Nor does one naming a 32-byte id: that is no contract's address, and
+ * reading it as one would stop an index build. Null when none counts.
  */
-export function latestMandateDependency<R extends { authorityIgnored: boolean }>(newestFirst: readonly R[]): R | null {
-  return newestFirst.find((r) => !r.authorityIgnored) ?? null;
+export function latestMandateDependency<R extends { authorityIgnored: boolean; counterparty: string }>(newestFirst: readonly R[]): R | null {
+  return newestFirst.find((r) => !r.authorityIgnored && r.counterparty.length === 42) ?? null;
 }

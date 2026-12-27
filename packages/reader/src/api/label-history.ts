@@ -30,7 +30,8 @@ export const positionOf = (r: Row): LogPosition => ({ block: BigInt(r.blockNumbe
 export function accountHistory(chain: MandateContracts, upgrades: readonly Row[], records: readonly Row[]): AccountHistory {
   const byLog = (x: LogPosition, y: LogPosition) => (x.block === y.block ? x.logIndex - y.logIndex : x.block < y.block ? -1 : 1);
   const mandates = records
-    .filter((r) => r.kindName === "DEPENDENCY_SET" && String(r.writerAuth).toLowerCase() === DEPENDENCY_FIELD_MANDATE.toLowerCase() && !r.authorityIgnored)
+    // One naming a 32-byte id names no mandate contract, and is not read as one (src/derive.ts latestMandateDependency).
+    .filter((r) => r.kindName === "DEPENDENCY_SET" && String(r.writerAuth).toLowerCase() === DEPENDENCY_FIELD_MANDATE.toLowerCase() && !r.authorityIgnored && String(r.counterparty).length === 42)
     .map((r) => ({ ...positionOf(r), mandate: getAddress(String(r.counterparty)) }))
     .sort(byLog);
   return {
