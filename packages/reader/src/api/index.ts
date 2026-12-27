@@ -61,6 +61,8 @@ import {
   type FeedKey,
 } from "./feed";
 import { readTx, txEnabled, type TxDeps } from "./tx";
+import { nablaGrantExposure } from "./permission-exposure";
+import { RPC_VAR } from "../oneliners";
 import { GRANT_NO_NABLA, allNotRead, grantTerms as grantTermsOf, type GrantReads, type GrantView, type PermissionTerms, type ReadBlockIn, type TermsContext } from "./permission-terms";
 import {
   READ_STATEMENT_TIMEOUT_MS,
@@ -88,9 +90,49 @@ import {
   type Totals,
 } from "./read-page";
 import { searchEnabled, searchGate } from "./search";
+import { bodyLimit } from "hono/body-limit";
+import {
+  CLIENT_IP_HEADER,
+  NO_CLIENT_IP,
+  SAVED_READ_BODY_TOO_LARGE,
+  SAVED_READ_BUSY,
+  SAVED_READ_BUSY_RETRY_SECONDS,
+  SAVED_READ_DAY_FULL,
+  SAVED_READ_ID,
+  SAVED_READ_MAX_BODY,
+  SAVED_READ_MAX_BYTES,
+  SAVED_READ_MAX_FACTS,
+  SAVED_READ_RATE_LIMITED,
+  SAVED_READ_RECORD_TOO_LARGE,
+  SAVED_READ_SHARE_FULL,
+  SAVED_READ_TOO_LARGE,
+  SAVED_READ_URL,
+  STORAGE_MISSING,
+  buildSavedRead,
+  epochOfUtc,
+  isMissingRelation,
+  jcs,
+  parseSavedReadRequest,
+  readSavedReadStorage,
+  reportSavedReadDayFull,
+  reportSavedReadStorage,
+  savedReadEnabled,
+  savedReadId,
+  savedReadLimiter,
+  savedReadPlaces,
+  savedReadStorageMetrics,
+  secondsToNextUtcDay,
+  NETWORK_NOT_READ,
+  SAVE_FAILED,
+  WRITE_NOT_SET_UP,
+  networksToRead,
+  type NetworkRead,
+  type SavedReadStorage,
+} from "./saved-read";
+import { SavedReadDayFullError, SavedReadRoleError, SavedReadShareFullError, savedReadStore } from "./saved-read-store";
 import { checkedCiteEmitters, searchHandler } from "./search-route";
 import { accountHistory, canonicalMandateHashes, codeHash, codeHashNeed, labelsFrom } from "./label-history";
-import { GATE_DATED, GATE_HEADER, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
+import { GATE_DATED, GATE_HEADER, SERVE_DATED, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
 import { checkpointSql, countBody, countSql, firstSql, liveCounter, readyOf, readySql, runCounter, settledCutoff, type CountRow } from "./count";
 import { bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt, withPaymentTimes } from "./grounding-rpc";
 import { groundingClient, rpcMetricsText } from "../rpc";
@@ -376,7 +418,7 @@ async function implementationsOf(chainId: number, account: Hex): Promise<Address
 // P-GTM-4 (R-S217-7, R-S221-5): followed by nablaz_door_requests_total, read attempts and reads served at the four
 // public doors by caller class (src/api/callers.ts); MCP discovery calls and 429s are not in it (the front's log lines
 // only).
-app.get("/metrics/reader", (c) => c.text(rpcMetricsText() + doorMetricsText(), 200, { "content-type": "text/plain; version=0.0.4; charset=utf-8" }));
+app.get("/metrics/reader", (c) => c.text(rpcMetricsText() + doorMetricsText() + savedReadStorageMetrics(savedReadStorage), 200, { "content-type": "text/plain; version=0.0.4; charset=utf-8" }));
 
 /** S243 ruling 4: the cause to the log (headGateCauseLine), the body as before. R-S245-1: a datable reader's 503 also
  * carries GATE_HEADER (src/api/dated.ts), loopback only; status and body unchanged. */
@@ -994,8 +1036,9 @@ app.get("/read/:chainId/:address", async (c) => {
       selfDealingOut = sd.result;
       notes.push(...sd.notes);
 
-      // Exposure: per grant and token, min remaining over windows + vault balance; only on a canonical CAM (V4 or V5,
-      // ABI-identical, so the V4 ABI reads both).
+      // Exposure: per grant and token, its used, status and remaining as of the read block (S261,
+      // src/api/permission-exposure.ts) + vault balance; only on a canonical CAM (V4 or V5, ABI-identical, so the V4 ABI
+      // reads both).
       const canonicalMandate = isCanonicalMandate(mandateCodeHash, canonicalMandateCodeHashes);
       const gs = await db.select().from(grants).where(and(eq(grants.chainId, chainId), eq(grants.subject, a)));
       const vs = await db.select().from(vaults).where(and(eq(vaults.chainId, chainId), eq(vaults.account, a)));
@@ -1018,7 +1061,22 @@ app.get("/read/:chainId/:address", async (c) => {
             eg.push({
               grantId: g.grantId,
               token: getAddress(token),
-              remaining: grant.allowances.filter((x) => lc(x.allowance.tokenAddress) === token).map((x) => BigInt(x.remaining)),
+              facts: nablaGrantExposure({
+                chainId,
+                account: subject,
+                grantId: g.grantId,
+                setBy: { chainId, block: String(g.blockNumber), tx: g.txHash, logIndex: g.logIndex },
+                token: getAddress(token),
+                grant,
+                from: {
+                  contract: getAddress(mandate!),
+                  read: `grantOf(${subject}, ${g.grantId})`,
+                  block: asOfBlock.toString(),
+                  reproduce: `cast call --rpc-url ${RPC_VAR[chainId] ?? '"$RPC_URL"'} --block ${asOfBlock} ${getAddress(mandate!)} "grantOf(address,bytes32)" ${subject} ${g.grantId}`,
+                },
+                records,
+                asOf: { block: asOfBlock, time: BigInt(indexed!.timestamp) },
+              }),
               vault: vault ? getAddress(vault.vault) : null,
               vaultBalance: balance,
             });
@@ -1274,6 +1332,147 @@ app.get("/read/:chainId/:address", async (c) => {
   return c.body(json(out), 200, {
     "content-type": "application/json",
   });
+});
+
+// S261: SAVED READ v0 (src/api/saved-read.ts): POST /saved-read freezes one read from this app's own GET /read answers
+// (full, dated, per network); GET /saved-read/<id> serves the frozen bytes. Off unless NABLAZ_SAVED_READ=on.
+const savedReadLimit = savedReadLimiter();
+const savedReadPlace = savedReadPlaces();
+/** The UTC day whose "no room left" alert was sent. */
+let dayFullTold = "";
+// Its own write connection, opened by the first save only; null when none is set.
+const savedReads = savedReadStore();
+// the storage size, read hourly on the hosted reader (Postgres only), served on /metrics/reader, sent to Sentry once a UTC day.
+let savedReadStorage: SavedReadStorage | null = null;
+if (process.env.DATABASE_URL) {
+  let reportedDay = "";
+  const readStorage = async () => {
+    if (!savedReadEnabled()) return; // off: the table may not be there, and nothing asks the database for it
+    try {
+      savedReadStorage = await readSavedReadStorage(rowsOf);
+      const day = savedReadStorage.at.slice(0, 10);
+      if (!("missing" in savedReadStorage) && day !== reportedDay) {
+        reportedDay = day;
+        await reportSavedReadStorage(savedReadStorage);
+      }
+    } catch {
+      // A failed size read leaves the last one; it never touches serving.
+    }
+  };
+  setTimeout(readStorage, 60_000).unref();
+  setInterval(readStorage, 3_600_000).unref();
+}
+app.post(
+  "/saved-read",
+  async (c, next) => {
+    if (!savedReadEnabled()) return c.json({ ready: false }, 503);
+    const wait = savedReadLimit.take(c.req.header(CLIENT_IP_HEADER) || NO_CLIENT_IP, Date.now());
+    if (wait !== null) return c.json({ error: SAVED_READ_RATE_LIMITED }, 429, { "retry-after": String(wait) });
+    await next();
+  },
+  bodyLimit({ maxSize: SAVED_READ_MAX_BODY, onError: (c) => c.json({ error: SAVED_READ_BODY_TOO_LARGE }, 413) }),
+  async (c) => {
+  let raw: unknown;
+  try {
+    raw = await c.req.json();
+  } catch {
+    return c.json({ error: "the body must be JSON" }, 400);
+  }
+  const q = parseSavedReadRequest(raw);
+  if ("error" in q) return c.json({ error: q.error }, 400);
+  const param = subjectParam(q.subject);
+  if (param === null) return c.json({ error: "not an address or a 32-byte subject id" }, 400);
+  const subject = param.form === "key-or-set" ? lc(param.id) : lc(param.address);
+  // One entry: its own network only. Checked before any read, as is the write connection.
+  const chains = networksToRead(q, enabledChains().filter((ch) => (param.form === "key-or-set" ? hasNabla(ch) : true)));
+  if (chains.length === 0) return c.json({ error: NETWORK_NOT_READ }, 404);
+  if (savedReads === null) return c.json({ error: WRITE_NOT_SET_UP }, 503);
+  // Taken once the request is known to be good, so a slow or a bad one holds no place.
+  const giveBack = savedReadPlace.take();
+  if (giveBack === null) return c.json({ error: SAVED_READ_BUSY }, 429, { "retry-after": String(SAVED_READ_BUSY_RETRY_SECONDS) });
+  try {
+  // GET /read below loads the subject's whole record. Its size is counted first, under a time limit, so a record of
+  // hundreds of thousands of facts is refused before it is loaded.
+  let held = 0;
+  for (const ch of chains) {
+    const { totals } = await readExtras(param.form === "key-or-set" ? { door: "key", chainId: ch.chainId, subject } : { door: "address", chainId: ch.chainId, subject, feedbackAgentIds: null }, null);
+    held += totals === null ? Infinity : totals.facts;
+    if (held > SAVED_READ_MAX_FACTS) return c.json({ error: SAVED_READ_RECORD_TOO_LARGE }, 413);
+  }
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  const networks: NetworkRead[] = await Promise.all(
+    chains.map(async (ch): Promise<NetworkRead> => {
+      const r = await app.request(new URL(`/read/${ch.chainId}/${subject}`, c.req.url).toString(), { headers: { [SERVE_HEADER]: SERVE_DATED } });
+      const text = await r.text();
+      if (r.status !== 200) return { chainId: ch.chainId, name: ch.name, ok: false, reason: `GET /read answered ${r.status}: ${text.slice(0, 300)}` };
+      const b = JSON.parse(text) as { asOf?: string; asOfBlock: string; facts: Fact[]; exposure?: unknown; notes?: string[]; signers?: unknown; authorityEpoch?: unknown; ownSubject?: unknown };
+      const time = typeof b.asOf === "string" ? epochOfUtc(b.asOf) : null;
+      if (time === null) return { chainId: ch.chainId, name: ch.name, ok: false, reason: "GET /read gave no checkpoint time" };
+      return { chainId: ch.chainId, name: ch.name, ok: true, checkpoint: { block: String(b.asOfBlock), time: time.toString() }, body: { facts: b.facts, exposure: b.exposure, notes: b.notes, signers: b.signers, authorityEpoch: b.authorityEpoch, ownSubject: b.ownSubject } };
+    }),
+  );
+  const writerLast = async (chainId: number, record: string, writer: string) => {
+    const [r] = await db
+      .select()
+      .from(recordEntries)
+      .where(and(eq(recordEntries.chainId, chainId), eq(recordEntries.emitter, record as Hex), eq(recordEntries.writer, writer as Hex)))
+      .orderBy(desc(recordEntries.blockNumber), desc(recordEntries.logIndex))
+      .limit(1);
+    if (!r) return null;
+    return { cite: { chainId, block: String(r.blockNumber), time: String(r.blockTimestamp), tx: r.txHash, logIndex: r.logIndex }, seq: String(r.seq), subject: lc(r.subject) };
+  };
+  const built = await buildSavedRead({ request: { ...q, subject }, now, networks, writerLast });
+  if ("error" in built) return c.json({ error: built.error }, built.status);
+  const bytes = jcs(built.doc);
+  if (Buffer.byteLength(bytes, "utf8") > SAVED_READ_MAX_BYTES) return c.json({ error: SAVED_READ_TOO_LARGE }, 413);
+  const id = savedReadId(bytes);
+  try {
+    if ((await savedReads.save(id, bytes, c.req.header(CLIENT_IP_HEADER) || NO_CLIENT_IP)) !== bytes) return c.json({ error: "saved read: the stored bytes differ from the frozen bytes" }, 500);
+  } catch (e) {
+    if (isMissingRelation(e)) return c.json({ error: STORAGE_MISSING }, 503);
+    if (e instanceof SavedReadRoleError) {
+      console.error(`saved read refused: ${e.message}`);
+      return c.json({ error: WRITE_NOT_SET_UP }, 503);
+    }
+    if (e instanceof SavedReadDayFullError) {
+      const nowMs = Date.now();
+      const day = new Date(nowMs).toISOString().slice(0, 10);
+      if (dayFullTold !== day) {
+        dayFullTold = day;
+        // Not awaited: the answer does not wait for Sentry. One that was not taken is tried again at the next refusal.
+        void reportSavedReadDayFull(day).then((sent) => {
+          if (!sent) dayFullTold = "";
+        });
+      }
+      return c.json({ error: SAVED_READ_DAY_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(nowMs)) });
+    }
+    if (e instanceof SavedReadShareFullError) return c.json({ error: SAVED_READ_SHARE_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(Date.now())) });
+    // A driver's message can name the database's address: only its code goes to the log.
+    console.error(`saved read: the write failed (${String((e as { code?: unknown } | null)?.code ?? "no code")})`);
+    return c.json({ error: SAVE_FAILED }, 503);
+  }
+  return c.json({ id, url: `${SAVED_READ_URL}${id}` }, 201);
+  } finally {
+    giveBack();
+  }
+  },
+);
+
+app.get("/saved-read/:id", async (c) => {
+  if (!savedReadEnabled()) return c.json({ ready: false }, 503);
+  const id = c.req.param("id");
+  if (!SAVED_READ_ID.test(id)) return c.json({ error: "not a saved read id (64 lowercase hex)" }, 400);
+  let rows: { body: string }[];
+  try {
+    rows = (await db.execute(sql`select body from public.nablaz_saved_reads where id = ${id}`)).rows as { body: string }[];
+  } catch (e) {
+    if (isMissingRelation(e)) return c.json({ error: STORAGE_MISSING }, 503);
+    throw e;
+  }
+  if (!rows[0]) return c.json({ error: "no saved read with this id" }, 404);
+  // Content-addressed: the bytes served hash to the id, or nothing is served.
+  if (savedReadId(rows[0].body) !== id) return c.json({ error: "saved read: the stored bytes do not hash to the id" }, 500);
+  return c.body(rows[0].body, 200, { "content-type": "application/json", "cache-control": "public, max-age=31536000, immutable" });
 });
 
 export default app;

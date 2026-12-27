@@ -1,0 +1,36 @@
+{
+  "_about": "S261: the uses of NablaZ's own agent account's Dec 4 and Dec 12 grants (test/fixtures/s257-permission-terms.json), read from Arbitrum One on 2026-12-20: every RecordEntry of NablaRecordV2 (0x2618c4e053E9fA8f02Cb26007Fa3c0E4951F9e57) with subject 0x27978DACf9627BbfDC3d536Aae52FeCC750E5fc0 from block 530209052 to the head. Four entries: the two GRANT_SETs and one PAY citing each grant id (writerAuth) with that grant's policyHash. Block times by cast block <n> -f timestamp.",
+  "reproduce": "cast logs --from-block 530209052 --to-block latest --address 0x2618c4e053e9fa8f02cb26007fa3c0e4951f9e57 0x841dc210d2c2eb76ad1e69f137757e43dfdd315779761de63370aa47a9887d66 0x00000000000000000000000027978dacf9627bbfdc3d536aae52fecc750e5fc0 --rpc-url \"$READER_ARBITRUM_RPC_URL\"",
+  "grantSetTimes": {
+    "dec4": "1796414546",
+    "dec12": "1797108548"
+  },
+  "uses": {
+    "dec4": {
+      "kindName": "PAY",
+      "block": "530211169",
+      "time": "1796415071",
+      "tx": "0x5054871625dfae698ac2cd7e325ec98455c317d8b1614cdac53310b41bb33e9d",
+      "logIndex": 31,
+      "writerAuth": "0x3547fd89f55b9531684296614f70657396bba02e8c64408b0a109b0a03b94c56",
+      "counterparty": "0xcc885831ef9b284e7d5f199a6f4f72d290cc0243",
+      "policyHash": "0xdbb5b9df7d451f05fcec1a53bb939e407822f45d6abd137d02c4b463f241f802",
+      "asset": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+      "amount": "11810000",
+      "seq": "3"
+    },
+    "dec12": {
+      "kindName": "PAY",
+      "block": "532768360",
+      "time": "1797109050",
+      "tx": "0xbfea4277972478e48d8ac770ee2b6f62711c9b12b085a48df4641920b343c69c",
+      "logIndex": 1,
+      "writerAuth": "0x39aa82de4c55cffa203df728e91dec0801ad84513a63458cec979cc239598f14",
+      "counterparty": "0xcc885831ef9b284e7d5f199a6f4f72d290cc0243",
+      "policyHash": "0x6c60e3141389b700ab3897c0644c9652fab3fbe32d50f65ac428ae04a34fdd46",
+      "asset": "0xaf88d065e77c8cc2239327c5edb3a432268e5831",
+      "amount": "10000",
+      "seq": "5"
+    }
+  }
+}

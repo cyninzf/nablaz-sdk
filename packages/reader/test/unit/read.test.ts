@@ -22,6 +22,7 @@ import {
   vaultPaymentFacts,
   type ControllerInput,
 } from "../../src/api/read";
+import { permissionExposure } from "../../src/api/permission-exposure";
 
 const ACC: Address = "0x8E65fa412e14c1859a9a278fdEFDE89A3c15b11c";
 const OTHER: Address = "0x1111111111111111111111111111111111111111";
@@ -85,9 +86,18 @@ describe("selfDealing", () => {
 });
 
 describe("exposure (s3 §6.4a reader note)", () => {
-  it("min remaining over windows plus vault balance, with the outstanding-authorization limit disclosed", () => {
-    const r = exposure(true, [{ grantId: `0x${"01".repeat(32)}`, token: USDC, remaining: [50n, 20n], vault: OTHER, vaultBalance: 7n }], 10n);
-    expect((r.result as any).grants[0]).toMatchObject({ minRemainingOverWindows: "20", vaultBalance: "7", exposure: "27" });
+  it("remaining as of the read block plus vault balance, with the outstanding-authorization limit disclosed (S261: remaining from permission-exposure)", () => {
+    const facts = permissionExposure({
+      permission: { kind: "nablaz-grant", id: `0x${"01".repeat(32)}`, setBy: null },
+      measure: { unit: "token", chainId: 42161, token: USDC },
+      limits: [{ field: "allowances[0]", cap: 50n, periodSeconds: 0n, start: 0n }, { field: "allowances[0].secondWindow", cap: 20n, periodSeconds: 0n, start: 0n }],
+      end: 100n,
+      status: { state: "active", basis: "x" },
+      uses: [],
+      asOf: { block: 10n, time: 5n },
+    });
+    const r = exposure(true, [{ grantId: `0x${"01".repeat(32)}`, token: USDC, facts, vault: OTHER, vaultBalance: 7n }], 10n);
+    expect((r.result as any).grants[0]).toMatchObject({ remaining: { units: "20", limit: "allowances[0].secondWindow" }, vaultBalance: "7", exposure: "27" });
     expect(r.result.outstandingAuthorizations).toBe(OUTSTANDING_AUTHORIZATIONS);
   });
   it("not computable off CAM V4", () => {
