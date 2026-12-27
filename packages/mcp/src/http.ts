@@ -43,11 +43,14 @@
 // day) counts real callers. Every header the caller sent is dropped: a caller-sent x-nablaz-client-ip never reaches the
 // reader, so no caller picks its own bucket. The body is read up to SAVED_READ_MAX_BODY bytes (413 past it, the reader's
 // words). GET /saved-read/<id> is relayed byte for byte (the bytes hash to the id), cache-control passed through.
+// On these two routes our own site is known by a key (site-key.ts): with it, the limits count by the visitor the site names,
+// not by address, under one ceiling for the site.
 
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { callerLogLine, classify, doorOf, tagged } from "./caller.ts";
+import { BAD_VISITOR, isSiteKey, SITE_KEY_HEADER, SITE_RATE_LIMIT_PER_MIN, VISITOR_HEADER, visitorOf } from "./site-key.ts";
 import { SEARCH_RATE_LIMIT_PER_MIN, SEARCH_READY_TIMEOUT_MS, SEARCH_REFUSALS, searchFlagMismatch, searchLimitText, searchRefusalOf, searchUnavailableOf, windowLimiter } from "./search-limits.ts";
 import {
   AS_OF_HEADER,
@@ -127,6 +130,10 @@ export type HttpServerOptions = ReadServerOptions & {
    * {"ready":false} at once and the reader is not asked. main.ts sets it from SAVED_READ_ENV ("on" only).
    */
   savedReadEnabled?: boolean;
+  /** The SHA-256 of our site's key, two during a change of key (site-key.ts). None: every caller is counted by address. */
+  siteKeyHashes?: readonly Buffer[];
+  /** The site's saved-read calls a minute, all visitors together. Default SITE_RATE_LIMIT_PER_MIN. */
+  siteRateLimitPerMin?: number;
 };
 
 /** The variable that turns GET /feed on, here and in the reader (packages/reader/src/api/feed.ts). */
@@ -256,15 +263,15 @@ async function bodyUpTo(req: IncomingMessage, max: number): Promise<Buffer | nul
 
 /**
  * S261: a saved-read call to the reader. Only the headers named here are sent (the caller's are dropped, so a
- * caller-sent x-nablaz-client-ip never reaches the reader). Below 500 the reader's answer goes back unchanged (status,
+ * caller-sent x-nablaz-client-ip never reaches the reader, nor a visitor named without the site's key). Below 500 the reader's answer goes back unchanged (status,
  * content type, cache-control, retry-after, body bytes); its 503 {"ready":false} is the front's own; any other 5xx is
  * {"error":"internal error"}, the reader's body to the server log only.
  */
-async function relaySavedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, post: { body: Buffer; clientIp: string } | null) {
+async function relaySavedRead(res: ServerResponse, readerUrl: string, path: string, get: typeof fetch, post: { body: Buffer; clientIp: string; visitor: string | null } | null) {
   let r: Response;
   try {
     r = post
-      ? await get(new URL(path, readerUrl), { method: "POST", headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: post.clientIp }, body: new Uint8Array(post.body) })
+      ? await get(new URL(path, readerUrl), { method: "POST", headers: { "content-type": "application/json", [CLIENT_IP_HEADER]: post.clientIp, ...(post.visitor ? { [VISITOR_HEADER]: post.visitor } : {}) }, body: new Uint8Array(post.body) })
       : await get(new URL(path, readerUrl));
   } catch {
     return plain(res, 502, "reader unreachable\n");
@@ -287,6 +294,14 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
   const allow = rateLimiter(opts.rateLimitPerMin ?? DEFAULT_RATE_LIMIT_PER_MIN);
   // S255: one search budget per caller, shared by GET /search and the MCP tool search_record.
   const searchAllow = windowLimiter(opts.searchRateLimitPerMin ?? SEARCH_RATE_LIMIT_PER_MIN);
+  const siteAllow = rateLimiter(opts.siteRateLimitPerMin ?? SITE_RATE_LIMIT_PER_MIN);
+  /** A saved-read call that carries the site's key: the visitor it names. Null: a caller like any other. */
+  const fromSite = (req: IncomingMessage): { visitor: string | null | "bad" } | null => {
+    if (!opts.savedReadEnabled || !opts.siteKeyHashes?.length) return null;
+    const path = (req.url ?? "").split("?")[0]!;
+    const route = (req.method === "POST" && path === SAVED_READ_PATH) || (req.method === "GET" && SAVED_READ_ID_PATH.test(path));
+    return route && isSiteKey(req.headers[SITE_KEY_HEADER], opts.siteKeyHashes) ? { visitor: visitorOf(req.headers[VISITOR_HEADER]) } : null;
+  };
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     // P-GTM-4: header parsing only (no I/O); the line is written when the response closes, 429s included.
     const door = doorOf(req.method, req.url, READ_PATH, MCP_PATH, FEED_PATH, TX_PATH, SEARCH_PATH);
@@ -296,9 +311,12 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
       res.on("close", () => console.error(callerLogLine(door, cls, res.writableFinished ? res.statusCode : "aborted", ua)));
     }
     const ip = clientIp(req, opts.clientIpHeader);
-    const wait = allow(ip);
+    const site = fromSite(req);
+    // The visitor first: one over its own limit uses up nothing of the site's.
+    const wait = site ? (site.visitor && site.visitor !== "bad" && allow(`visitor-${site.visitor}`)) || siteAllow("site") : allow(ip);
     // S255: every 429 says when to retry (Retry-After: whole seconds to the end of the caller's window).
     if (wait) return res.writeHead(429, { "content-type": "text/plain; charset=utf-8", "retry-after": String(wait) }).end("rate limit exceeded, try again in a minute\n");
+    if (site && (site.visitor === "bad" || (req.method === "POST" && !site.visitor))) return json(res, 400, { error: BAD_VISITOR });
     let url: URL;
     try {
       url = new URL(req.url ?? "/", "http://x");
@@ -335,7 +353,7 @@ export function readHttpServer(opts: HttpServerOptions = {}): Server {
     if (req.method === "POST" && path === SAVED_READ_PATH) {
       const body = await bodyUpTo(req, SAVED_READ_MAX_BODY);
       if (body === null) return json(res, 413, { error: SAVED_READ_BODY_TOO_LARGE }, { connection: "close" });
-      return relaySavedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, SAVED_READ_PATH, opts.fetch ?? fetch, { body, clientIp: ip });
+      return relaySavedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, SAVED_READ_PATH, opts.fetch ?? fetch, { body, clientIp: ip, visitor: site?.visitor ?? null });
     }
     if (req.method === "GET" && SAVED_READ_ID_PATH.test(path)) return relaySavedRead(res, opts.readerUrl ?? DEFAULT_READER_URL, path, opts.fetch ?? fetch, null);
     if (path === SAVED_READ_PATH || SAVED_READ_ID_PATH.test(path)) return res.writeHead(405, { allow: path === SAVED_READ_PATH ? "POST" : "GET", "content-type": "text/plain; charset=utf-8" }).end("method not allowed\n");

@@ -39,6 +39,7 @@
 // Here in src/api/**: outside Ponder's build id (scripts/bid.mjs), so this moves no index.
 
 import { createHash } from "node:crypto";
+import { DEPENDENCY_FIELD_MANDATE } from "../derive";
 import { NOT_DETERMINABLE, type Fact } from "./read";
 import { utcOf } from "./utc";
 import { sentryTarget } from "../r11-report";
@@ -283,6 +284,39 @@ export function citedPermission(f: Fact): CitedPermission {
 const setsPermission = (f: Fact) =>
   (f.source === "nablaz:record" && (f.terms as any).kindName === "GRANT_SET" && !isV3Fact(f)) || f.source === "coinbase:spend_permission" || f.source === "metamask:delegation";
 
+/** An account's own entry about its own authority on v1/V2. One written after the account handed that authority to NablaRecordV3 is not. */
+const accountsOwn = (f: Fact, account: string, kindName: string) => {
+  const t = f.terms as Record<string, any>;
+  return f.source === "nablaz:record" && t.kindName === kindName && !isV3Fact(f) && t.authority === undefined && String(t.writer).toLowerCase() === account;
+};
+/** Whether a fact withdraws the permission it cites: the account's GRANT_REVOKED, or a spend permission's revocation (its own fact, or the first log that named the permission). */
+const withdrawsPermission = (f: Fact, account: string) =>
+  accountsOwn(f, account, "GRANT_REVOKED") || f.source === "coinbase:spend_permission_revocation" || (f.source === "coinbase:spend_permission" && (f.terms as any).status === "revoked");
+/**
+ * The stop of the whole account that a grant is under at the checkpoint, or null. A stop names no grant and blocks each of
+ * them, whenever set. The same kind, KILL_SWITCH, is written when it is lifted: counterpartyAuth is 1 for a stop, 0 for a
+ * lift, and a stop that was lifted ended nothing. It is kept by the account's mandate, where the grants are: a change of
+ * mandate before the grant was set (`since`) leaves the stop behind, one after it leaves the grant behind, stopped or not.
+ */
+function stopOver<A extends { f: Fact }>(facts: A[], account: string, since: { f: Fact }): A | null {
+  let stop: A | null = null;
+  for (const a of [...facts].sort(byLog)) {
+    const t = a.f.terms as Record<string, any>;
+    if (accountsOwn(a.f, account, "KILL_SWITCH")) stop = ZERO.test(String(t.counterpartyAuth)) ? null : (stop ?? a);
+    else if (accountsOwn(a.f, account, "DEPENDENCY_SET") && t.writerAuth === DEPENDENCY_FIELD_MANDATE) {
+      if (byLog(a, since) > 0) break;
+      stop = null;
+    }
+  }
+  return stop;
+}
+/** The permissions whose end this reader reads as a fact. The record keeps the withdrawal kinds for accounts, so an off-chain writer's policy has none; a delegation's disabling is chain state, in its permissionTerms, and no fact of its own. */
+const END_HELD = new Set(["nablaz-grant", "coinbase-spend-permission"]);
+export const ENDED_AFTER_PERIOD = "ended after the period; kept because an action in the period cites it";
+export const ENDED_NONE = "no end of this permission is in the read, up to its checkpoint; one recorded later is not in this copy";
+export const ENDED_NOT_HELD = "this reader holds no fact that ends a permission of this kind: the empty list does not say that it is still in force";
+export const ENDED_SETTING_NOT_HELD = "the fact that set this permission is not in this subject's read, and one that ended it may be missing too: the empty list does not say that it is still in force";
+
 export type EventTime = { time: string; utc: string | null; basis: string; fallback: boolean };
 export function eventTimeOf(f: Fact): EventTime {
   const block = f.cite.time ?? null;
@@ -333,6 +367,12 @@ const byStableOrder = (a: { f: Fact; et: EventTime }, b: { f: Fact; et: EventTim
   if (bd !== 0n) return bd < 0n ? -1 : 1;
   if (a.f.cite.logIndex !== b.f.cite.logIndex) return a.f.cite.logIndex - b.f.cite.logIndex;
   return a.f.source < b.f.source ? -1 : a.f.source > b.f.source ? 1 : 0;
+};
+
+/** The order of two logs of one network. */
+const byLog = (a: { f: Fact }, b: { f: Fact }) => {
+  const d = BigInt(a.f.cite.block) - BigInt(b.f.cite.block);
+  return d < 0n ? -1 : d > 0n ? 1 : a.f.cite.logIndex - b.f.cite.logIndex;
 };
 
 /** The frozen document (JSON values only), or an error to answer with. */
@@ -427,7 +467,7 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
     sourceRef: sourceRefOf(a.f, q.subject),
     fact: a.f,
   }));
-  const groups = new Map<string, { permission: CitedPermission; setBy: unknown[]; exposure: unknown[]; actions: string[] }>();
+  const groups = new Map<string, { permission: CitedPermission; setBy: unknown[]; endedBy: unknown[]; exposure: unknown[]; actions: string[] }>();
   const undetermined: string[] = [];
   for (const a of actions) {
     if (a.permission.status !== "cited") {
@@ -437,20 +477,37 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
     const key = `${a.permission.chainId}:${a.permission.kind}:${a.permission.id}`;
     // The group names the permission; a policy hash an action also carries stays on that action's own line.
     const { alsoCites: _also, ...permission } = a.permission;
-    if (!groups.has(key)) groups.set(key, { permission, setBy: [], exposure: [], actions: [] });
+    if (!groups.has(key)) groups.set(key, { permission, setBy: [], endedBy: [], exposure: [], actions: [] });
     groups.get(key)!.actions.push(a.id);
   }
+  type Held = { f: Fact; et: EventTime };
+  /** One fact beside the actions: what set a permission, or what ended it. */
+  const beside = (id: string, a: Held) => {
+    const before = fromS !== null && BigInt(a.et.time) < fromS;
+    const after = toS !== null && BigInt(a.et.time) >= toS;
+    return { actionId: id, inActions: chosen.includes(id), ...(before ? { beforePeriod: true, note: SET_BEFORE_PERIOD } : after ? { afterPeriod: true, note: ENDED_AFTER_PERIOD } : {}), eventTime: a.et, fact: a.f };
+  };
   for (const g of groups.values()) {
     const p = g.permission as Extract<CitedPermission, { status: "cited" }>;
-    // The permission's own setting facts, from the whole read: kept even when set before the period.
+    // The permission's own setting facts and its end, from the whole read: kept even when they are outside the period.
+    const citing: Held[] = [];
+    const ends: [string, Held][] = [];
     for (const [id, a] of all) {
-      if (a.f.cite.chainId !== p.chainId || !setsPermission(a.f)) continue;
+      if (a.f.cite.chainId !== p.chainId) continue;
       const c = citedPermission(a.f);
       if (c.status !== "cited" || c.kind !== p.kind || c.id !== p.id) continue;
-      const before = fromS !== null && BigInt(a.et.time) < fromS;
-      g.setBy.push({ actionId: id, inActions: chosen.includes(id), ...(before ? { beforePeriod: true, note: SET_BEFORE_PERIOD } : {}), eventTime: a.et, fact: a.f });
+      if (withdrawsPermission(a.f, q.subject)) ends.push([id, a]);
+      citing.push(a);
+      if (setsPermission(a.f)) g.setBy.push(beside(id, a));
     }
+    if (p.kind === "nablaz-grant") {
+      const since = [...citing].sort(byLog)[0]!; // its setting, or its first use where the setting is not in the read
+      const stop = stopOver([...all.values()].filter((a) => a.f.cite.chainId === p.chainId), q.subject, since);
+      if (stop) ends.push([actionIdOf(stop.f), stop]);
+    }
+    g.endedBy = ends.sort(([, a], [, b]) => byStableOrder(a, b)).map(([id, a]) => beside(id, a));
     if (g.setBy.length === 0) (g as any).setByNote = "the fact that set this permission is not in this subject's read";
+    if (g.endedBy.length === 0) (g as any).endedByNote = !END_HELD.has(p.kind) ? ENDED_NOT_HELD : g.setBy.length === 0 ? ENDED_SETTING_NOT_HELD : ENDED_NONE;
     // A NablaZ grant's exposure: GET /read's exposure block for this grant, per token, exactly as served and cited.
     if (p.kind === "nablaz-grant") {
       const net = x.networks.find((n) => n.chainId === p.chainId);

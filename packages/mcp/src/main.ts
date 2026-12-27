@@ -9,6 +9,7 @@
 
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { DEFAULT_READER_URL, SERVER_NAME, readServer } from "./server.ts";
+import { SITE_KEY_HASHES_ENV, siteKeyHashes } from "./site-key.ts";
 import { DEFAULT_PORT, DEFAULT_RATE_LIMIT_PER_MIN, FEED_ENV, MCP_PATH, SAVED_READ_ENV, SEARCH_ENV, TX_ENV, readHttpServer } from "./http.ts";
 
 function arg(name: string): string | undefined {
@@ -34,10 +35,13 @@ if (transport === "stdio") {
   const txEnabled = process.env[TX_ENV] === "on";
   const searchEnabled = process.env[SEARCH_ENV] === "on";
   const savedReadEnabled = process.env[SAVED_READ_ENV] === "on";
-  const server = readHttpServer({ readerUrl, rateLimitPerMin, clientIpHeader, readerPid, feedEnabled, txEnabled, searchEnabled, savedReadEnabled });
+  // A value that is not usable leaves the site a caller like any other; it never keeps the front from starting.
+  const hashes = siteKeyHashes(process.env[SITE_KEY_HASHES_ENV]);
+  if (hashes === null) console.error(`${SITE_KEY_HASHES_ENV} is not one or two SHA-256 hashes: the site's key is off`);
+  const server = readHttpServer({ readerUrl, rateLimitPerMin, clientIpHeader, readerPid, feedEnabled, txEnabled, searchEnabled, savedReadEnabled, siteKeyHashes: hashes ?? [] });
   server.listen(port, () => {
     const { port: bound } = server.address() as { port: number };
-    console.error(`${SERVER_NAME} MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed and /count ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}, GET /search ${searchEnabled ? "on" : "off"}, saved reads ${savedReadEnabled ? "on" : "off"}`);
+    console.error(`${SERVER_NAME} MCP server on http port ${bound} path ${MCP_PATH}, reader ${readerUrl}, ${rateLimitPerMin} requests/min per IP from ${clientIpHeader ?? "the socket peer"}, GET /feed and /count ${feedEnabled ? "on" : "off"}, GET /read/:chainId/tx ${txEnabled ? "on" : "off"}, GET /search ${searchEnabled ? "on" : "off"}, saved reads ${savedReadEnabled ? "on" : "off"}, keys of the site ${hashes?.length ?? 0}`);
   });
 } else {
   throw new Error(`--transport must be stdio or http, not ${transport}`);
