@@ -11,7 +11,10 @@
 // database holds the count, so a restart does not forget it. Over the total nothing is written. Each address's share of it
 // is counted the same way, by a keyed hash of the address that changes each day (callerOf): the address is not stored.
 //
-// The connection is opened by the first save and by nothing else: with saved reads off, none is ever opened.
+// A saved copy is opened over the same connection, so the copies are where this setting points and nowhere else: a reader
+// with another index database, given the same setting, saves to and opens from the same table.
+//
+// The connection is opened by the first save or opening and by nothing else: with saved reads off, none is ever opened.
 
 // @ts-expect-error: pg ships no types; the part used here is typed below (Client, PoolLike).
 import pg from "pg";
@@ -100,14 +103,16 @@ type Client = { query: (sql: string, values?: unknown[]) => Promise<{ rows: Reco
 type PoolLike = { connect: () => Promise<Client>; on: (event: "error", f: (e: Error) => void) => unknown };
 
 /** Small on purpose: a save is one short transaction, and the live reader needs the database's connections. */
-export const POOL_LIMITS = { max: 2, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 10_000, statement_timeout: 5_000, query_timeout: 6_000 };
+export const POOL_LIMITS = { max: 3, connectionTimeoutMillis: 5_000, idleTimeoutMillis: 10_000, statement_timeout: 5_000, query_timeout: 6_000 };
 
 export type SavedReadStore = {
-  /** Writes the frozen bytes under their id, unless they are there, and returns the bytes the table then holds. `ip`: the caller's address, for its share. */
+  /** Writes the frozen bytes under their id, unless they are there, and returns the bytes the table then holds. `ip`: the caller's address, or a visitor of the site (savedReadCaller), for its share. */
   save: (id: string, body: string, ip?: string) => Promise<string | undefined>;
+  /** One read of the table, as the same role. */
+  read: (sql: string, values?: unknown[]) => Promise<Record<string, unknown>[]>;
 };
 
-/** The store, or null when no write connection is set. Nothing connects until the first save. `dayBytes`: the most new bytes a UTC day takes; `callerBytes`: the most of them from one address. */
+/** The store, or null when no write connection is set. Nothing connects until the first save or opening. `dayBytes`: the most new bytes a UTC day takes; `callerBytes`: the most of them from one address. */
 export function savedReadStore(env: Record<string, string | undefined> = process.env, dayBytes = SAVED_READ_DAY_BYTES, callerBytes = SAVED_READ_CALLER_DAY_BYTES): SavedReadStore | null {
   const connectionString = env[SAVED_READ_DB_ENV];
   if (!connectionString) return null;
@@ -119,6 +124,17 @@ export function savedReadStore(env: Record<string, string | undefined> = process
     return p;
   };
   return {
+    async read(sql, values = []) {
+      const c = await (pool ??= open()).connect();
+      let broken = true;
+      try {
+        const { rows } = await c.query(sql, values);
+        broken = false;
+        return rows;
+      } finally {
+        c.release(broken);
+      }
+    },
     async save(id, body, ip = NO_CLIENT_IP) {
       // The connection string is a secret this reader already holds, and it outlives a restart.
       const caller = callerOf(connectionString, ip, Date.now());

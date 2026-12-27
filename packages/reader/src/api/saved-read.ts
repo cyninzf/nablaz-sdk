@@ -17,14 +17,16 @@
 //
 // Grouping (p.13): each action under the permission it cites, by id, read off its own fact; a linked permission set
 // before the period is kept with its group; an action citing none keeps its line and says "not determinable". A
-// permission is never attached by time, amount or nearness.
+// permission is never attached by time, amount or nearness. Beside what set a permission (setBy) stands what ended it, up
+// to the checkpoint (endedBy): always a list. A copy made before that field was added has none, and stays as it is.
 // Event time: the action's own time. A record entry's is the writer's stated time (V3 occurredAt) when it states one,
 // else its recording time, labelled as the fallback it is; a log that is the action itself (a payment, a permission, a
 // redemption) is its block's time. Ties: by stable source order (network, block, log, source).
 // Completeness: a network whose checkpoint is before the period's end, or that could not be read, is named with its gap;
 // a read with any such source never claims a complete period. An empty complete period holds zero actions.
 //
-// Limits (S261): POST is rate-limited per client IP (10 a minute, 100 a day; 429 with a plain line), its body
+// Limits (S261): POST is rate-limited per client IP, or per visitor of our own site (10 a minute, 100 a day; 429 with a
+// plain line; the site as a whole has a ceiling, SAVED_READ_SITE_*), its body
 // is at most SAVED_READ_MAX_BODY bytes (413), and a period is at most SAVED_READ_MAX_DAYS days (refused, never cut).
 // Over all callers: SAVED_READ_AT_ONCE saves at once, SAVED_READ_MAX_FACTS facts in the record a save reads,
 // SAVED_READ_MAX_BYTES in one document and SAVED_READ_DAY_BYTES of new documents a UTC day, of which one address may
@@ -95,6 +97,22 @@ export const SAVED_READ_RATE_LIMITED = `too many saved reads from this address: 
  */
 export const CLIENT_IP_HEADER = "x-nablaz-client-ip";
 export const NO_CLIENT_IP = "no-client-ip";
+/**
+ * A visitor of our own site: 64 hex characters, a keyed hash the site makes. The front sets this header, only after it has
+ * checked the site's key (packages/mcp/src/site-key.ts), and drops a caller's own. The limits an address has then count
+ * for the visitor, and SAVED_READ_SITE_* is the ceiling over all of the site's visitors.
+ */
+export const VISITOR_HEADER = "x-nablaz-visitor";
+export const SAVED_READ_VISITOR_LIMITED = `too many saved reads by this visitor: at most ${SAVED_READ_PER_MINUTE} a minute and ${SAVED_READ_PER_DAY} a day; try again later`;
+/** What our site may save in all: a payment's copy is about 15,000 bytes, so a full day of them is about 30 MB of the day's 200. */
+export const SAVED_READ_SITE_PER_MINUTE = 60;
+export const SAVED_READ_SITE_PER_DAY = 2_000;
+export const SAVED_READ_SITE_FULL = `too many saved reads from the site: at most ${SAVED_READ_SITE_PER_MINUTE} a minute and ${SAVED_READ_SITE_PER_DAY} a day, all visitors together; nothing is saved; saved reads already made can still be read`;
+/** Who a save counts for: the visitor the front names, else the address. */
+export const savedReadCaller = (header: (name: string) => string | undefined): { key: string; visitor: boolean } => {
+  const v = header(VISITOR_HEADER);
+  return v !== undefined && SAVED_READ_ID.test(v) ? { key: `visitor-${v}`, visitor: true } : { key: header(CLIENT_IP_HEADER) || NO_CLIENT_IP, visitor: false };
+};
 
 /** In memory, per process: each key's POST times over the last day. A restart forgets them (one machine serves). */
 export function savedReadLimiter(perMinute = SAVED_READ_PER_MINUTE, perDay = SAVED_READ_PER_DAY) {
@@ -132,6 +150,7 @@ export const SAVED_READ_DAY_FULL = "today's room for new saved reads, shared by 
 /** One address's share of it, so that no single caller can use up the day for everyone. */
 export const SAVED_READ_CALLER_DAY_BYTES = 20_000_000;
 export const SAVED_READ_SHARE_FULL = `this address has used its room for new saved reads today (${SAVED_READ_CALLER_DAY_BYTES} bytes): nothing is saved; saved reads already made can still be read, and there is new room at 00:00 UTC`;
+export const SAVED_READ_VISITOR_SHARE_FULL = `this visitor has used the room for new saved reads one visitor has a day (${SAVED_READ_CALLER_DAY_BYTES} bytes): nothing is saved; saved reads already made can still be read, and there is new room at 00:00 UTC`;
 export const secondsToNextUtcDay = (nowMs: number) => Math.ceil((86_400_000 - (nowMs % 86_400_000)) / 1000);
 
 /** Places for `max` saves at once. take(): the function that gives the place back, or null when every place is taken. */
@@ -543,6 +562,7 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
 
 export const STORAGE_MISSING = "saved reads: storage is not set up here (migrations/s261-0001-saved-reads.sql not run)";
 export const SAVE_FAILED = "saved reads: the write failed, nothing is known to be saved; try again later";
+export const OPEN_FAILED = "saved reads: the storage did not answer, so whether this one exists is not known; try again later";
 export const WRITE_NOT_SET_UP = "saved reads: this reader has no write connection it may save with";
 export const isMissingRelation = (e: unknown) => (e as { code?: string } | null)?.code === "42P01" || /relation .* does not exist/.test(String((e as Error)?.message ?? e));
 
