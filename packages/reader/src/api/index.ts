@@ -92,8 +92,7 @@ import {
 import { searchEnabled, searchGate } from "./search";
 import { bodyLimit } from "hono/body-limit";
 import {
-  CLIENT_IP_HEADER,
-  NO_CLIENT_IP,
+  OPEN_FAILED,
   SAVED_READ_BODY_TOO_LARGE,
   SAVED_READ_BUSY,
   SAVED_READ_BUSY_RETRY_SECONDS,
@@ -105,8 +104,13 @@ import {
   SAVED_READ_RATE_LIMITED,
   SAVED_READ_RECORD_TOO_LARGE,
   SAVED_READ_SHARE_FULL,
+  SAVED_READ_SITE_FULL,
+  SAVED_READ_SITE_PER_DAY,
+  SAVED_READ_SITE_PER_MINUTE,
   SAVED_READ_TOO_LARGE,
   SAVED_READ_URL,
+  SAVED_READ_VISITOR_LIMITED,
+  SAVED_READ_VISITOR_SHARE_FULL,
   STORAGE_MISSING,
   buildSavedRead,
   epochOfUtc,
@@ -116,6 +120,7 @@ import {
   readSavedReadStorage,
   reportSavedReadDayFull,
   reportSavedReadStorage,
+  savedReadCaller,
   savedReadEnabled,
   savedReadId,
   savedReadLimiter,
@@ -129,7 +134,7 @@ import {
   type NetworkRead,
   type SavedReadStorage,
 } from "./saved-read";
-import { SavedReadDayFullError, SavedReadRoleError, SavedReadShareFullError, savedReadStore } from "./saved-read-store";
+import { SELECT_SQL, SavedReadDayFullError, SavedReadRoleError, SavedReadShareFullError, savedReadStore } from "./saved-read-store";
 import { checkedCiteEmitters, searchHandler } from "./search-route";
 import { accountHistory, canonicalMandateHashes, codeHash, codeHashNeed, labelsFrom } from "./label-history";
 import { GATE_DATED, GATE_HEADER, SERVE_DATED, SERVE_HEADER, datable, datedBody, datedCountAsOf, datedHeaders, datedRequested, servedAsOf } from "./dated";
@@ -1337,10 +1342,11 @@ app.get("/read/:chainId/:address", async (c) => {
 // S261: SAVED READ v0 (src/api/saved-read.ts): POST /saved-read freezes one read from this app's own GET /read answers
 // (full, dated, per network); GET /saved-read/<id> serves the frozen bytes. Off unless NABLAZ_SAVED_READ=on.
 const savedReadLimit = savedReadLimiter();
+const savedReadSiteLimit = savedReadLimiter(SAVED_READ_SITE_PER_MINUTE, SAVED_READ_SITE_PER_DAY);
 const savedReadPlace = savedReadPlaces();
 /** The UTC day whose "no room left" alert was sent. */
 let dayFullTold = "";
-// Its own write connection, opened by the first save only; null when none is set.
+// Its own connection, for saving and for opening, made by the first of them; null when none is set.
 const savedReads = savedReadStore();
 // the storage size, read hourly on the hosted reader (Postgres only), served on /metrics/reader, sent to Sentry once a UTC day.
 let savedReadStorage: SavedReadStorage | null = null;
@@ -1349,7 +1355,7 @@ if (process.env.DATABASE_URL) {
   const readStorage = async () => {
     if (!savedReadEnabled()) return; // off: the table may not be there, and nothing asks the database for it
     try {
-      savedReadStorage = await readSavedReadStorage(rowsOf);
+      savedReadStorage = await readSavedReadStorage(savedReads ? savedReads.read : rowsOf);
       const day = savedReadStorage.at.slice(0, 10);
       if (!("missing" in savedReadStorage) && day !== reportedDay) {
         reportedDay = day;
@@ -1366,8 +1372,9 @@ app.post(
   "/saved-read",
   async (c, next) => {
     if (!savedReadEnabled()) return c.json({ ready: false }, 503);
-    const wait = savedReadLimit.take(c.req.header(CLIENT_IP_HEADER) || NO_CLIENT_IP, Date.now());
-    if (wait !== null) return c.json({ error: SAVED_READ_RATE_LIMITED }, 429, { "retry-after": String(wait) });
+    const caller = savedReadCaller((h) => c.req.header(h));
+    const wait = savedReadLimit.take(caller.key, Date.now());
+    if (wait !== null) return c.json({ error: caller.visitor ? SAVED_READ_VISITOR_LIMITED : SAVED_READ_RATE_LIMITED }, 429, { "retry-after": String(wait) });
     await next();
   },
   bodyLimit({ maxSize: SAVED_READ_MAX_BODY, onError: (c) => c.json({ error: SAVED_READ_BODY_TOO_LARGE }, 413) }),
@@ -1390,7 +1397,11 @@ app.post(
   // Taken once the request is known to be good, so a slow or a bad one holds no place.
   const giveBack = savedReadPlace.take();
   if (giveBack === null) return c.json({ error: SAVED_READ_BUSY }, 429, { "retry-after": String(SAVED_READ_BUSY_RETRY_SECONDS) });
+  const caller = savedReadCaller((h) => c.req.header(h));
   try {
+  // The site's ceiling, counted last: a request that was refused before used up none of it.
+  const siteWait = caller.visitor ? savedReadSiteLimit.take("site", Date.now()) : null;
+  if (siteWait !== null) return c.json({ error: SAVED_READ_SITE_FULL }, 429, { "retry-after": String(siteWait) });
   // GET /read below loads the subject's whole record. Its size is counted first, under a time limit, so a record of
   // hundreds of thousands of facts is refused before it is loaded.
   let held = 0;
@@ -1427,7 +1438,7 @@ app.post(
   if (Buffer.byteLength(bytes, "utf8") > SAVED_READ_MAX_BYTES) return c.json({ error: SAVED_READ_TOO_LARGE }, 413);
   const id = savedReadId(bytes);
   try {
-    if ((await savedReads.save(id, bytes, c.req.header(CLIENT_IP_HEADER) || NO_CLIENT_IP)) !== bytes) return c.json({ error: "saved read: the stored bytes differ from the frozen bytes" }, 500);
+    if ((await savedReads.save(id, bytes, caller.key)) !== bytes) return c.json({ error: "saved read: the stored bytes differ from the frozen bytes" }, 500);
   } catch (e) {
     if (isMissingRelation(e)) return c.json({ error: STORAGE_MISSING }, 503);
     if (e instanceof SavedReadRoleError) {
@@ -1446,7 +1457,7 @@ app.post(
       }
       return c.json({ error: SAVED_READ_DAY_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(nowMs)) });
     }
-    if (e instanceof SavedReadShareFullError) return c.json({ error: SAVED_READ_SHARE_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(Date.now())) });
+    if (e instanceof SavedReadShareFullError) return c.json({ error: caller.visitor ? SAVED_READ_VISITOR_SHARE_FULL : SAVED_READ_SHARE_FULL }, 429, { "retry-after": String(secondsToNextUtcDay(Date.now())) });
     // A driver's message can name the database's address: only its code goes to the log.
     console.error(`saved read: the write failed (${String((e as { code?: unknown } | null)?.code ?? "no code")})`);
     return c.json({ error: SAVE_FAILED }, 503);
@@ -1464,10 +1475,12 @@ app.get("/saved-read/:id", async (c) => {
   if (!SAVED_READ_ID.test(id)) return c.json({ error: "not a saved read id (64 lowercase hex)" }, 400);
   let rows: { body: string }[];
   try {
-    rows = (await db.execute(sql`select body from public.nablaz_saved_reads where id = ${id}`)).rows as { body: string }[];
+    rows = (savedReads ? await savedReads.read(SELECT_SQL, [id]) : (await db.execute(sql`select body from public.nablaz_saved_reads where id = ${id}`)).rows) as { body: string }[];
   } catch (e) {
     if (isMissingRelation(e)) return c.json({ error: STORAGE_MISSING }, 503);
-    throw e;
+    // Never "no saved read with this id": the storage did not say so. Only the driver's code goes to the log.
+    console.error(`saved read: an opening failed (${String((e as { code?: unknown } | null)?.code ?? "no code")})`);
+    return c.json({ error: OPEN_FAILED }, 503);
   }
   if (!rows[0]) return c.json({ error: "no saved read with this id" }, 404);
   // Content-addressed: the bytes served hash to the id, or nothing is served.

@@ -99,6 +99,17 @@ describe("the front's saved-read relay (S261)", () => {
     expect([p.status, await p.json()]).toEqual([400, { error: reader.SAVED_READ_PERIOD_TOO_LONG }]);
     next = { status: 503, body: '{"ready":false}' };
     expect((await postTo(url)).status).toBe(503);
+    // The storage down: the reader's two fixed sentences pass, and no other 503's words.
+    for (const error of [reader.SAVE_FAILED, reader.OPEN_FAILED]) {
+      next = { status: 503, body: JSON.stringify({ error }) };
+      const d = await postTo(url);
+      expect([d.status, await d.json()]).toEqual([503, { error }]);
+    }
+    for (const error of [reader.STORAGE_MISSING, reader.WRITE_NOT_SET_UP, `${reader.SAVE_FAILED} at /srv/db`]) {
+      next = { status: 503, body: JSON.stringify({ error }) };
+      const d = await postTo(url);
+      expect([d.status, await d.json()]).toEqual([503, { error: "internal error" }]);
+    }
     next = { status: 500, body: '{"error":"relation \\"x\\" at /srv/db"}' };
     const e = await postTo(url);
     expect([e.status, await e.json()]).toEqual([500, { error: "internal error" }]);

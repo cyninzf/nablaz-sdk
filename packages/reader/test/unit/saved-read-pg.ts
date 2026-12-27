@@ -9,6 +9,9 @@ export const role = { name: "nablaz_saved_reads_writer" };
 /** Connections opened, and the settings each pool was made with. */
 export const opened: { pools: Record<string, unknown>[]; connects: number } = { pools: [], connects: 0 };
 
+/** Set: the database does not answer, so no connection is given. */
+export const down = { on: false };
+
 /** Every statement the write connection sends, in order, while a test sets a list here. */
 export const statements: { seen: string[] | null } = { seen: null };
 
@@ -32,6 +35,7 @@ export function fakePg(database: () => PGlite) {
       return this;
     }
     async connect() {
+      if (down.on) throw Object.assign(new Error("connect ECONNREFUSED db.internal"), { code: "ECONNREFUSED" });
       opened.connects++;
       let end: (how: "commit" | "rollback") => void = () => {};
       let done: Promise<unknown> = Promise.resolve();
@@ -58,6 +62,12 @@ export function fakePg(database: () => PGlite) {
             await done;
             return { rows: [] };
           }
+          // Outside a transaction: one read, as the write role.
+          if (tx === null)
+            return database().transaction(async (t) => {
+              await t.exec(`set local role "${role.name}"`);
+              return { rows: (await t.query(sql, values)).rows };
+            });
           return { rows: (await tx.query(sql, values)).rows };
         },
         release: () => {},

@@ -12,7 +12,7 @@ vi.mock("pg", async () => (await import("./saved-read-pg.ts")).fakePg(() => db))
 
 import { POOL_LIMITS, SAVED_READ_DB_ENV, SAVED_READ_ROLE, SavedReadDayFullError, SavedReadRoleError, SavedReadShareFullError, callerOf, roleProblem, savedReadStore } from "../../src/api/saved-read-store.ts";
 import { SAVED_READ_APP_ENV, SAVED_READ_ENV, networksToRead, savedReadEnabled } from "../../src/api/saved-read.ts";
-import { asOperator, opened, readOnly, role, statements } from "./saved-read-pg.ts";
+import { asOperator, down, opened, readOnly, role, statements } from "./saved-read-pg.ts";
 
 const MIGRATION = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../migrations/s261-0001-saved-reads.sql"), "utf8");
 const URL_SET = { [SAVED_READ_DB_ENV]: "postgres://writer@127.0.0.1:1/db" };
@@ -92,6 +92,19 @@ describe("the write connection", () => {
     expect(await savedReadStore(URL_SET)!.save("b".repeat(64), "{}")).toBe("{}");
   });
 
+  it("reads a saved copy back on the same connection: the bytes, none for an id not there, and an error, not an empty answer, when the database is down", async () => {
+    const s = savedReadStore(URL_SET)!;
+    await s.save(ID, '{"a":1}');
+    expect(await s.read("select body from public.nablaz_saved_reads where id = $1", [ID])).toEqual([{ body: '{"a":1}' }]);
+    expect(await s.read("select body from public.nablaz_saved_reads where id = $1", ["9".repeat(64)])).toEqual([]);
+    down.on = true;
+    try {
+      await expect(s.read("select 1")).rejects.toMatchObject({ code: "ECONNREFUSED" });
+    } finally {
+      down.on = false;
+    }
+  });
+
   it("rights that could not be read are not taken as none", () => {
     expect(roleProblem(undefined)).toMatch(/could not be read/);
     expect(roleProblem({ may_save: true } as never)).toMatch(/can do more/);
@@ -104,7 +117,9 @@ describe("the write connection", () => {
     expect([opened.pools.length, opened.connects]).toEqual([pools, connects]);
     await s.save(ID, '{"a":1}');
     expect(opened.pools.at(-1)).toMatchObject({ connectionString: URL_SET[SAVED_READ_DB_ENV], ...POOL_LIMITS });
-    expect(POOL_LIMITS.max).toBe(2);
+    // Two saves, and one to open a copy meanwhile. The role allows three such readers and one more.
+    expect(POOL_LIMITS.max).toBe(3);
+    expect(MIGRATION).toMatch(/connection limit 10;/);
   });
 });
 
@@ -145,6 +160,14 @@ describe("the daily total of new bytes, over all callers", () => {
     expect(await after.save(id(5), doc(100), "203.0.113.2")).toBe(doc(100));
     // The day's total still holds over every address, and is the reason given when both are reached.
     await expect(savedReadStore(URL_SET, 200, 100)!.save(id(6), "1", one)).rejects.toBeInstanceOf(SavedReadDayFullError);
+  });
+
+  it("a visitor of the site has a share of its own, whatever address the site calls from", async () => {
+    const s = savedReadStore(URL_SET, 1000, 100)!;
+    const [a, b] = [`visitor-${"a".repeat(64)}`, `visitor-${"b".repeat(64)}`];
+    await s.save(id(1), doc(100), a);
+    await expect(s.save(id(2), "1", a)).rejects.toBeInstanceOf(SavedReadShareFullError);
+    expect(await s.save(id(3), doc(100), b)).toBe(doc(100));
   });
 
   it("an address's share starts again with each UTC day", async () => {

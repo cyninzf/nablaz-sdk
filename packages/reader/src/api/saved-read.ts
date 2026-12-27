@@ -17,14 +17,16 @@
 //
 // Grouping (p.13): each action under the permission it cites, by id, read off its own fact; a linked permission set
 // before the period is kept with its group; an action citing none keeps its line and says "not determinable". A
-// permission is never attached by time, amount or nearness.
+// permission is never attached by time, amount or nearness. Beside what set a permission (setBy) stands what ended it, up
+// to the checkpoint (endedBy): always a list. A copy made before that field was added has none, and stays as it is.
 // Event time: the action's own time. A record entry's is the writer's stated time (V3 occurredAt) when it states one,
 // else its recording time, labelled as the fallback it is; a log that is the action itself (a payment, a permission, a
 // redemption) is its block's time. Ties: by stable source order (network, block, log, source).
 // Completeness: a network whose checkpoint is before the period's end, or that could not be read, is named with its gap;
 // a read with any such source never claims a complete period. An empty complete period holds zero actions.
 //
-// Limits (S261): POST is rate-limited per client IP (10 a minute, 100 a day; 429 with a plain line), its body
+// Limits (S261): POST is rate-limited per client IP, or per visitor of our own site (10 a minute, 100 a day; 429 with a
+// plain line; the site as a whole has a ceiling, SAVED_READ_SITE_*), its body
 // is at most SAVED_READ_MAX_BODY bytes (413), and a period is at most SAVED_READ_MAX_DAYS days (refused, never cut).
 // Over all callers: SAVED_READ_AT_ONCE saves at once, SAVED_READ_MAX_FACTS facts in the record a save reads,
 // SAVED_READ_MAX_BYTES in one document and SAVED_READ_DAY_BYTES of new documents a UTC day, of which one address may
@@ -39,6 +41,7 @@
 // Here in src/api/**: outside Ponder's build id (scripts/bid.mjs), so this moves no index.
 
 import { createHash } from "node:crypto";
+import { DEPENDENCY_FIELD_MANDATE } from "../derive";
 import { NOT_DETERMINABLE, type Fact } from "./read";
 import { utcOf } from "./utc";
 import { sentryTarget } from "../r11-report";
@@ -94,6 +97,22 @@ export const SAVED_READ_RATE_LIMITED = `too many saved reads from this address: 
  */
 export const CLIENT_IP_HEADER = "x-nablaz-client-ip";
 export const NO_CLIENT_IP = "no-client-ip";
+/**
+ * A visitor of our own site: 64 hex characters, a keyed hash the site makes. The front sets this header, only after it has
+ * checked the site's key (packages/mcp/src/site-key.ts), and drops a caller's own. The limits an address has then count
+ * for the visitor, and SAVED_READ_SITE_* is the ceiling over all of the site's visitors.
+ */
+export const VISITOR_HEADER = "x-nablaz-visitor";
+export const SAVED_READ_VISITOR_LIMITED = `too many saved reads by this visitor: at most ${SAVED_READ_PER_MINUTE} a minute and ${SAVED_READ_PER_DAY} a day; try again later`;
+/** What our site may save in all: a payment's copy is about 15,000 bytes, so a full day of them is about 30 MB of the day's 200. */
+export const SAVED_READ_SITE_PER_MINUTE = 60;
+export const SAVED_READ_SITE_PER_DAY = 2_000;
+export const SAVED_READ_SITE_FULL = `too many saved reads from the site: at most ${SAVED_READ_SITE_PER_MINUTE} a minute and ${SAVED_READ_SITE_PER_DAY} a day, all visitors together; nothing is saved; saved reads already made can still be read`;
+/** Who a save counts for: the visitor the front names, else the address. */
+export const savedReadCaller = (header: (name: string) => string | undefined): { key: string; visitor: boolean } => {
+  const v = header(VISITOR_HEADER);
+  return v !== undefined && SAVED_READ_ID.test(v) ? { key: `visitor-${v}`, visitor: true } : { key: header(CLIENT_IP_HEADER) || NO_CLIENT_IP, visitor: false };
+};
 
 /** In memory, per process: each key's POST times over the last day. A restart forgets them (one machine serves). */
 export function savedReadLimiter(perMinute = SAVED_READ_PER_MINUTE, perDay = SAVED_READ_PER_DAY) {
@@ -131,6 +150,7 @@ export const SAVED_READ_DAY_FULL = "today's room for new saved reads, shared by 
 /** One address's share of it, so that no single caller can use up the day for everyone. */
 export const SAVED_READ_CALLER_DAY_BYTES = 20_000_000;
 export const SAVED_READ_SHARE_FULL = `this address has used its room for new saved reads today (${SAVED_READ_CALLER_DAY_BYTES} bytes): nothing is saved; saved reads already made can still be read, and there is new room at 00:00 UTC`;
+export const SAVED_READ_VISITOR_SHARE_FULL = `this visitor has used the room for new saved reads one visitor has a day (${SAVED_READ_CALLER_DAY_BYTES} bytes): nothing is saved; saved reads already made can still be read, and there is new room at 00:00 UTC`;
 export const secondsToNextUtcDay = (nowMs: number) => Math.ceil((86_400_000 - (nowMs % 86_400_000)) / 1000);
 
 /** Places for `max` saves at once. take(): the function that gives the place back, or null when every place is taken. */
@@ -283,6 +303,40 @@ export function citedPermission(f: Fact): CitedPermission {
 const setsPermission = (f: Fact) =>
   (f.source === "nablaz:record" && (f.terms as any).kindName === "GRANT_SET" && !isV3Fact(f)) || f.source === "coinbase:spend_permission" || f.source === "metamask:delegation";
 
+/** An account's own entry about its own authority on v1/V2. One written after the account handed that authority to NablaRecordV3 is not. */
+const accountsOwn = (f: Fact, account: string, kindName: string) => {
+  const t = f.terms as Record<string, any>;
+  return f.source === "nablaz:record" && t.kindName === kindName && !isV3Fact(f) && t.authority === undefined && String(t.writer).toLowerCase() === account;
+};
+/** Whether a fact withdraws the permission it cites: the account's GRANT_REVOKED, or a spend permission's revocation (its own fact, or the first log that named the permission). */
+const withdrawsPermission = (f: Fact, account: string) =>
+  accountsOwn(f, account, "GRANT_REVOKED") || f.source === "coinbase:spend_permission_revocation" || (f.source === "coinbase:spend_permission" && (f.terms as any).status === "revoked");
+/**
+ * The stop of the whole account that a grant is under at the checkpoint, or null. A stop names no grant and blocks each of
+ * them, whenever set. The same kind, KILL_SWITCH, is written when it is lifted: counterpartyAuth is 1 for a stop, 0 for a
+ * lift, and a stop that was lifted ended nothing. It is kept by the account's mandate, where the grants are: a change of
+ * mandate before the grant was set (`since`) leaves the stop behind, one after it leaves the grant behind, stopped or not.
+ */
+function stopOver<A extends { f: Fact }>(facts: A[], account: string, since: { f: Fact }): A | null {
+  let stop: A | null = null;
+  for (const a of [...facts].sort(byLog)) {
+    const t = a.f.terms as Record<string, any>;
+    if (accountsOwn(a.f, account, "KILL_SWITCH")) stop = ZERO.test(String(t.counterpartyAuth)) ? null : (stop ?? a);
+    else if (accountsOwn(a.f, account, "DEPENDENCY_SET") && t.writerAuth === DEPENDENCY_FIELD_MANDATE) {
+      if (byLog(a, since) > 0) break;
+      stop = null;
+    }
+  }
+  return stop;
+}
+/** The permissions whose end this reader reads as a fact. The record keeps the withdrawal kinds for accounts, so an off-chain writer's policy has none; a delegation's disabling is chain state, in its permissionTerms, and no fact of its own. */
+const END_HELD = new Set(["nablaz-grant", "coinbase-spend-permission"]);
+export const ENDED_BEFORE_PERIOD = "ended before the period; kept because an action in the period cites it";
+export const ENDED_AFTER_PERIOD = "ended after the period; kept because an action in the period cites it";
+export const ENDED_NONE = "no end of this permission is in the read, up to its checkpoint; one recorded later is not in this copy";
+export const ENDED_NOT_HELD = "this reader holds no fact that ends a permission of this kind: the empty list does not say that it is still in force";
+export const ENDED_SETTING_NOT_HELD = "the fact that set this permission is not in this subject's read, and one that ended it may be missing too: the empty list does not say that it is still in force";
+
 export type EventTime = { time: string; utc: string | null; basis: string; fallback: boolean };
 export function eventTimeOf(f: Fact): EventTime {
   const block = f.cite.time ?? null;
@@ -333,6 +387,12 @@ const byStableOrder = (a: { f: Fact; et: EventTime }, b: { f: Fact; et: EventTim
   if (bd !== 0n) return bd < 0n ? -1 : 1;
   if (a.f.cite.logIndex !== b.f.cite.logIndex) return a.f.cite.logIndex - b.f.cite.logIndex;
   return a.f.source < b.f.source ? -1 : a.f.source > b.f.source ? 1 : 0;
+};
+
+/** The order of two logs of one network. */
+const byLog = (a: { f: Fact }, b: { f: Fact }) => {
+  const d = BigInt(a.f.cite.block) - BigInt(b.f.cite.block);
+  return d < 0n ? -1 : d > 0n ? 1 : a.f.cite.logIndex - b.f.cite.logIndex;
 };
 
 /** The frozen document (JSON values only), or an error to answer with. */
@@ -427,7 +487,7 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
     sourceRef: sourceRefOf(a.f, q.subject),
     fact: a.f,
   }));
-  const groups = new Map<string, { permission: CitedPermission; setBy: unknown[]; exposure: unknown[]; actions: string[] }>();
+  const groups = new Map<string, { permission: CitedPermission; setBy: unknown[]; endedBy: unknown[]; exposure: unknown[]; actions: string[] }>();
   const undetermined: string[] = [];
   for (const a of actions) {
     if (a.permission.status !== "cited") {
@@ -437,20 +497,37 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
     const key = `${a.permission.chainId}:${a.permission.kind}:${a.permission.id}`;
     // The group names the permission; a policy hash an action also carries stays on that action's own line.
     const { alsoCites: _also, ...permission } = a.permission;
-    if (!groups.has(key)) groups.set(key, { permission, setBy: [], exposure: [], actions: [] });
+    if (!groups.has(key)) groups.set(key, { permission, setBy: [], endedBy: [], exposure: [], actions: [] });
     groups.get(key)!.actions.push(a.id);
   }
+  type Held = { f: Fact; et: EventTime };
+  /** One fact beside the actions: what set a permission, or what ended it. */
+  const beside = (id: string, a: Held, ended = false) => {
+    const before = fromS !== null && BigInt(a.et.time) < fromS;
+    const after = toS !== null && BigInt(a.et.time) >= toS;
+    return { actionId: id, inActions: chosen.includes(id), ...(before ? { beforePeriod: true, note: ended ? ENDED_BEFORE_PERIOD : SET_BEFORE_PERIOD } : after && ended ? { afterPeriod: true, note: ENDED_AFTER_PERIOD } : {}), eventTime: a.et, fact: a.f };
+  };
   for (const g of groups.values()) {
     const p = g.permission as Extract<CitedPermission, { status: "cited" }>;
-    // The permission's own setting facts, from the whole read: kept even when set before the period.
+    // The permission's own setting facts and its end, from the whole read: kept even when they are outside the period.
+    const citing: Held[] = [];
+    const ends: [string, Held][] = [];
     for (const [id, a] of all) {
-      if (a.f.cite.chainId !== p.chainId || !setsPermission(a.f)) continue;
+      if (a.f.cite.chainId !== p.chainId) continue;
       const c = citedPermission(a.f);
       if (c.status !== "cited" || c.kind !== p.kind || c.id !== p.id) continue;
-      const before = fromS !== null && BigInt(a.et.time) < fromS;
-      g.setBy.push({ actionId: id, inActions: chosen.includes(id), ...(before ? { beforePeriod: true, note: SET_BEFORE_PERIOD } : {}), eventTime: a.et, fact: a.f });
+      if (withdrawsPermission(a.f, q.subject)) ends.push([id, a]);
+      citing.push(a);
+      if (setsPermission(a.f)) g.setBy.push(beside(id, a));
     }
+    if (p.kind === "nablaz-grant") {
+      const since = [...citing].sort(byLog)[0]!; // its setting, or its first use where the setting is not in the read
+      const stop = stopOver([...all.values()].filter((a) => a.f.cite.chainId === p.chainId), q.subject, since);
+      if (stop) ends.push([actionIdOf(stop.f), stop]);
+    }
+    g.endedBy = ends.sort(([, a], [, b]) => byStableOrder(a, b)).map(([id, a]) => beside(id, a, true));
     if (g.setBy.length === 0) (g as any).setByNote = "the fact that set this permission is not in this subject's read";
+    if (g.endedBy.length === 0) (g as any).endedByNote = !END_HELD.has(p.kind) ? ENDED_NOT_HELD : g.setBy.length === 0 ? ENDED_SETTING_NOT_HELD : ENDED_NONE;
     // A NablaZ grant's exposure: GET /read's exposure block for this grant, per token, exactly as served and cited.
     if (p.kind === "nablaz-grant") {
       const net = x.networks.find((n) => n.chainId === p.chainId);
@@ -486,6 +563,7 @@ export async function buildSavedRead(x: BuildInput): Promise<{ doc: Record<strin
 
 export const STORAGE_MISSING = "saved reads: storage is not set up here (migrations/s261-0001-saved-reads.sql not run)";
 export const SAVE_FAILED = "saved reads: the write failed, nothing is known to be saved; try again later";
+export const OPEN_FAILED = "saved reads: the storage did not answer, so whether this one exists is not known; try again later";
 export const WRITE_NOT_SET_UP = "saved reads: this reader has no write connection it may save with";
 export const isMissingRelation = (e: unknown) => (e as { code?: string } | null)?.code === "42P01" || /relation .* does not exist/.test(String((e as Error)?.message ?? e));
 

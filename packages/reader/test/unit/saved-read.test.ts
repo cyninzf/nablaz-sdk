@@ -43,6 +43,14 @@ import {
   SAVED_READ_RATE_LIMITED,
   SAVED_READ_RECORD_TOO_LARGE,
   SAVED_READ_SHARE_FULL,
+  SAVED_READ_SITE_FULL,
+  SAVED_READ_SITE_PER_DAY,
+  SAVED_READ_SITE_PER_MINUTE,
+  SAVED_READ_VISITOR_LIMITED,
+  SAVED_READ_VISITOR_SHARE_FULL,
+  OPEN_FAILED,
+  SAVE_FAILED,
+  VISITOR_HEADER,
   SAVED_READ_TOO_LARGE,
   STORAGE_SQL,
   readSavedReadStorage,
@@ -70,7 +78,7 @@ import {
 import { SCHEMA, genesisRow, hash, insert, recordRow } from "./search-db";
 import { harness, provider } from "./read-route-harness";
 import { SAVED_READ_DB_ENV, SAVED_READ_ROLE } from "../../src/api/saved-read-store.ts";
-import { asOperator, opened, readOnly, role } from "./saved-read-pg";
+import { asOperator, down, opened, readOnly, role } from "./saved-read-pg";
 
 const READ = Number(fx.readBlock.number);
 const READ_TIME = Number(fx.readBlock.time); // 2026-12-18T01:10:45Z
@@ -623,6 +631,102 @@ describe("POST /saved-read, GET /saved-read/<id>", () => {
       else process.env.SENTRY_DSN = dsn;
     }
   }, 120_000);
+
+  // Saves from our own site: the front names the visitor, after it has checked the site's key (packages/mcp/src/site-key.ts).
+  const SITE_IP = "203.0.113.200";
+  const visit = async (n: number, body: unknown = NOV) => {
+    const r = await app.request("http://localhost/saved-read", { method: "POST", headers: { "content-type": "application/json", "x-nablaz-client-ip": SITE_IP, [VISITOR_HEADER]: n.toString(16).padStart(64, "0") }, body: JSON.stringify(body) });
+    return { status: r.status, body: (await r.json()) as any, wait: Number(r.headers.get("retry-after")) };
+  };
+  /** `f` in a minute and a day of its own: the limits before it are past. */
+  const later = async (days: number, f: () => Promise<void>) => {
+    const real = Date.now;
+    vi.spyOn(Date, "now").mockImplementation(() => real() + days * 86_400_000);
+    try {
+      await f();
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+  };
+
+  it("each visitor of the site has the limit an address has, and the site's address is not used up by them", async () => {
+    onArbitrumOnly();
+    await later(2, async () => {
+      for (let i = 0; i < 10; i++) expect((await visit(1)).status).toBe(201);
+      const over = await visit(1);
+      expect(over).toMatchObject({ status: 429, body: { error: SAVED_READ_VISITOR_LIMITED } });
+      expect(over.wait).toBeGreaterThan(0);
+      expect((await visit(2)).status).toBe(201);
+      expect((await post(NOV, SITE_IP)).status).toBe(201);
+    });
+  });
+
+  it("one ceiling for the whole site above them: past it no visitor saves, an address still does, and a request that saves nothing uses none of it", async () => {
+    onArbitrumOnly();
+    await later(4, async () => {
+      expect((await visit(99, { subject: AG, kind: "entry" })).status).toBe(400);
+      for (let i = 0; i < SAVED_READ_SITE_PER_MINUTE; i++) expect((await visit(100 + Math.floor(i / 10))).status, String(i)).toBe(201);
+      const over = await visit(50);
+      expect(over).toMatchObject({ status: 429, body: { error: SAVED_READ_SITE_FULL } });
+      expect(over.wait).toBeGreaterThan(0);
+      expect(over.wait).toBeLessThanOrEqual(60);
+      expect((await post(NOV, "203.0.113.201")).status).toBe(201);
+    });
+    expect(SAVED_READ_SITE_PER_DAY).toBeGreaterThan(SAVED_READ_SITE_PER_MINUTE);
+  }, 60_000);
+
+  it("a visitor's share of the day's bytes is its own, and the refusal speaks of the visitor", async () => {
+    onArbitrumOnly();
+    let n = 0;
+    const padded = async (real: () => Promise<Response>) => {
+      const b = (await (await real()).json()) as { notes: string[] };
+      return new Response(JSON.stringify({ ...b, notes: [...b.notes, `v${++n}`.padEnd(9_900_000, "x")] }));
+    };
+    await later(6, () =>
+      readsVia(padded, async () => {
+        for (const status of [201, 201]) expect((await visit(7)).status).toBe(status);
+        expect(await visit(7)).toMatchObject({ status: 429, body: { error: SAVED_READ_VISITOR_SHARE_FULL } });
+        expect((await visit(8)).status).toBe(201);
+      }),
+    );
+  }, 120_000);
+
+  it("the store down: neither route says that a copy is not there, and the log names no address", async () => {
+    onArbitrumOnly();
+    const { id } = await freeze(NOV);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    down.on = true;
+    try {
+      const g = await app.request(`http://localhost/saved-read/${id}`);
+      expect([g.status, await g.json()]).toEqual([503, { error: OPEN_FAILED }]);
+      expect(await post(NOV)).toEqual({ status: 503, body: { error: SAVE_FAILED } });
+      expect(log.mock.calls.flat().join("\n")).not.toMatch(/db\.internal/);
+    } finally {
+      down.on = false;
+      log.mockRestore();
+    }
+    expect((await app.request(`http://localhost/saved-read/${id}`)).status).toBe(200);
+  });
+
+  it("turned off in the database, without a restart: no right to add stops saving and copies still open; no right to read stops both; the migration run again turns it on", async () => {
+    onArbitrumOnly();
+    const pg = harness.t!.pg;
+    const { id, bytes } = await freeze(NOV);
+    const openIt = () => app.request(`http://localhost/saved-read/${id}`);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await asOperator(pg, () => pg.exec(`revoke insert on public.nablaz_saved_reads from ${SAVED_READ_ROLE}`));
+      expect(await post(NOV)).toEqual({ status: 503, body: { error: WRITE_NOT_SET_UP } });
+      expect(await (await openIt()).text()).toBe(bytes);
+      await asOperator(pg, () => pg.exec(`revoke select on public.nablaz_saved_reads from ${SAVED_READ_ROLE}`));
+      expect((await openIt()).status).toBe(503);
+      await asOperator(pg, () => pg.exec(MIGRATION));
+      expect(await (await openIt()).text()).toBe(bytes);
+      expect((await post(NOV)).status).toBe(201);
+    } finally {
+      log.mockRestore();
+    }
+  });
 
   it("the alert's id is its day's, so one sent again after a restart is the same event to Sentry", async () => {
     const ids: string[] = [];

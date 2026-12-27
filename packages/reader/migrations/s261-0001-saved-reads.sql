@@ -34,7 +34,7 @@ create trigger nablaz_saved_reads_immutable before update or delete on public.na
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'nablaz_saved_reads_writer') then
-    create role nablaz_saved_reads_writer login nosuperuser nocreatedb nocreaterole noreplication nobypassrls noinherit connection limit 4;
+    create role nablaz_saved_reads_writer login nosuperuser nocreatedb nocreaterole noreplication nobypassrls noinherit connection limit 10;
   end if;
 end;
 $$;
