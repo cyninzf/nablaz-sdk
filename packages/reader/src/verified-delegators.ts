@@ -7,6 +7,14 @@
 // Source: MetaMask Delegation Framework v1.3.0. Each implementation reports VERSION() = "1.3.0" and
 // delegationManager() = DELEGATION_MANAGER. Code hashes, VERSION and delegationManager re-read in S253 on Arbitrum One
 // at block 532,800,000 and on Base at 69,700,000, and at the chain head: all agree with the CTO's relay.
+// Polygon and Linea (read 2026-12-26 at the head; the same code stood at Polygon block 94,537,902 and Linea block
+// 26,769,936, before the first redemption checked there): the same three contracts at the same addresses. Verified
+// source, on Sourcify for each chain, compiler 0.8.23: src/EIP7702/EIP7702StatelessDeleGator.sol (exact match),
+// src/HybridDeleGator.sol (match: all but the metadata, as on Arbitrum One) and src/MultiSigDeleGator.sol (exact match);
+// each source tree is byte for byte Arbitrum One's. The code differs from Arbitrum One's in its two immutables only, the
+// chain id and the EIP-712 domain separator over it, and hashes to the row when both are computed for the chain
+// (test/unit/accounts-polygon-linea.test.ts). test/fork/verified-delegators.fork.test.ts redeems through each of them.
+// OP Mainnet has no rows: nothing is checked, and nothing is named, there.
 // NablaZ's own account implementations are not on the list and cannot be DelegationManager roots (each reverts when
 // handed a call); they are not to be added.
 //
@@ -41,6 +49,12 @@ export const VERIFIED_DELEGATORS: readonly VerifiedDelegator[] = [
   { chainId: 8453, name: "EIP7702StatelessDeleGator", implementation: "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B", codeHash: "0x6af675ac126c441bec5d5013da3331a52e7465fc0d5a662a8708a9f33ce497ba", pointer: "eip7702-designator" },
   { chainId: 8453, name: "HybridDeleGator", implementation: "0x48dBe696A4D990079e039489bA2053B36E8FFEC4", codeHash: "0x0d4c08ee7b169e8f4b5e6fe81f03395f6887a3952c0fd6139efd5cf7a14b4a85", pointer: "erc1967-slot" },
   { chainId: 8453, name: "MultiSigDeleGator", implementation: "0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7", codeHash: "0x89a7e11b8eb1d04d947ea51264132374220dec4aee17ad296bab8227583dd70c", pointer: "erc1967-slot" },
+  { chainId: 137, name: "EIP7702StatelessDeleGator", implementation: "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B", codeHash: "0x0a0b90e8b2bb4701283c0b44939f18a5292af9ab58e0f1f4a3413fdbdbebcc35", pointer: "eip7702-designator" },
+  { chainId: 137, name: "HybridDeleGator", implementation: "0x48dBe696A4D990079e039489bA2053B36E8FFEC4", codeHash: "0xd8b4fd0fcd44ec79c86d8421ca79950e4d2e2b9a3e0b40b258d5d90d03fabef1", pointer: "erc1967-slot" },
+  { chainId: 137, name: "MultiSigDeleGator", implementation: "0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7", codeHash: "0x265a74833dc3134f5498b87f4e00bd72703c439530045703d84a50c41b5b4b18", pointer: "erc1967-slot" },
+  { chainId: 59144, name: "EIP7702StatelessDeleGator", implementation: "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B", codeHash: "0xeef4fc75d341d7b9b0ae6748cb847a4e6558f34e0d9f441b636c39e82b9a6082", pointer: "eip7702-designator" },
+  { chainId: 59144, name: "HybridDeleGator", implementation: "0x48dBe696A4D990079e039489bA2053B36E8FFEC4", codeHash: "0x58abdb5dd3ec23a6576e7cc12d745befc09f06cc5a52ea7c613461ef4c63891d", pointer: "erc1967-slot" },
+  { chainId: 59144, name: "MultiSigDeleGator", implementation: "0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7", codeHash: "0x92726c725a1e71541b3998f9bfa596c1e5b04914aa596ea448af86a01333d92d", pointer: "erc1967-slot" },
 ];
 
 /**

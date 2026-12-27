@@ -18,6 +18,7 @@ import {
   size,
   slice,
   stringToHex,
+  zeroAddress,
   type Address,
   type Hex,
 } from "viem";
@@ -571,7 +572,7 @@ export function redemptionFlags(mine: readonly Pick<TransferAssignment, "assignm
  * S251 A1 exclusion rules (R3): exactly one chain left whose terms name it: that one, "terms". Exactly one left whose
  * terms do not name it: that one, "possible" (no permission). Two or more left, or every one ruled out: "ambiguous",
  * no redemption, and so no permission, is guessed. Last (case 1), a chain credited with more Transfers than its
- * exact-call terms list has each of them made ambiguous (withinExactCalls).
+ * exact-call terms list has each of them made ambiguous (withinExactCalls), save one the counted match keeps (R16).
  * S252 fallbacks, where the logs cannot place a Transfer in one call (nablaz-protocol #393 §1.4, facts 2-3 and B):
  * - the tx holds more than one run of RedeemedDelegation from this manager: two calls, or a nested one whose
  *   executions straddle the inner events. The batch is then every run of the tx, its window everything before the
@@ -579,6 +580,9 @@ export function redemptionFlags(mine: readonly Pick<TransferAssignment, "assignm
  * - a run's redeemer is a Transfer's sender: a self-authorized batch (empty context) in the same call runs on it with
  *   no hooks (DelegationManager.sol:230-232), so its Transfers are ambiguous.
  * In both, nothing is "terms" or "possible".
+ * R18: a Transfer to the zero address is tokens destroyed (WETH withdrawn, a bridged token sent back), not a payment: it
+ * is in no assignment. It still counts in every check before that, so leaving it out only lowers. One from the zero
+ * address (a deposit) is no root's, so it was never read.
  */
 export type AssignEvidence = {
   /** S252 R6: see MatchEvidence.standard. None given: no token is on the list. */
@@ -592,7 +596,13 @@ export type AssignEvidence = {
    *  the block (src/standard-tokens.ts). Given, a Transfer's assignment is never above the one this list gives: a
    *  token R13 takes off can only lower a row (a chain it excluded stays excluded, or the row becomes ambiguous). */
   standardBeforeR13?: (token: Address) => boolean;
+  /** R16, R17: the call list each redemption ran and whether the receipt's logs are all there, for the whole
+   *  transaction (src/counted-match.ts wholeTxEvidence). None given: the capacity check alone. */
+  whole?: { callLists: () => readonly BoundRedemption[] | null; logsWhole: () => boolean | null };
 };
+
+/** One redemption of a transaction and the calls it ran, bound to the receipt by its root link's log. */
+export type BoundRedemption = { logIndex: number; root: Address; calls: { target: Address; value: bigint; callData: Hex }[] };
 
 /** ERC-4337 UserOperationEvent(bytes32 indexed userOpHash, address indexed sender, address indexed paymaster, ...). */
 export const USER_OPERATION_EVENT_TOPIC: Hex = keccak256(stringToHex("UserOperationEvent(bytes32,address,address,uint256,bool,uint256,uint256)"));
@@ -705,12 +715,42 @@ export function assignBatchTransfers(
   // S251 A1 case 1: a redemption is never credited with more Transfers than its exact-call terms allow. When it would
   // be, none of them is known to be its own, so each is ambiguous with its candidates. Every credited Transfer counts,
   // "possible" too (S252: R10, checking "terms" only, raised results and is dropped; A1 Low is deferred).
+  // R16 (the counted match): over it, a "terms" Transfer still keeps its permission where the whole transaction
+  // agrees on the count: the logs are all there, every redemption's call list is bound, no other redemption of the
+  // account lists the same payment, and the list this one ran holds exactly as many transfers like it as the
+  // transaction's logs do.
+  // R17 (one count for the whole transaction): a "terms" Transfer is ambiguous when the logs are shown not to be all
+  // there, or when the transaction holds another number of Transfers like it than the terms list. Only lowers.
+  const all = erc20TransfersFrom(logs, senders);
+  const alike = (t: BatchTransfer) =>
+    new Set(all.filter((x) => [x.token, x.from, x.to].every((v, i) => v.toLowerCase() === [t.token, t.from, t.to][i]!.toLowerCase()) && x.amount === t.amount).map((x) => x.logIndex)).size;
+  const counted = (t: BatchTransfer, c: (typeof chains)[number]) => {
+    if (evidence.whole?.logsWhole() !== true) return false;
+    const bound = evidence.whole.callLists();
+    const mine = bound?.filter((r) => r.root.toLowerCase() === t.from.toLowerCase() && positionsOf(r.calls, t) > 0) ?? [];
+    return mine.length === 1 && mine[0]!.logIndex === c.logIndex && positionsOf(mine[0]!.calls, t) === alike(t);
+  };
+  const miscounted = (t: BatchTransfer, c: (typeof chains)[number]) => {
+    if (evidence.whole?.logsWhole() === false) return true;
+    const n = alike(t);
+    return exactCallLists(c.caveats, table).some((list) => {
+      const fits = list.filter((x) => listedFits(x, t));
+      // A list that fixes the token ran whole on a token that reverts on failure: exactly as many. One that does not
+      // fix it may have run elsewhere: no more.
+      return fits.length > 0 && (fits.every((x) => x.token !== undefined) ? n !== fits.length : n > fits.length);
+    });
+  };
   for (const c of chains) {
     const mineHere = assignments.filter((a) => a.redemptionLogIndex === c.logIndex);
-    if (mineHere.length === 0 || withinExactCalls(c.caveats, mineHere.map((a) => a.transfer), table)) continue;
-    for (const a of mineHere) Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const, unprovenBasis: null });
+    if (mineHere.length === 0) continue;
+    const over = !withinExactCalls(c.caveats, mineHere.map((a) => a.transfer), table);
+    for (const a of mineHere)
+      if (a.assignment === "terms" ? miscounted(a.transfer, c) || (over && !counted(a.transfer, c)) : over)
+        Object.assign(a, { redemptionLogIndex: null, assignment: "ambiguous" as const, unprovenBasis: null });
   }
-  return { window, batch: batch.map((b) => b.logIndex), chains: chains.map((c) => c.links), assignments };
+  // R18: tokens destroyed are not a payment. Left out last, so that they still count in the checks above.
+  const payments = assignments.filter((a) => a.transfer.to !== zeroAddress);
+  return { window, batch: batch.map((b) => b.logIndex), chains: chains.map((c) => c.links), assignments: payments };
 }
 
 /**
@@ -739,6 +779,17 @@ export function redemptionChains(batch: readonly { logIndex: number; redemption:
 
 type ListedTransfer = { token?: string; to: string; amount: string };
 
+/** Whether a listed transfer is the one a Transfer log shows; one listed without a token fits any. */
+const listedFits = (x: ListedTransfer, t: { token: Address; to: Address; amount: bigint }) =>
+  (x.token === undefined || x.token.toLowerCase() === t.token.toLowerCase()) && x.to.toLowerCase() === t.to.toLowerCase() && BigInt(x.amount) === t.amount;
+
+/** R16: how many calls of a list are the ERC-20 transfer a Transfer log shows: its token, no value, and exactly the 68
+ *  bytes of transfer(to, amount). */
+export function positionsOf(calls: BoundRedemption["calls"], t: Pick<BatchTransfer, "token" | "to" | "amount">): number {
+  const data = `0xa9059cbb${t.to.slice(2).padStart(64, "0")}${t.amount.toString(16).padStart(64, "0")}`.toLowerCase();
+  return calls.filter((c) => c.target.toLowerCase() === t.token.toLowerCase() && c.value === 0n && c.callData.toLowerCase() === data).length;
+}
+
 /**
  * The ERC-20 transfers each exact-call term of a delegation lists: one for a single-call term (ExactExecution,
  * ExactCalldata), one per listed execution for a batch term. A term whose call is not an ERC-20 transfer lists none.
@@ -764,13 +815,11 @@ export function exactCallLists(caveats: readonly Caveat[], table: EnforcerTable 
  * transfer explaining at most one Transfer (a matching from Transfers to listed entries that fit them).
  */
 export function withinExactCalls(caveats: readonly Caveat[], transfers: readonly { token: Address; to: Address; amount: bigint }[], table: EnforcerTable = ENFORCER_TABLE): boolean {
-  const same = (a: string | undefined, b: string) => a !== undefined && a.toLowerCase() === b.toLowerCase();
-  const fits = (x: ListedTransfer, t: (typeof transfers)[number]) => (x.token === undefined || same(x.token, t.token)) && same(x.to, t.to) && BigInt(x.amount) === t.amount;
   return exactCallLists(caveats, table).every((listed) => {
     const owner: number[] = listed.map(() => -1);
     const place = (i: number, seen: boolean[]): boolean => {
       for (let j = 0; j < listed.length; j++) {
-        if (seen[j] || !fits(listed[j]!, transfers[i]!)) continue;
+        if (seen[j] || !listedFits(listed[j]!, transfers[i]!)) continue;
         seen[j] = true;
         if (owner[j]! < 0 || place(owner[j]!, seen)) return ((owner[j] = i), true);
       }

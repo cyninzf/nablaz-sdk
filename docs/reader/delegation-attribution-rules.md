@@ -1,4 +1,4 @@
-# DelegationManager attribution rules (R1 to R15)
+# DelegationManager attribution rules (R1 to R17)
 
 How the reader decides whether an ERC-20 Transfer in a MetaMask DelegationManager redemption is paid under a
 delegation's terms. Each rule names where it lives in code. They come from three passes on #65: the S251 A1
@@ -41,8 +41,11 @@ Every assignment except `terms` is served as `(c) not determinable`.
   item 5). The sentence that the Transfers went to another redemption, are ambiguous or are of zero amount is kept
   for the rows it describes.
 - **R6** (`src/standard-tokens.ts`). Only a token on the verified-standard list, running its listed
-  implementation at the Transfer's block, can exclude a chain or be `terms`. Today that is native USDC on
-  Arbitrum One and Base.
+  code at the Transfer's block, can exclude a chain or be `terms`. Listed, each by its exact code: native USDC on
+  Arbitrum One, Base, Polygon and Linea; USDC.e on Arbitrum One and Polygon; USDT on Arbitrum One, Base, Polygon and
+  Linea; WETH on Arbitrum One, Base, Polygon and Linea; ARB and DAI on Arbitrum One; cbBTC on Base; mUSD and LINEA on
+  Linea. ARB runs its listed code from block 447,212,499 and is off the list before it. No token of OP Mainnet is
+  listed, as no account code is (R11).
 - **R7** (`assignBatchTransfers`). A Transfer from a root that sent the tx, or that ran a UserOperation in it, is
   ambiguous.
 - **R8** (`repeatedState`). A stateful amount caveat repeated on one link proves no amount.
@@ -54,16 +57,52 @@ Every assignment except `terms` is served as `(c) not determinable`.
   sets `hadTransfer` or `possiblyMoved`. A paired Transfer without the decoder's shape is not paired, never thrown
   (S254 relay 4, item 5).
 - **R13** (`standardTokensAt`). A token is off the verified-standard list for any block in which its proxy
-  emitted Upgraded. R13 only lowers (S254 relay 4, item 6): each Transfer is also judged with the list as R6 alone
+  emitted its upgrade event (Upgraded; ProxyUpdated for Polygon's own proxy). R13 only lowers (S254 relay 4, item 6): each Transfer is also judged with the list as R6 alone
   gives it, and keeps the lower of the two answers. A chain the token's terms excluded stays excluded, or the
   Transfer becomes ambiguous; it never becomes `possible` against a chain it was excluded from. The R6/R13
   evidence of a transaction is read once per (chain, block, block hash, tx) and shared by every handler of it, as
-  R11's results are (S254 relay 5, item 3).
+  R11's results are (S254 relay 5, item 3). The blocks with an upgrade event are listed in
+  `packages/reader/src/token-upgrades.ts` up to one fixed block per chain, made and checked by
+  `scripts/token-upgrades.ts`. Up to that block no log is asked for. After it, for a token not in that list, and below
+  the first block the list covers, the block's logs are asked for, as before.
 - **R14** (`assignBatchTransfers`). A self-transfer keeps its row but is never `terms` and never sets
   `hadTransfer` or `possiblyMoved`.
 - **R15** (`assignBatchTransfers`, `unprovenBasis`). An exact match that is still unproven reads as `possible`
   with its basis. The bases are: the token is not verified, the amount is zero, the Transfer is paired with an
   EIP-3009 authorization, or it is a self-transfer. A zero amount never sets `possiblyMoved`.
+- **R16, the counted match** (`assignBatchTransfers`, `src/counted-match.ts`). The capacity check (R3's last step:
+  a redemption is never credited with more Transfers than its exact-call terms list) stays the default. Over it, a
+  `terms` Transfer keeps its permission only when the whole transaction agrees on the count:
+  - the transaction is a successful `redeemDelegations` call to the manager itself, and its calldata binds one to
+    one, in order, to the receipt's redemptions: every link's delegation hash, a default mode, a call list that
+    decodes. A redemption more or fewer, an empty permission context, or a call relayed through another contract
+    binds nothing;
+  - no listed call goes to the manager or to a redeeming account (a bundle's inner calls are not read);
+  - the call list that ran holds N calls that are exactly this transfer: the token, no value, the 68 bytes of
+    `transfer(to, amount)`. N comes from the one list that ran, so terms stated by both a parent and a child add none;
+  - the receipt's logs are all there (their indexes run without a gap and give the receipt's own bloom), and the
+    whole transaction, before any window, holds N Transfers of that token, sender, receiver and amount;
+  - no other redemption of the same account lists the same payment.
+
+  So in [swap, fee] the fee names its permission and the swap's own Transfer does not. The name stands on the
+  payment's own row.
+
+  **Known gap: a missing log the receipt itself does not show.** The two checks on the logs see a gap in the indexes,
+  and a missing log whose address or topics no other log of the receipt carries. They do not see a missing first or
+  last log when other logs of the same receipt carry its address and every one of its topics: the indexes still run
+  without a gap and the bloom is the same. Two equal transfers of which the RPC left out the last are the plain case.
+  The count is then one short, and a payment can be named, or left unnamed, on it. The block's own logs would show the
+  difference, but the reader does not hold them where it assigns a payment: a handler gets its own event's log and the
+  transaction's receipt, and the only block logs the rules read are filtered to `Upgraded`. Comparing would take one
+  more read for each redemption transaction. It is not done.
+- **R17, one count for the whole transaction** (`assignBatchTransfers`). Only lowers, and applies inside the capacity
+  check too: a `terms` Transfer is `ambiguous` when the transaction holds another number of Transfers like it than the
+  terms list, or when the receipt's logs are shown not to be all there.
+- **R18, tokens destroyed are not a payment** (`assignBatchTransfers`). A Transfer to the zero address is not stored as a
+  payment, of any token, and sets no flag. WETH on Arbitrum One and Polygon emits one when it is withdrawn, and a bridged
+  token when it is sent back. It still counts in the capacity check and the counts above, so the rule only lowers. A
+  deposit's Transfer comes from the zero address, which is no root, so it was never read. WETH on Base and Linea emits
+  its own Deposit and Withdrawal events and no Transfer.
 
 ## R11: the verified-account rule
 
@@ -74,16 +113,18 @@ paid under that permission. The evidence is NablaZ's own fork tests on Arbitrum 
 and 69,700,000.
 
 **Scope.** R11 covers redemptions through DelegationManager `0xdb9B1e94B5b69Df7e401DDbedE43491141047dB3`. The list
-has rows for Arbitrum One (42161) and Base (8453).
+has rows for Arbitrum One (42161), Base (8453), Polygon (137) and Linea (59144).
 
-**Known limit** (S254 ruling 5): Polygon (137), OP Mainnet (10) and Linea (59144). The reader indexes this manager
-on all three, but there is no verified-account list on this chain yet; at most "possible" and no terms. No rows are
-to be added. In the code, every root on these chains fails as "the account's code is not on the verified list". Its
+**Known limit:** OP Mainnet (10). The reader indexes this manager there, but lists no account code and no token on it.
+Every root there fails as "the account's code is not on the verified list", with no account and no token read. Its
 Transfers are therefore `unverified-root`, below `possible`. Its redemptions carry no terms and read (c).
 
 **The list** (`packages/reader/src/verified-delegators.ts`). It names code, not accounts. These are the MetaMask
 Delegation Framework v1.3.0 implementations. Each reports `VERSION()` = `1.3.0` and `delegationManager()` = the
-manager above. All were re-read in S253 at 532,800,000 and 69,700,000, and at the head.
+manager above. Those of Arbitrum One and Base were re-read in S253 at 532,800,000 and 69,700,000, and at the head; those
+of Polygon and Linea were read on 2026-12-26. Polygon's and Linea's code is Arbitrum One's but for its two immutables, the
+chain id and the EIP-712 domain separator over it. Its source is verified on Sourcify on each chain and is byte for byte
+Arbitrum One's: `src/EIP7702/EIP7702StatelessDeleGator.sol`, `src/HybridDeleGator.sol`, `src/MultiSigDeleGator.sol`.
 
 | Chain | Name | Implementation | Runtime code hash | Pointer |
 |---|---|---|---|---|
@@ -93,6 +134,12 @@ manager above. All were re-read in S253 at 532,800,000 and 69,700,000, and at th
 | 8453 | EIP7702StatelessDeleGator | `0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B` | `0x6af675ac126c441bec5d5013da3331a52e7465fc0d5a662a8708a9f33ce497ba` | EIP-7702 designator |
 | 8453 | HybridDeleGator | `0x48dBe696A4D990079e039489bA2053B36E8FFEC4` | `0x0d4c08ee7b169e8f4b5e6fe81f03395f6887a3952c0fd6139efd5cf7a14b4a85` | ERC-1967 slot |
 | 8453 | MultiSigDeleGator | `0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7` | `0x89a7e11b8eb1d04d947ea51264132374220dec4aee17ad296bab8227583dd70c` | ERC-1967 slot |
+| 137 | EIP7702StatelessDeleGator | `0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B` | `0x0a0b90e8b2bb4701283c0b44939f18a5292af9ab58e0f1f4a3413fdbdbebcc35` | EIP-7702 designator |
+| 137 | HybridDeleGator | `0x48dBe696A4D990079e039489bA2053B36E8FFEC4` | `0xd8b4fd0fcd44ec79c86d8421ca79950e4d2e2b9a3e0b40b258d5d90d03fabef1` | ERC-1967 slot |
+| 137 | MultiSigDeleGator | `0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7` | `0x265a74833dc3134f5498b87f4e00bd72703c439530045703d84a50c41b5b4b18` | ERC-1967 slot |
+| 59144 | EIP7702StatelessDeleGator | `0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B` | `0xeef4fc75d341d7b9b0ae6748cb847a4e6558f34e0d9f441b636c39e82b9a6082` | EIP-7702 designator |
+| 59144 | HybridDeleGator | `0x48dBe696A4D990079e039489bA2053B36E8FFEC4` | `0x58abdb5dd3ec23a6576e7cc12d745befc09f06cc5a52ea7c613461ef4c63891d` | ERC-1967 slot |
+| 59144 | MultiSigDeleGator | `0x56a9EdB16a0105eb5a4C54f4C062e2868844f3A7` | `0x92726c725a1e71541b3998f9bfa596c1e5b04914aa596ea448af86a01333d92d` | ERC-1967 slot |
 
 Pinned proxy, the only proxy shape seen as a root: 163 bytes with runtime code hash
 `0x8678a7d794f76a790255c0db52d6276dc7259cc7a211426bca106e5ebb4b1ddf`. It was seen on Base at root
@@ -210,6 +257,12 @@ Nothing is ever raised by this rule. The read explains each failure in one sente
 | 3 | `upgraded` | the account was upgraded in that transaction |
 | 4 | `try-mode` | the call ran in try mode |
 | 5 | `incomplete` | the check could not be completed |
+| none run | `not-checked` | not checked before block N |
+
+**A range that is not checked.** On Polygon the checks run from block 94,537,903: the last 90 days, counted on
+2026-12-26 (`NOT_CHECKED_BEFORE`, `src/verified-root.ts`). A redemption below it is kept, with no account read and no
+token read; it carries no terms and its Transfers name no permission. The read says "not checked before block
+94537903", never that a check failed.
 
 **Where it fails closed** (`src/verified-root.ts`):
 

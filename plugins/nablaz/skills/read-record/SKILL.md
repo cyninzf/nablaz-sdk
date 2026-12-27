@@ -214,7 +214,8 @@ other redemption of the batch is left for it, but its terms do not name it. Do n
 moved tokens. A redemption with `terms.rootCheck`, or a payment with `assignment: unverified-root`, ran from
 an account that did not pass the verified-account check (R11): its code is not on the verified list, it
 changed in that block, the account was upgraded in that transaction, the call ran in try mode, or the
-check could not be completed. Its delegation's terms are not read, its label is `(c) not determinable`, and
+check could not be completed. `rootCheck: not-checked` is not a failed check: the reader does not check that chain
+before the block its sentence names. Either way the delegation's terms are not read, its label is `(c) not determinable`, and
 no Transfer is paired with it. Do not say that delegation allowed any payment. A `coinbase:spend_permission_payment` is a payment by its own event. Name a payer by its
 address and its source only. Never call the payer an agent: a fact shows which address signed, redeemed
 or paid, never what kind of party is behind it.

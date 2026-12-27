@@ -126,13 +126,16 @@ export const SEARCH_SCAN_LIMITS = [SEARCH_LIMIT + 1, 2 * (SEARCH_LIMIT + 1), 4 *
 export const SCAN_STOPPED = `withheld facts filled the newest ${SEARCH_SCAN_LIMITS[SEARCH_SCAN_LIMITS.length - 1]} record entries examined per party column, so the search stopped there; more facts may match: narrow the dates or the prefix`;
 
 /**
- * The verified-standard stablecoins amounts in dollars are read against: src/standard-tokens.ts STANDARD_TOKENS, every
- * entry of which is Circle's native USDC (6 decimals; test/unit/search.test.ts fails if an entry is anything else).
+ * The verified-standard stablecoin amounts in dollars are read against: Circle's native USDC (6 decimals) on Arbitrum
+ * One and Base (src/standard-tokens.ts). The list's other tokens are searched by address, in their smallest unit.
  */
 export const USD_SYMBOL = "USDC";
 export const USD_DECIMALS = 6;
-export const usdTokensOn = (chainId: number): Hex[] => STANDARD_TOKENS.filter((e) => e.chainId === chainId).map((e) => e.token.toLowerCase() as Hex);
-const USD_CHAINS = [...new Set(STANDARD_TOKENS.map((e) => e.chainId))];
+/** By address: bridged USDC.e calls itself USDC too. */
+const NATIVE_USDC: Record<number, Hex> = { 42161: "0xaf88d065e77c8cc2239327c5edb3a432268e5831", 8453: "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913" };
+const USD_CHAINS = [42161, 8453];
+export const usdTokensOn = (chainId: number): Hex[] =>
+  STANDARD_TOKENS.filter((e) => e.chainId === chainId && e.token.toLowerCase() === NATIVE_USDC[chainId]).map((e) => e.token.toLowerCase() as Hex);
 
 /** The tables searched, the kind each serves, its amount and token columns, and its party columns (snake_case). */
 export const SEARCH_TABLES = {
@@ -260,9 +263,9 @@ export function parseSearch(params: Record<string, string[]>, served: number[]):
       tokens = new Map(chains.map((c) => [c, [t]]));
     } else if (/^[A-Za-z][A-Za-z0-9.]{0,10}$/.test(p.token)) {
       if (p.token.toUpperCase() !== USD_SYMBOL)
-        return err(`token ${p.token} is not on the verified-standard list (${USD_SYMBOL} on chains ${USD_CHAINS.join(", ")}); give the token's address instead`);
-      chains = usdOn(chains, `${USD_SYMBOL} is not on the verified-standard list on this chain`);
-      if (!chains.length) return err(`${USD_SYMBOL} is on the verified-standard list only on chains ${USD_CHAINS.join(", ")}`);
+        return err(`token ${p.token} is not searched by symbol (${USD_SYMBOL} on chains ${USD_CHAINS.join(", ")}); give the token's address instead`);
+      chains = usdOn(chains, `${USD_SYMBOL} is not searched by symbol on this chain; give the token's address`);
+      if (!chains.length) return err(`${USD_SYMBOL} is searched by symbol only on chains ${USD_CHAINS.join(", ")}`);
       unit = "usd";
       tokens = new Map(chains.map((c) => [c, usdTokensOn(c)]));
     } else return err("token must be a symbol on the verified-standard list or a token address");
@@ -275,7 +278,7 @@ export function parseSearch(params: Record<string, string[]>, served: number[]):
     if (p.amountMin === undefined || p.amountMax === undefined) return err("amountMin and amountMax go together: give both (an exact amount is amountMin=amountMax)");
     if (unit === null) {
       // No token: dollars, on the verified-standard stablecoins only.
-      chains = usdOn(chains, "no verified-standard stablecoin on this chain, so no dollar amount is matched here; give token as an address and amounts in its smallest unit");
+      chains = usdOn(chains, "dollar amounts are not searched on this chain; give token as an address and amounts in its smallest unit");
       if (!chains.length) return err(`amounts without a token are in dollars, matched on the verified-standard list only (${USD_SYMBOL} on chains ${USD_CHAINS.join(", ")}); give token as an address and amounts in its smallest unit`);
       unit = "usd";
       tokens = new Map(chains.map((c) => [c, usdTokensOn(c)]));

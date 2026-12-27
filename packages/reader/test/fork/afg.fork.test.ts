@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import { createPublicClient, decodeEventLog, getAddress, http, type Address, type Hex, type Log, type PublicClient } from "viem";
 import { CHAINS } from "../../src/chains";
 import { assignBatchTransfers, decodeRedeemedDelegation, delegationHash, type Delegation, type ReceiptLogLike } from "../../src/delegation";
+import { wholeTxEvidence } from "../../src/counted-match";
 import { assignmentEvidence } from "../../src/standard-tokens";
 import { ReputationRegistryAbi, SpendPermissionManagerAbi } from "../../src/external-abis";
 import { bindingAt, bindingsAtTransferBlocks, boundHistoryAndMint, transfersFrom, walletAt } from "../../src/api/grounding-rpc";
@@ -62,9 +63,10 @@ const rows: Row[] = (() => {
   return lines.map((l) => Object.fromEntries(l.split(",").map((v, i) => [keys[i], v])) as Row);
 })();
 
-const receipts = new Map<string, Promise<{ logs: Log[]; from: Address; blockNumber: bigint }>>();
+type Receipt = { logs: Log[]; from: Address; blockNumber: bigint; status: string; logsBloom: Hex };
+const receipts = new Map<string, Promise<Receipt>>();
 const receipt = (hash: Hex) => {
-  if (!receipts.has(hash)) receipts.set(hash, client.getTransactionReceipt({ hash }) as Promise<{ logs: Log[]; from: Address; blockNumber: bigint }>);
+  if (!receipts.has(hash)) receipts.set(hash, client.getTransactionReceipt({ hash }) as Promise<Receipt>);
   return receipts.get(hash)!;
 };
 const lc = (a: string) => a.toLowerCase();
@@ -73,10 +75,15 @@ const lc = (a: string) => a.toLowerCase();
 type TxPayment = Omit<GroundingPayment, "binding">;
 
 async function paymentsIn(tx: Hex): Promise<TxPayment[]> {
-  const { logs, from, blockNumber } = await receipt(tx);
+  const { logs, from, blockNumber, status, logsBloom } = await receipt(tx);
+  const sent = await client.getTransaction({ hash: tx });
   const like: ReceiptLogLike[] = logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex! }));
   // S252 R6, R7: the evidence the indexer reads at the block (src/standard-tokens.ts assignmentEvidence).
-  const evidence = await assignmentEvidence(client, 8453, blockNumber, from, like);
+  // R16, R17: with the whole transaction's own calldata and bloom (src/counted-match.ts).
+  const evidence = {
+    ...(await assignmentEvidence(client, 8453, blockNumber, from, like)),
+    whole: wholeTxEvidence({ to: sent.to, input: sent.input, status, logsBloom }, like, BASE.DelegationManager!),
+  };
   const rows: Record<string, unknown>[] = [];
   const perms = new Map<string, Record<string, unknown>>();
   for (const l of logs) {

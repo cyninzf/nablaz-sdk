@@ -9,7 +9,8 @@ import { LABEL, SPM_LABEL, attestationLabel } from "../labels.ts";
 import { selfStatementLabel, type NablaLabel } from "./nabla-label.ts";
 import { AUTHORIZATION_USED_TOPIC, castLogs } from "../derive.ts";
 import { RPC_VAR, render } from "../oneliners.ts";
-import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, authorityEpochFromLogs, isOpenerCloseMarker } from "../record-v3.ts";
+import { NOT_CHECKED_BEFORE } from "../verified-root.ts";
+import { AUTHORITY_EPOCH_ADVANCED_MEANING, OPENER_CLOSE_NOTE, P256_WEBAUTHN_KEY_TYPE, authorityEpochFromLogs, isOpenerCloseMarker, verifierOf, webPublicKeyId } from "../record-v3.ts";
 import type { PermissionExposure } from "./permission-exposure.ts";
 import { GRANT_NOT_IN_ANSWER, allNotRead, delegationTerms, emptyTermsContext, spmTerms, type LogSource, type TermsContext } from "./permission-terms.ts";
 
@@ -24,7 +25,7 @@ export const NOT_DETERMINABLE = "not determinable";
 
 /** R-S190-5: a redemption with no same-transaction Transfer, stated as the fact. */
 /** S251 A1: a redemption's own executions are its batch's window, not the whole tx (src/delegation.ts redemptionWindow). */
-export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)";
+export const NO_TRANSFER = "no ERC-20 Transfer from the delegator in this redemption's executions, save any to the zero address (tokens destroyed, as when WETH is withdrawn); not a payment (R-S189-5)";
 /** S254 relay 5, item 5: Transfers stored against this redemption that set no movement flag (R12: paired with an
  *  EIP-3009 authorization; R14: a self-transfer). They are its, but do not establish that it moved tokens. */
 export const TRANSFER_NOT_ESTABLISHED =
@@ -67,15 +68,24 @@ export const R11_REASON: Record<string, string> = {
   incomplete: "the check could not be completed",
 };
 const r11Reason = (code: unknown) => R11_REASON[String(code)] ?? R11_REASON.incomplete!;
+/** A redemption below the block its chain is checked from (src/verified-root.ts NOT_CHECKED_BEFORE): not a failed
+ *  check. Null for every other reason. */
+const notCheckedBefore = (code: unknown, chainId: unknown) => (code === "not-checked" ? `not checked before block ${NOT_CHECKED_BEFORE[Number(chainId)] ?? "?"}` : null);
 /** R11: the redemption's own line: its terms are not read. */
-export const unverifiedRedemption = (code: unknown) =>
-  `${NOT_DETERMINABLE}: the account this redemption ran from did not pass the verified-account check (R11): ${r11Reason(code)}; its delegation's terms are not read and no Transfer is paired with it`;
+export const unverifiedRedemption = (code: unknown, chainId?: unknown) =>
+  notCheckedBefore(code, chainId) !== null
+    ? `${NOT_DETERMINABLE}: ${notCheckedBefore(code, chainId)}; its delegation's terms are not read and no Transfer is paired with it`
+    : `${NOT_DETERMINABLE}: the account this redemption ran from did not pass the verified-account check (R11): ${r11Reason(code)}; its delegation's terms are not read and no Transfer is paired with it`;
 /** R11: a Transfer from a root that failed the rule names no permission and no redemption. */
-export const unverifiedRootPayment = (candidates: number[], code: unknown) =>
-  `${NOT_DETERMINABLE}: the account that sent this Transfer ran the redemption${candidates.length === 1 ? "" : "s"} at RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx, and did not pass the verified-account check (R11): ${r11Reason(code)}; no redemption and no permission is assigned`;
+export const unverifiedRootPayment = (candidates: number[], code: unknown, chainId?: unknown) =>
+  notCheckedBefore(code, chainId) !== null
+    ? `${NOT_DETERMINABLE}: ${notCheckedBefore(code, chainId)}; no redemption and no permission is assigned`
+    : `${NOT_DETERMINABLE}: the account that sent this Transfer ran the redemption${candidates.length === 1 ? "" : "s"} at RedeemedDelegation log${candidates.length === 1 ? "" : "s"} ${candidates.join(", ")} in this tx, and did not pass the verified-account check (R11): ${r11Reason(code)}; no redemption and no permission is assigned`;
 /** R11: a permission first seen in a redemption that failed the rule. */
-export const unverifiedPermission = (code: unknown) =>
-  `${NOT_DETERMINABLE}: first seen in a redemption whose account did not pass the verified-account check (R11): ${r11Reason(code)}; its terms are not read`;
+export const unverifiedPermission = (code: unknown, chainId?: unknown) =>
+  notCheckedBefore(code, chainId) !== null
+    ? `${NOT_DETERMINABLE}: first seen in a redemption ${notCheckedBefore(code, chainId)}; its terms are not read`
+    : `${NOT_DETERMINABLE}: first seen in a redemption whose account did not pass the verified-account check (R11): ${r11Reason(code)}; its terms are not read`;
 
 /** A source's indexed range: from its start block to the block the read is taken at. */
 export type IndexedRange = { from: number | null; to: bigint };
@@ -135,6 +145,8 @@ export function controllerAt(account: Address, block: bigint, x: ControllerInput
     .filter((r) => same(r.subject, account) && same(r.writer, account) && BigInt(r.blockNumber) <= block)
     .sort((a, b) => (BigInt(a.blockNumber) === BigInt(b.blockNumber) ? a.logIndex - b.logIndex : BigInt(a.blockNumber) < BigInt(b.blockNumber) ? -1 : 1));
   const last = own.at(-1);
+  // A rotation to a key or set id (32 bytes) names no address, and the controller before it is no longer the controller.
+  if (last && String(last.counterparty).length !== 42) return { controller: null, reason: `${NOT_DETERMINABLE}: the latest CONTROLLER_ROTATED names a 32-byte id, not an address` };
   if (last) return { controller: getAddress(last.counterparty), from: "CONTROLLER_ROTATED", cite: cite(last) };
   if (x.factoryOwner) return { controller: getAddress(x.factoryOwner), from: "AccountCreated" };
   return { controller: null, reason: `${NOT_DETERMINABLE}: no AccountCreated from the permanent factory` };
@@ -277,6 +289,9 @@ export function v3Terms(r: Row, cite_: CiteResolution | undefined): Record<strin
   const alg = Number(r.digestAlg);
   const occurred = BigInt(r.occurredAt);
   const out: Record<string, unknown> = {
+    // The form `counterparty` is served in (src/derive.ts v3CounterpartyIsAddressKind): "address" (20 bytes, a
+    // left-padded id of a kind whose counterparty is an account) or "bytes32" (the id as written, whole).
+    counterpartyForm: String(r.counterparty).length === 42 ? "address" : "bytes32",
     evidence:
       alg === 0
         ? { status: NO_EVIDENCE }
@@ -372,12 +387,39 @@ export function authorityEpochView(rows: Row[]): AuthorityEpochView | null {
 export type SignerMember = {
   member: Hex;
   form: "address" | "key";
-  /** Key members: the verifier named in the first 20 bytes, and its keyType if the verifier is listed. */
+  /**
+   * Key members: the verifier named in the first 20 bytes, and its keyType from the record's VerifierAdded for that
+   * verifier; "unknown verifier" when no VerifierAdded for it is indexed (never null).
+   */
   verifier?: Hex;
-  keyType?: Hex | null;
+  keyType?: Hex | typeof UNKNOWN_VERIFIER;
+  /** The key type's name, for the one keyType the reader knows (P-256/WebAuthn). */
+  keyTypeName?: string;
   /** P-256 WebAuthn key members only: the web sign-in's id for the same passkey, keccak256(0x04 ‖ qx ‖ qy). */
   webPublicKeyId?: Hex;
 };
+
+/** What a key member's keyType reads when its verifier is not listed (no VerifierAdded indexed). */
+export const UNKNOWN_VERIFIER = "unknown verifier" as const;
+
+/**
+ * A signer member described for display (R5): an address member is itself; a key member (verifier ‖ key) carries its
+ * verifier, the listed verifier's keyType (VerifierAdded) or UNKNOWN_VERIFIER, and, for a P-256 WebAuthn key, the web
+ * sign-in's passkey id.
+ */
+export function signerDescriber(verifiers: { verifier: string; keyType: string }[]) {
+  const byVerifier = new Map(verifiers.map((v) => [v.verifier.toLowerCase(), v]));
+  return (member: Hex): SignerMember => {
+    const verifier = verifierOf(member);
+    if (verifier === null) return { member, form: "address" };
+    const v = byVerifier.get(verifier);
+    if (!v) return { member, form: "key", verifier, keyType: UNKNOWN_VERIFIER };
+    const keyType = v.keyType.toLowerCase() as Hex;
+    const p256 = keyType === P256_WEBAUTHN_KEY_TYPE.toLowerCase();
+    const webId = p256 ? webPublicKeyId(member) : null;
+    return { member, form: "key", verifier, keyType, ...(p256 ? { keyTypeName: "P-256/WebAuthn" } : {}), ...(webId ? { webPublicKeyId: webId } : {}) };
+  };
+}
 
 export type SignersView =
   | { displayable: false; reason: string }
@@ -487,7 +529,7 @@ const FIRST_SEEN_EVENT: Record<string, string> = { approval: "SpendPermissionApp
 /** P4 (S257): a spend permission's or a delegation's terms (src/api/permission-terms.ts). */
 function permissionTermsOf(r: Row, t: Row | null, event: string, status: string, ctx: TermsContext) {
   if (r.source === "spm") return spmTerms(Number(r.chainId), t, logSource(r, event, "spendPermission"), String(r.grantee), status, ctx.readBlock);
-  return delegationTerms(Number(r.chainId), t, logSource(r, event, "caveats"), ctx.disabled.get(String(r.id)), ctx.readBlock, t?.rootCheck ? unverifiedPermission(t.rootCheck) : undefined);
+  return delegationTerms(Number(r.chainId), t, logSource(r, event, "caveats"), ctx.disabled.get(String(r.id)), ctx.readBlock, t?.rootCheck ? unverifiedPermission(t.rootCheck, r.chainId) : undefined);
 }
 
 /** S251 B1: the status the log a permission row cites shows (its firstSeen), not the permission's latest status. */
@@ -510,7 +552,7 @@ export function permissionFacts(rows: Row[], terms: TermsContext = emptyTermsCon
       currentStatus: r.status,
       useCount: r.useCount,
       ...(r.terms as object),
-      ...((r.terms as { rootCheck?: string } | null)?.rootCheck ? { reason: unverifiedPermission((r.terms as { rootCheck: string }).rootCheck) } : {}),
+      ...((r.terms as { rootCheck?: string } | null)?.rootCheck ? { reason: unverifiedPermission((r.terms as { rootCheck: string }).rootCheck, r.chainId) } : {}),
       permissionTerms: permissionTermsOf(r, r.terms as Row | null, FIRST_SEEN_EVENT[String(r.firstSeen)] ?? "RedeemedDelegation", r.status, terms),
     },
     cite: cite(r),
@@ -559,7 +601,7 @@ export function paymentFacts(rows: Row[], permissions: Map<string, Row>): Fact[]
         ...plain(r, ["payer", "payee", "token", "amount", "permissionId", "redemptionTx", "redemptionLogIndex"]),
         ...(r.assignment ? { assignment: r.assignment } : {}),
         ...(r.assignment === "unverified-root"
-          ? { permission: unverifiedRootPayment((r.candidateRedemptions as number[]) ?? [], r.rootCheck) }
+          ? { permission: unverifiedRootPayment((r.candidateRedemptions as number[]) ?? [], r.rootCheck, r.chainId) }
           : r.assignment === "ambiguous"
           ? { permission: ambiguousPayment((r.candidateRedemptions as number[]) ?? []) }
           : r.assignment === "possible"
@@ -596,10 +638,12 @@ export function redemptionFacts(rows: Row[]): Fact[] {
     terms: {
       ...plain(r, ["rootDelegator", "redeemer", "delegate", "delegator", "authority", "hop", "delegationHash", "hadTransfer", "possiblyMoved"]),
       enforcers: r.enforcers,
-      ...(r.rootCheck ? { rootCheck: r.rootCheck, reason: unverifiedRedemption(r.rootCheck) } : r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
+      ...(r.rootCheck ? { rootCheck: r.rootCheck, reason: unverifiedRedemption(r.rootCheck, r.chainId) } : r.shape === "c" ? { reason: unknownEnforcerReason(r.enforcers) } : {}),
       payment: r.rootCheck
         ? Number(r.windowTransfers ?? 0) > 0
-          ? UNVERIFIED_ROOT_TRANSFERS
+          ? r.rootCheck === "not-checked"
+            ? `the delegator's ERC-20 Transfers in this redemption's executions are paired with no redemption: ${notCheckedBefore(r.rootCheck, r.chainId)}; see the delegation_payment facts in this tx`
+            : UNVERIFIED_ROOT_TRANSFERS
           : NO_TRANSFER
         : r.hadTransfer
         ? "see the delegation_payment facts in this tx"

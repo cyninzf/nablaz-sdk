@@ -6,6 +6,7 @@ import { agentOwners, agentWallets, creditLineEvents, externalPayments, external
 import { getAddress, size, type Address, type Hex } from "viem";
 import { sourceStart } from "./chains";
 import { assignBatchTransfers, delegationHash, hopOf, redemptionFlags, type Delegation, type ReceiptLogLike } from "./delegation";
+import { wholeTxEvidence } from "./counted-match";
 import { assignmentEvidenceForTx } from "./standard-tokens";
 import { ethGetLogs, railSettlement, rowId, spmApprovalOrRevocation, type ReceiptLog } from "./derive";
 import { LABEL, SPM_LABEL, attestationLabel, shapeJson, shapeOfDelegation } from "./labels";
@@ -172,13 +173,21 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   // chain, tx and root, whichever handler of the tx gets there first) and a transport row is reported to Sentry once.
   for (const [root, v] of verdicts) {
     if (v.pass || v.reason !== "incomplete" || !v.failure) continue;
+    // An index build under a spend budget (scripts/reader-start.sh) never saves an unfinished check: it stops, and the
+    // next start runs the check again. The verdict's own words hold no address.
+    if (process.env.READER_BUILD_BUDGET_UNITS) throw new Error(`the build stops: the account check of ${root} in ${ev.txHash} on chain ${chainId} did not finish (${v.failure}, ${v.read ?? "none"}: ${v.detail})`);
     const id = `${chainId}-${ev.txHash}-${root}`;
     if (await context.db.find(r11Incomplete, { id })) continue;
     const row = { id, chainId, blockNumber: event.block.number, txHash: ev.txHash, root: root as Hex, read: v.read ?? "none", failure: v.failure, detail: v.detail };
     await context.db.insert(r11Incomplete).values(row).onConflictDoNothing();
     void reportR11Incomplete(row);
   }
-  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, { ...evidenceIn, rootCheck: verdictOf });
+  const { assignments } = assignBatchTransfers(logs, event.log.address, ev.logIndex, undefined, undefined, {
+    ...evidenceIn,
+    rootCheck: verdictOf,
+    // R16, R17: the call lists the transaction's own calldata holds, and whether the receipt's logs are all there.
+    whole: wholeTxEvidence({ to: event.transaction.to, input: event.transaction.input, status: receipt.status, logsBloom: receipt.logsBloom }, logs, event.log.address),
+  });
   // R11: this redemption's chain runs from its root delegator; failing, its delegation's terms are not read.
   const r11 = verdictOf(rootDelegator);
   const rootCheck = r11.pass ? null : r11.reason;

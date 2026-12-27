@@ -13,6 +13,7 @@ import { bindingsAtTransferBlocks, boundHistory, transfersFrom, walletAt } from 
 import { groundingFact, groundingTransfers, paymentFacts, paymentTokensOf, type LabelledPayment } from "../../src/api/read";
 import { CHAINS } from "../../src/chains";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, type ReceiptLogLike } from "../../src/delegation";
+import { wholeTxEvidence } from "../../src/counted-match";
 import { assignmentEvidence } from "../../src/standard-tokens";
 import { render } from "../../src/oneliners";
 import { EPOCH_KEYS, utcOf } from "../../src/api/utc";
@@ -159,7 +160,12 @@ describe.each([42161, 8453] as const)("chain %i, external sources", (chainId) =>
       const logs: ReceiptLogLike[] = receipt.logs.map((l) => ({ address: l.address, topics: l.topics as Hex[], data: l.data, logIndex: l.logIndex }));
       const expected = new Map<number, number | null>();
       // S252 R6, R7: the evidence the indexer reads at the block (src/standard-tokens.ts assignmentEvidence).
-      const evidence = await assignmentEvidence(client, chainId, receipt.blockNumber, receipt.from, logs);
+      // R16, R17: with the whole transaction's own calldata and bloom (src/counted-match.ts).
+      const sent = await client.getTransaction({ hash: tx });
+      const evidence = {
+        ...(await assignmentEvidence(client, chainId, receipt.blockNumber, receipt.from, logs)),
+        whole: wholeTxEvidence({ to: sent.to, input: sent.input, status: receipt.status, logsBloom: receipt.logsBloom }, logs, manager),
+      };
       for (const rd of logs.filter((l) => l.topics[0] === REDEEMED_DELEGATION_TOPIC && lc(l.address) === lc(manager)))
         for (const a of assignBatchTransfers(logs, manager, rd.logIndex, undefined, undefined, evidence).assignments) expected.set(a.transfer.logIndex, a.redemptionLogIndex);
       const ours = t().external_payments.filter((p) => p.source === "delegation_manager" && p.tx_hash === tx);

@@ -9,6 +9,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { parseSignature } from "viem";
 import { hashAuthorization, recoverAuthorizationAddress } from "viem/utils";
 import { REDEEMED_DELEGATION_TOPIC, assignBatchTransfers, decodeRedeemedDelegation, type ReceiptLogLike } from "../../src/delegation";
+import { UPGRADE_LIST, type UpgradeList } from "../../src/standard-tokens";
 import { DELEGATION_MANAGER, ERC1967_IMPLEMENTATION_SLOT, PINNED_PROXY, VERIFIED_DELEGATORS } from "../../src/verified-delegators";
 import {
   R11_STATS,
@@ -122,7 +123,7 @@ const designator = (impl: string) => `0xef0100${impl.slice(2).toLowerCase()}` as
 beforeEach(() => resetR11());
 
 describe("R11 the list", () => {
-  it("six rows, Arbitrum One and Base, each with a code hash and a pointer kind; the pinned proxy is 163 bytes", () => {
+  it("twelve rows, Arbitrum One, Base, Polygon and Linea, each with a code hash and a pointer kind; the pinned proxy is 163 bytes", () => {
     expect(VERIFIED_DELEGATORS.map((r) => [r.chainId, r.name, r.pointer])).toEqual([
       [42161, "EIP7702StatelessDeleGator", "eip7702-designator"],
       [42161, "HybridDeleGator", "erc1967-slot"],
@@ -130,12 +131,19 @@ describe("R11 the list", () => {
       [8453, "EIP7702StatelessDeleGator", "eip7702-designator"],
       [8453, "HybridDeleGator", "erc1967-slot"],
       [8453, "MultiSigDeleGator", "erc1967-slot"],
+      [137, "EIP7702StatelessDeleGator", "eip7702-designator"],
+      [137, "HybridDeleGator", "erc1967-slot"],
+      [137, "MultiSigDeleGator", "erc1967-slot"],
+      [59144, "EIP7702StatelessDeleGator", "eip7702-designator"],
+      [59144, "HybridDeleGator", "erc1967-slot"],
+      [59144, "MultiSigDeleGator", "erc1967-slot"],
     ]);
     expect(PINNED_PROXY.size).toBe(163);
   });
 
-  it("each listed implementation's recorded code hashes to its row", () => {
-    for (const r of VERIFIED_DELEGATORS) {
+  // Polygon's and Linea's rows: accounts-polygon-linea.test.ts.
+  it("each listed implementation's recorded code hashes to its row, on Arbitrum One and Base", () => {
+    for (const r of VERIFIED_DELEGATORS.filter((x) => x.chainId === 42161 || x.chainId === 8453)) {
       const code = reads[replayKey("getCode", { chainId: r.chainId, address: r.implementation, blockNumber: "latest" })] as Hex;
       expect(keccak256(code), `${r.chainId} ${r.name}`).toBe(r.codeHash);
     }
@@ -150,7 +158,7 @@ describe("R11 the list", () => {
     expect(codeShape(42161, designator(impl), verified)).toBe("eip7702");
     // The HybridDeleGator is listed behind a proxy only: a designator to it is not listed.
     expect(codeShape(42161, designator("0x48dBe696A4D990079e039489bA2053B36E8FFEC4"), new Set(["0x48dbe696a4d990079e039489ba2053b36e8ffec4"]))).toBe("unlisted");
-    expect(codeShape(137, designator(impl), verified)).toBe("unlisted");
+    expect(codeShape(10, designator(impl), verified)).toBe("unlisted");
   });
 });
 
@@ -698,7 +706,7 @@ describe("R11 the checks (recorded receipts and reads)", () => {
   it("a chain with no list rows, and any other manager, fail as not on the list", async () => {
     const r = receipts[LISTED_TX]!;
     const x = { root: rootOf(LISTED_TX), blockNumber: BigInt(r.blockNumber), blockHash: hashOf(r.blockNumber, r.chainId), tx: { hash: LISTED_TX as Hex, ...txs[LISTED_TX]! }, logs: r.logs };
-    expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 137, manager: DELEGATION_MANAGER }))).toBe("unlisted-code");
+    expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 10, manager: DELEGATION_MANAGER }))).toBe("unlisted-code");
     expect(reasonOf(await verifyRoot(client(42161), { ...x, chainId: 42161, manager: "0x0000000000000000000000000000000000000001" }))).toBe("unlisted-code");
   });
 
@@ -829,6 +837,24 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     expect(body).not.toMatch(/injected|publickey|127\.0\.0\.1|rpc_url|alchemy|quiknode|infura/i);
   });
 
+  // An index build under a spend budget never saves an unfinished check (src/external.ts, scripts/reader-start.sh).
+  it.each([
+    ["transport", { failIf: (w: string) => w.startsWith(`getCode ${rootOf(TWO_IN_ONE).toLowerCase()}`) }],
+    ["definitive", { code: { [`${rootOf(TWO_IN_ONE).toLowerCase()}:532171545`]: "0x1" as Hex } }],
+  ] as const)("a build with a budget stops on an unfinished check (%s) and stores no row; without one the row is stored as before", async (failure, over) => {
+    const store = memoryDb();
+    vi.stubEnv("READER_BUILD_BUDGET_UNITS", "1000");
+    try {
+      await expect(index(TWO_IN_ONE, over as never, store)).rejects.toThrow(`the build stops: the account check of ${rootOf(TWO_IN_ONE).toLowerCase()}`);
+      for (const t of [schema.r11Incomplete, schema.externalPayments, schema.externalRedemptions]) expect(store.rows(t)).toEqual([]);
+      // The provider answers again: the next start runs the same check and it passes.
+      expect((await index(TWO_IN_ONE)).incomplete).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect((await index(TWO_IN_ONE, over as never)).incomplete.map((r) => r.failure)).toEqual([failure]);
+  });
+
   it("a restart replays the same row: the counter keeps one row and the process reports it once", async () => {
     const root = rootOf(TWO_IN_ONE).toLowerCase();
     const store = memoryDb();
@@ -917,17 +943,22 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
   });
 
   // S254 relay 5, item 3.
-  it("R13 token evidence is read once per tx: the first upgrade-log read reports a USDC upgrade, a second would report none; both handlers get the first, agree, and nothing throws", async () => {
+  it.each(["asked", "listed"] as const)("R13 token evidence is read once per tx (upgrade %s): the first upgrade-log read reports a USDC upgrade, a second would report none; both handlers get the first, agree, and nothing throws", async (how) => {
     const USDC = "0xaf88d065e77c8cc2239327c5edb3a432268e5831";
     let upgradeReads = 0;
+    // The upgrade is made up: in the block's log, below what the list covers, or in the list itself.
+    const list = UPGRADE_LIST as { tokens: UpgradeList["tokens"] };
+    const real = list.tokens;
+    const block = Number(receipts[TWO_IN_ONE]!.blockNumber);
+    list.tokens = how === "asked" ? [] : [{ chainId: 42161, token: USDC, from: 1, first: USDC, upgrades: [[block, USDC]] }];
     const { payments, redemptions } = await index(TWO_IN_ONE, {
       request: (a) => {
         const f = (a.params as [{ address?: string; topics?: string[] }])[0];
         if (a.method !== "eth_getLogs" || f?.address?.toLowerCase() !== USDC || f.topics?.[0] !== UPGRADED_TOPIC) return undefined;
         return ++upgradeReads === 1 ? [{ address: USDC, topics: [UPGRADED_TOPIC, pad("0x0000000000000000000000000000000000000bad")], data: "0x", logIndex: "0x0" }] : [];
       },
-    });
-    expect(upgradeReads).toBe(1);
+    }).finally(() => (list.tokens = real));
+    expect(upgradeReads).toBe(how === "asked" ? 1 : 0);
     // USDC upgraded in the block: off the list for both handlers. Neither redemption's terms rule a Transfer of an
     // unlisted token out, so both Transfers are ambiguous between 5 and 6, each stored once, with no permission.
     expect(payments.map((p) => [p.logIndex, p.assignment, p.permissionId, p.candidateRedemptions]).sort()).toEqual([

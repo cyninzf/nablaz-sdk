@@ -52,6 +52,7 @@ export function redact(s: string): string {
     [UPSTREAM_BASE, `<${BASE_RPC_ENV}>`],
     [UPSTREAM_GROUNDING, `<${ARB_GROUNDING_ENV}>`],
     [UPSTREAM_BASE_GROUNDING, `<${BASE_GROUNDING_ENV}>`],
+    ...Object.values(CHAINS).flatMap((c) => [c.rpcEnv, c.groundingRpcEnv].map((n) => [process.env[n], `<${n}>`] as const)),
   ] as const) {
     if (!url) continue;
     out = out.split(url).join(name);
@@ -96,10 +97,10 @@ async function stop(c: Child) {
 
 export type Anvil = { url: string; stop: () => Promise<void> };
 
-export async function startAnvil(forkBlock: number): Promise<Anvil> {
-  if (!UPSTREAM) throw new Error(`${ARB_RPC_ENV} unset`);
+export async function startAnvil(forkBlock: number, upstream: string | undefined = UPSTREAM): Promise<Anvil> {
+  if (!upstream) throw new Error("the fork's upstream RPC variable is not set");
   const port = await freePort();
-  const c = run("anvil", ["--fork-url", UPSTREAM, "--fork-block-number", String(forkBlock), "--port", String(port)], process.env);
+  const c = run("anvil", ["--fork-url", upstream, "--fork-block-number", String(forkBlock), "--port", String(port)], process.env);
   const url = `http://127.0.0.1:${port}`;
   for (let i = 0; i < 120; i++) {
     if (c.proc.exitCode !== null) throw new Error(`anvil exited:\n${c.output()}`);

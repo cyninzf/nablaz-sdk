@@ -144,7 +144,7 @@ describe("S251 A1: where the evidence does not identify exactly one redemption",
   it("a redemption whose own window is empty says its executions, not the tx, had no Transfer (0xf43b6dae…: Transfer@6 is after it)", async () => {
     const { redemptions } = await index("0xf43b6dae76386f7b673e1041064c2841180c0c251dd9a99ae58aecca1b4ac711");
     expect(redemptionFacts(redemptions).map((x) => (x.terms as { payment: string }).payment)).toEqual([NO_TRANSFER]);
-    expect(NO_TRANSFER).toBe("no ERC-20 Transfer from the delegator in this redemption's executions; not a payment (R-S189-5)");
+    expect(NO_TRANSFER).toBe("no ERC-20 Transfer from the delegator in this redemption's executions, save any to the zero address (tokens destroyed, as when WETH is withdrawn); not a payment (R-S189-5)");
   });
 
   it("assigned by terms, the payment says how it was assigned", async () => {

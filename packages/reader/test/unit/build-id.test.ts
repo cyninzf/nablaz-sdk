@@ -59,17 +59,24 @@
 // search (#73, stacked on #65; same vehicle, still its one reindex): b5c52f303f to 5f5be4d5d6, ponder.schema.ts only
 // (the ten indexes GET /search reads, docs/reader/search.md); the indexing hash is unchanged. S255 (#73): 5f5be4d5d6
 // to a4cc8900d3, ponder.schema.ts only (rail_settlements_intake and rail_settlements_final_receiver gain
-// block_timestamp after the party column); the indexing hash is unchanged. The pin always equals scripts/bid.mjs at
-// the PR's head.
+// block_timestamp after the party column); the indexing hash is unchanged. The next reindex, one move: a4cc8900d3
+// to 8ddc996064, src/counted-match.ts (new), src/delegation.ts and src/external.ts (R16, R17, R18), src/standard-tokens.ts
+// and src/verified-root.ts (nineteen token codes on four chains; Polygon checked from a stated block), src/verified-delegators.ts (the account codes
+// of Polygon and Linea) and ponder.schema.ts (fourteen indexes in a subject page's order). Then 8ddc996064
+// to e1b2217df8, src/external.ts only (a build with a budget stops on an unfinished account check instead of saving a row);
+// the schema is unchanged. Then e1b2217df8 to 84ed058a5b, src/token-upgrades.ts (new) and src/standard-tokens.ts (the listed
+// upgrade blocks); the schema is unchanged. Then 84ed058a5b to 2107189684, src/derive.ts and src/record-v3.ts (a V3
+// counterparty is kept whole; a mandate named by a 32-byte id is passed over); the schema is unchanged. Not deployed; the live schema stays a4cc8900d3 until it is. The pin
+// always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "a4cc8900d3";
+const PINNED = "2107189684";
 
 describe("Ponder build id", () => {
-  it(`HEAD still hashes to ${PINNED} (the record-V3 vehicle's id, S251)`, () => {
+  it(`HEAD still hashes to ${PINNED} (the next reindex: the counted match, the token and account lists, the page indexes, no unfinished checks, the listed upgrades, whole counterparties)`, () => {
     // Every RPC name must be set for ponder.config.ts to evaluate; the values are not hashed.
     const env: Record<string, string> = { PATH: process.env.PATH!, HOME: process.env.HOME ?? "" };
     for (const c of Object.values(CHAINS)) env[c.rpcEnv] = env[c.groundingRpcEnv] = "http://127.0.0.1:1";
