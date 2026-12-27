@@ -13,11 +13,14 @@ Off unless `NABLAZ_SAVED_READ=on`; storage is `migrations/s261-0001-saved-reads.
 ## Where it is on, and what it may write
 
 - **Its own write connection** (`src/api/saved-read-store.ts`). The reader's own pool is read-only and stays so. A save
-  goes through a second, small pool (two connections, 5 s limits) whose connection string is
+  goes through a second, small pool (three connections, 5 s limits) whose connection string is
   `NABLAZ_SAVED_READ_DATABASE_URL`. Its role, `nablaz_saved_reads_writer`, may add a row to `public.nablaz_saved_reads`
   and read it, and nothing else. The migration creates it without a password. Before each save, in the same transaction,
   the reader asks Postgres what the role may do; a role that may do more is refused (503) and nothing is written. The
-  first save opens the connection; with saved reads off, none is ever opened.
+  first save or opening makes the connection; with saved reads off, none is ever made.
+- **Opened over the same connection.** With that setting, `GET /saved-read/<id>` reads there too, so the copies are in the
+  database the setting names, whichever database the reader indexes into. When the storage does not answer, the route
+  says so (503); it never says that a copy does not exist (404) without having read the table.
 - **One entry, one network.** Saving an entry reads the network its action id names, and no other. A statement reads
   every network of its subject.
 - **On in one app.** On a hosted machine, saving is on only in the app the setting names: `NABLAZ_SAVED_READ_APP` must
@@ -33,6 +36,20 @@ Off unless `NABLAZ_SAVED_READ=on`; storage is `migrations/s261-0001-saved-reads.
   a body of at most 4,096 bytes (413); a period of at most 366 days (400: a longer one is refused whole, never cut). The
   reader listens on loopback, so the IP is the one the front sets in `x-nablaz-client-ip`; a request without it shares
   one bucket.
+- Our own site saves for its visitors, all from one address, so it is known by a key. The front (`packages/mcp/src/site-key.ts`)
+  reads `x-nablaz-site-key` on these two routes only and compares its SHA-256, in constant time, with the one or two in
+  `NABLAZ_SAVED_READ_SITE_KEY_SHA256` (two for the time a key is changed). The key is not logged and not passed on. With a
+  wrong key or none, everything is as if the header were not sent. `x-nablaz-caller` grants nothing.
+
+  | With the right key | Value |
+  |---|---|
+  | `x-nablaz-visitor` | 64 lowercase hex characters, a keyed hash the site makes. A save without it, or any call with a malformed one, is 400 |
+  | One visitor | the limits of one address: the front's requests a minute, 10 saves a minute, 100 a day, 20,000,000 new bytes a day |
+  | The whole site | 60 saves a minute and 2,000 a day (429, `retry-after`), and 600 requests a minute at the front |
+
+  The site's ceiling is counted last, so a refused request uses none of it. A payment's copy is about 15,000 bytes, so
+  2,000 are about 30 MB; the day's total below holds whatever they are. Counts are in the reader's memory: a
+  restart starts them again, but not the bytes.
 - Limits on what is saved, over all callers but for one address's share. Each is a refusal with a plain line; nothing is queued, stored in part or cut to fit.
 
   | Limit | Value | Over it |
@@ -62,6 +79,21 @@ Off unless `NABLAZ_SAVED_READ=on`; storage is `migrations/s261-0001-saved-reads.
 - `GET /saved-read/<id>` → the frozen document's bytes: RFC 8785 (JCS) canonical JSON. `id` is their SHA-256, lowercase
   hex, so `curl -s …/saved-read/<id> | sha256sum` prints the id. Rows are never updated or deleted (a trigger refuses both).
 
+## Moving to another reader, and turning it off
+
+The id is the SHA-256 of the bytes and the address holds nothing else, so a copy opens under the same address from any
+reader that reads the table it is in.
+
+1. **Another reader takes over.** Give it the same `NABLAZ_SAVED_READ_DATABASE_URL`. Both then save to and open from one
+   table, before, during and after the change of address. Nothing is copied.
+2. **The database with the table is to be removed.** Run the migration on the new database, then
+   `scripts/carry-saved-reads.ts`; point the reader at the new database; run the script once more. It adds the rows the new
+   table lacks, each as it was, checks every copy against its id on both sides, changes nothing and prints counts.
+
+Turning it off needs no restart: `revoke insert on public.nablaz_saved_reads from nablaz_saved_reads_writer` stops saving
+and copies still open; `revoke select` stops opening too. The migration run again gives both back. The setting
+`NABLAZ_SAVED_READ` turns the routes off, with a restart.
+
 ## What is frozen
 
 Built from the reader's own answers: per network, the full `GET /read/:chainId/:subject` (no limit, so no cap), taken
@@ -85,6 +117,13 @@ what authority, at the read's checkpoint. And `ownSubject`, the label NablaZ sta
 
 ## Rules (p.13)
 
+- **What ended a permission** (`endedBy`). Beside `setBy`, each permission carries what ended it, up to the checkpoint and
+  also after the period (`afterPeriod: true`): always a list, empty when nothing did, each item in the form of `setBy`. For a
+  grant: the account's own GRANT_REVOKED entry that names it, and the KILL_SWITCH entry of a stop that is in force. The
+  account writes KILL_SWITCH for lifting a stop too, so a stop that was lifted is not listed as an end. For a spend permission: its
+  revocation. An off-chain policy and a delegation have no fact that ends them in the record, so the list is empty and
+  `endedByNote` says why. A permission that ends later is not in a copy already made. A copy made before this field has
+  none, and stays as it is.
 - **Grouping.** Each action under the permission it cites, read off its own fact by id: a NablaZ account's GRANT_SET,
   GRANT_REVOKED, PAY, PAY_AUTHORIZED or VAULT_SWEPT entry, the grant id in writerAuth (#82's rule); any other record entry, an
   off-chain writer's included, its policyHash and policyVersion. Where a grant-citing entry also carries a policy hash,
