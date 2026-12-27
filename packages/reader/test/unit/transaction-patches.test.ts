@@ -128,11 +128,26 @@ describe("Ponder's queryBuilder: one line per failed transaction attempt (patche
     expect((globalThis as Record<symbol, unknown>)[FAILED]).toBeUndefined(); // the slot is used once
   });
 
+  it("the connection dies inside a handler: Ponder wraps that error as one never to retry, but ROLLBACK failed too, so the batch is tried again and the process goes on", async () => {
+    const { qb, warn } = await qbWith({ rollback: "Client has encountered a connection error and is not queryable" });
+    const { IndexingFunctionError } = await load(ponderDir + "/dist/esm/internal/errors.js");
+    let attempts = 0;
+    const result = await qb.transaction(async () => {
+      if (++attempts === 1) throw new IndexingFunctionError("Client has encountered a connection error and is not queryable");
+      return "indexed";
+    });
+    expect(result).toBe("indexed");
+    expect(attempts).toBe(2);
+    expect(warn.mock.calls.filter((c) => c[0].msg === "NablaZ transaction failed")).toHaveLength(1);
+  });
+
   it("a connection error outside any handler (the flush, the commit): no event, the batch, both errors", async () => {
     const { qb, warn, NonRetryableUserError } = await qbWith({ rollback: "Client has encountered a connection error and is not queryable" });
     (globalThis as Record<symbol, unknown>)[BATCH] = "8453:[47432230,47437230]:690";
     const flushError = new NonRetryableUserError("Connection terminated unexpectedly");
-    await expect(qb.transaction(async () => { throw flushError; })).rejects.toBe(flushError);
+    let attempts = 0;
+    expect(await qb.transaction(async () => { if (++attempts === 1) throw flushError; return "written"; })).toBe("written"); // tried again
+    expect(attempts).toBe(2);
     const line = warn.mock.calls.map((c) => c[0]).find((x) => x.msg === "NablaZ transaction failed");
     expect(line).toMatchObject({ attempt: "1/10", pid: 4242, first_error: JSON.stringify("Connection terminated unexpectedly"), rollback_error: JSON.stringify("Client has encountered a connection error and is not queryable"), event: "none", chain: "none", block: "none", tx: "none", log_index: "none", batch: "8453:[47432230,47437230]:690" });
   });
