@@ -155,8 +155,12 @@ is a read over public logs.
 - **selfDealing** (NablaZ accounts only): distinct counterparties paid, share of value paid to accounts
   under the same controller, share paid to counterparties with no record, and the sentence "A payee
   controlled by the same person under another key cannot be detected from chain data."
-- **exposure** (NablaZ accounts only): per grant and token, the least remaining allowance across windows
-  plus the vault balance, with the limit that outstanding authorizations are not observable onchain.
+- **exposure** (NablaZ accounts only): per grant and token, three separate facts, each cited: **used** (the
+  sum of the entries citing the grant, inside a stated window), **status** (active, expired at a UTC time, or
+  revoked at a UTC time) and **remaining** (0 once expired or revoked; for a one-time window, cap minus used in
+  that single window; for a periodic window, cap minus used in the current period), always with its as-of block
+  and time. Plus the vault balance, with the limit that outstanding authorizations are not observable onchain.
+  The same three facts fit any permission with a cap, payment or not (for example, merges per day).
 - **cShare**: per token, the count and value of this read's payment facts labelled (c), over all of them;
   never summed across tokens.
 - **notes**: every source that returned nothing ("nothing indexed (blocks X..Y)", or "indexed up to X;

@@ -275,9 +275,14 @@ determinable with both reads cited (README, "Citation rule").
 **Self-dealing and exposure are counts, with their limits.** `selfDealing` gives distinct counterparties,
 the share of value paid to accounts under the same controller and the share paid to counterparties with
 no record, per token. It always carries the sentence "A payee controlled by the same person under another
-key cannot be detected from chain data." `exposure` gives, per grant and token, the least remaining
-allowance across windows, plus the vault balance. It always carries the limit that unsettled
-authorizations are not observable onchain (`packages/reader/src/api/read.ts`).
+key cannot be detected from chain data." `exposure` gives, per grant and token, three separate facts:
+`used` (the entries citing the grant inside `used.window`, each cited), `status` (`active`, `expired` at
+`status.at.utc`, or `revoked` at `status.at.utc`) and `remaining` (0 once expired or revoked; one-time
+window: cap minus used in that window; periodic: cap minus used in the current period), plus the vault
+balance. State `remaining` only with its `remaining.asOf` time, and say the status beside it: an expired
+grant has nothing remaining, whatever it once allowed. `limits[].reference` is the mandate's own counter, a
+check on `used`, not a remaining figure. It always carries the limit that unsettled authorizations are not
+observable onchain (`packages/reader/src/api/read.ts`, `src/api/permission-exposure.ts`).
 
 ## What the reader never says
 
