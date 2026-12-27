@@ -49,6 +49,11 @@ describe("controllerAt (R-S189-4 AMENDED 2)", () => {
     expect(controllerAt(ACC, 30n, x).controller).toBe(NEW_CTRL);
     expect(controllerAt(ACC, 30n, { ...base, rotations: [rotation(20, OTHER, CLAIMED)] }).controller).toBe(OWNER);
   });
+  it("a latest rotation to a 32-byte key or set id names no address: not determinable, never the controller before it", () => {
+    const x = { ...base, rotations: [rotation(10, ACC, NEW_CTRL), rotation(20, ACC, `0x${"5a".repeat(32)}`)] };
+    expect(controllerAt(ACC, 15n, x).controller).toBe(NEW_CTRL);
+    expect(controllerAt(ACC, 20n, x)).toMatchObject({ controller: null, reason: expect.stringContaining("32-byte id") });
+  });
   it("non-canonical implementation → not determinable", () => {
     expect(controllerAt(ACC, 30n, { ...base, canonicalImpl: false })).toMatchObject({ controller: null });
   });

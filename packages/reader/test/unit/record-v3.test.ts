@@ -17,6 +17,7 @@ import { RECORD_V3_RUNTIME_CODEHASH, recordV3Deployment, resetRecordV3Deployment
 import { kindName, KIND, latestMandateDependency } from "../../src/derive";
 import { LABEL } from "../../src/labels";
 import type { NablaLabel } from "../../src/api/nabla-label";
+import { accountHistory } from "../../src/api/label-history";
 import {
   NablaRecordV3Abi,
   OPENER_CLOSE,
@@ -585,5 +586,13 @@ describe("R4 / F11 (S251): the mandate after the hand-off", () => {
     expect(latestMandateDependency([ignored, counted])).toBe(counted);
     expect(latestMandateDependency([ignored])).toBeNull();
     expect(latestMandateDependency([counted, ignored])).toBe(counted);
+  });
+  it("a DEPENDENCY_SET naming a 32-byte id names no mandate contract: it is passed over, so an index build never stops on it", () => {
+    const counted = { counterparty: "0x00000000000000000000000000000000000000c4", authorityIgnored: false };
+    const key = { counterparty: `0x${"5a".repeat(32)}`, authorityIgnored: false };
+    expect(latestMandateDependency([key, counted])).toBe(counted);
+    expect(latestMandateDependency([key])).toBeNull();
+    const row = (n: number, counterparty: string) => ({ kindName: "DEPENDENCY_SET", writerAuth: `0x${"00".repeat(32)}`, authorityIgnored: false, blockNumber: BigInt(n), logIndex: 0, counterparty });
+    expect(accountHistory(CHAINS[42161] as never, [], [row(1, counted.counterparty), row(2, key.counterparty)]).mandates.map((m) => Number(m.block))).toEqual([1]);
   });
 });
