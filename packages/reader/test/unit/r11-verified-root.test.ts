@@ -836,6 +836,24 @@ describe("R11 through the handler (0x75b167e4…, two redemptions by root 0x5a0a
     expect(body).not.toMatch(/injected|publickey|127\.0\.0\.1|rpc_url|alchemy|quiknode|infura/i);
   });
 
+  // An index build under a spend budget never saves an unfinished check (src/external.ts, scripts/reader-start.sh).
+  it.each([
+    ["transport", { failIf: (w: string) => w.startsWith(`getCode ${rootOf(TWO_IN_ONE).toLowerCase()}`) }],
+    ["definitive", { code: { [`${rootOf(TWO_IN_ONE).toLowerCase()}:532171545`]: "0x1" as Hex } }],
+  ] as const)("a build with a budget stops on an unfinished check (%s) and stores no row; without one the row is stored as before", async (failure, over) => {
+    const store = memoryDb();
+    vi.stubEnv("READER_BUILD_BUDGET_UNITS", "1000");
+    try {
+      await expect(index(TWO_IN_ONE, over as never, store)).rejects.toThrow(`the build stops: the account check of ${rootOf(TWO_IN_ONE).toLowerCase()}`);
+      for (const t of [schema.r11Incomplete, schema.externalPayments, schema.externalRedemptions]) expect(store.rows(t)).toEqual([]);
+      // The provider answers again: the next start runs the same check and it passes.
+      expect((await index(TWO_IN_ONE)).incomplete).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect((await index(TWO_IN_ONE, over as never)).incomplete.map((r) => r.failure)).toEqual([failure]);
+  });
+
   it("a restart replays the same row: the counter keeps one row and the process reports it once", async () => {
     const root = rootOf(TWO_IN_ONE).toLowerCase();
     const store = memoryDb();

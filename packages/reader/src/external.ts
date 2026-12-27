@@ -173,6 +173,9 @@ ponder.on("DelegationManager:RedeemedDelegation", async ({ event, context }) => 
   // chain, tx and root, whichever handler of the tx gets there first) and a transport row is reported to Sentry once.
   for (const [root, v] of verdicts) {
     if (v.pass || v.reason !== "incomplete" || !v.failure) continue;
+    // An index build under a spend budget (scripts/reader-start.sh) never saves an unfinished check: it stops, and the
+    // next start runs the check again. The verdict's own words hold no address.
+    if (process.env.READER_BUILD_BUDGET_UNITS) throw new Error(`the build stops: the account check of ${root} in ${ev.txHash} on chain ${chainId} did not finish (${v.failure}, ${v.read ?? "none"}: ${v.detail})`);
     const id = `${chainId}-${ev.txHash}-${root}`;
     if (await context.db.find(r11Incomplete, { id })) continue;
     const row = { id, chainId, blockNumber: event.block.number, txHash: ev.txHash, root: root as Hex, read: v.read ?? "none", failure: v.failure, detail: v.detail };

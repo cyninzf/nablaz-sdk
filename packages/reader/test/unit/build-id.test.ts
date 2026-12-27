@@ -62,17 +62,19 @@
 // block_timestamp after the party column); the indexing hash is unchanged. The next reindex, one move: a4cc8900d3
 // to 8ddc996064, src/counted-match.ts (new), src/delegation.ts and src/external.ts (R16, R17, R18), src/standard-tokens.ts
 // and src/verified-root.ts (nineteen token codes on four chains; Polygon checked from a stated block), src/verified-delegators.ts (the account codes
-// of Polygon and Linea) and ponder.schema.ts (fourteen indexes in a subject page's order). Not deployed; the live schema stays a4cc8900d3 until it is. The pin
+// of Polygon and Linea) and ponder.schema.ts (fourteen indexes in a subject page's order). Then 8ddc996064
+// to e1b2217df8, src/external.ts only (a build with a budget stops on an unfinished account check instead of saving a row);
+// the schema is unchanged. Not deployed; the live schema stays a4cc8900d3 until it is. The pin
 // always equals scripts/bid.mjs at the PR's head.
 
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { CHAINS } from "../../src/chains";
 
-const PINNED = "8ddc996064";
+const PINNED = "e1b2217df8";
 
 describe("Ponder build id", () => {
-  it(`HEAD still hashes to ${PINNED} (the next reindex: the counted match, the token and account lists, the page indexes)`, () => {
+  it(`HEAD still hashes to ${PINNED} (the next reindex: the counted match, the token and account lists, the page indexes, no unfinished checks)`, () => {
     // Every RPC name must be set for ponder.config.ts to evaluate; the values are not hashed.
     const env: Record<string, string> = { PATH: process.env.PATH!, HOME: process.env.HOME ?? "" };
     for (const c of Object.values(CHAINS)) env[c.rpcEnv] = env[c.groundingRpcEnv] = "http://127.0.0.1:1";
