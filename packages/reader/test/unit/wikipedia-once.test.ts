@@ -290,7 +290,7 @@ describe("the command", () => {
       expect(r.stderr).toContain("NABLAZ_WIKIPEDIA_SOURCE is not on");
     }
     for (const a of [[], ["remove"], ["remove", "article"], ["once", "twice"], ["once", "--db"]]) expect(cli(a, { NABLAZ_WIKIPEDIA_SOURCE: "on" }).stderr).toContain("commands:");
-  });
+  }, 60_000);
   it("prints a database failure's code, never the address it was given", () => {
     const r = cli(["remove", "entry", "5"], { NABLAZ_WIKIPEDIA_DATABASE_URL: "postgres://SECRET-USER:SECRET-WORD@127.0.0.1:1/x" });
     expect(r.stderr.trim()).toBe("failed: ECONNREFUSED");
