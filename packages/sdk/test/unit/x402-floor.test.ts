@@ -26,8 +26,8 @@ describe("x402 floor (V12)", () => {
   for (const [name, version] of x402) {
     it(`${name}@${version} is ≥ ${FLOOR.join(".")}`, () => expect(atLeast(parsePin(version), FLOOR)).toBe(true));
   }
-  it("the README's x402 line names the floor and the pinned version", () => {
-    const readme = readFileSync(join(import.meta.dirname, "../../../../README.md"), "utf8");
+  it("the manual's x402 line names the floor and the pinned version", () => {
+    const readme = readFileSync(join(import.meta.dirname, "../../../../docs/reader/manual.md"), "utf8");
     const line = readme.slice(readme.indexOf("## x402"), readme.indexOf("## Provenance"));
     const pinned = [...new Set(x402.map(([, v]) => v))];
     expect(pinned).toHaveLength(1);
