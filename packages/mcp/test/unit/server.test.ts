@@ -270,7 +270,7 @@ describe("reads only", () => {
     expect(tools.map((t) => t.name)).toEqual([READ_TOOL, SEARCH_TOOL]);
     for (const t of tools) expect(t.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
     expect(tools[0]!.annotations).toMatchObject({ readOnlyHint: true, destructiveHint: false });
-    expect(tools[0]!.title).toBe("Read indexed facts about an address");
+    expect(tools[0]!.title).toBe("Read NablaZ's open record");
     expect(tools[0]!.annotations?.title).toBe(tools[0]!.title);
     expect(Object.keys(tools[0]!.inputSchema.properties ?? {}).sort()).toEqual(["address", "chainId", "cursor", "group", "limit", "permission"]);
     const caps = client.getServerCapabilities()!;

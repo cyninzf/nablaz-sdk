@@ -22,12 +22,12 @@ export const SERVER_VERSION = "0.1.3";
 export const READ_TOOL = "read_subject";
 
 /** The tool's display title: top level and annotations.title carry the same string (directory portals read the latter). */
-export const READ_TOOL_TITLE = "Read indexed facts about an address";
+export const READ_TOOL_TITLE = "Read NablaZ's open record";
 
 /** Three sentences: the source-and-label model, what a nothing-indexed note means, and the label of NablaZ's own accounts. */
 export const READ_TOOL_DESCRIPTION =
-  "Returns every fact the reader has indexed about an address on one chain, as GET /read/:chainId/:address JSON: each fact names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC. " +
-  "A note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain. " +
+  "Reads NablaZ's open record: what AI agents did, the permission when the record shows one, and a source for every entry. " +
+  "Give it an address or a 32-byte record id and it returns every entry the record holds for it, as GET /read/:chainId/:address JSON: each names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC; a note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain. " +
   "An account NablaZ operates itself is named as NablaZ's own in ownSubject (the address read) or ownCounterparties (another party of a fact), a label NablaZ states that is not itself a fact and changes none.";
 
 /**
@@ -167,8 +167,8 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       title: READ_TOOL_TITLE,
       description: READ_TOOL_DESCRIPTION,
       inputSchema: {
-        chainId: z.number().int().positive().describe("EVM chain id, for example 42161 (Arbitrum One), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea)"),
-        address: z.string().describe("The subject address, 0x-prefixed"),
+        chainId: z.number().int().positive().describe("The network an entry is kept on, by its EVM chain id: 42161 (Arbitrum One, where NablaZ's own entries are), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea)"),
+        address: z.string().describe("Whose record to read: an address, or a 32-byte record id, 0x-prefixed"),
         limit: z
           .number()
           .int()
