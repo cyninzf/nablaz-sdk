@@ -8,11 +8,11 @@ This is the open-source reader of that record. Give it an account, a payment or 
 
 AI agents answer customers, change bookings, give refunds, write code and pay for things. When two companies later disagree about what an agent did, each has only its own log, and neither has to believe the other's. NablaZ keeps the entry where neither side can change it afterwards, and where both can read it.
 
-## Who uses it
+## Who it is for
 
-- **A business whose agents work for others** writes what they did, beside the permission it gave them, and hands its customer something he can check.
-- **Somebody who dealt with an agent** looks the entry up.
-- **Developers, and other AI agents,** read the record from their own tools.
+- **A business whose agents work for others.** It will write what they did, beside the permission it gave them, and hand its customers something they can check.
+- **Anybody who dealt with an agent.** They look the entry up.
+- **Developers and other AI agents.** They read the record from their own tools.
 
 ## What it holds today
 
