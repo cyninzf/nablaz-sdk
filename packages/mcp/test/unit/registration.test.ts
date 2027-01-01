@@ -112,7 +112,7 @@ describe("copy discipline in both files (DoR §10)", () => {
 describe("ruled description bytes (S227)", () => {
   const MCP_DESCRIPTION = "Read NablaZ's open record: agent actions under permission, cited. Evidence, not a verdict.";
   const REGISTRATION_DESCRIPTION =
-    "NablaZ's own agent. It acts under the permissions its holder grants, within limits set before any action runs, and every action it takes is written to the open record. This identity's record is served by the NablaZ open reader: the actions an account took under permission with citations, readable by anyone over HTTP and MCP. Evidence, not a verdict.";
+    "NablaZ's own agent. It acts under the permission its owner gave, and what it did is on the open record. This identity's record is served by the NablaZ open reader: the actions an account took under permission with citations, readable by anyone over HTTP and MCP. Evidence, not a verdict.";
 
   const read = (rel: string) => readFileSync(new URL(`../../../../${rel}`, import.meta.url), "utf8");
   const marketplace = JSON.parse(read(".claude-plugin/marketplace.json")) as { plugins: { name: string; description?: string }[] };
