@@ -1,0 +1,4866 @@
+{
+ "about": "Hand run: organization-owned gh-aw runs created 2026-12-15..2026-12-21, written to a local PGlite database; counts only (workflowRuns: per drawn workflow, runs in the window / runs processed / entries, in draw order, no names)",
+ "note437": "the 437 'lock file ... names no engine' verdicts are runs that never reached their agent (skipped, cancelled, startup failure or awaiting approval): 1,323 issue searches = 821 + 502, so none of the 437 was searched; the reason string is fixed in the ingester",
+ "estimate": {
+  "listed": 960,
+  "withRuns": 436,
+  "sumRunsListed": 47480,
+  "procWorkflows": 436,
+  "runWeightedYield": 0.03781381634372367,
+  "drawYield": 0.2852272727272727,
+  "ranYield": 0.3794406651549509,
+  "orgRunsPerWeek": 142539,
+  "entriesPerWeek": 5390,
+  "workflowsWithEntry": 183,
+  "maxRunsWf": 2500
+ },
+ "report": {
+  "window": "2026-12-15..2026-12-21",
+  "frame": {
+   "org": 2882,
+   "person": 4537,
+   "source": "code search"
+  },
+  "caps": {
+   "maxEntries": 500,
+   "maxRuns": 4000,
+   "perWorkflow": 5,
+   "maxRequests": 25000,
+   "concurrent": 4,
+   "searchGapMs": 3000
+  },
+  "stopped": null,
+  "seconds": 4679.149,
+  "runsProcessed": 1760,
+  "entriesWritten": 502,
+  "stored": {
+   "entries": 502,
+   "actions": 665,
+   "outcomes": 502,
+   "tombstones": 0
+  },
+  "verdicts": {
+   "refused: not-full: (b) no public output shows the account it acted under": 821,
+   "entry written": 502,
+   "refused: not-full: (b) the lock file at the run's commit is not readable or names no engine": 437,
+   "workflow runs not readable": 3
+  },
+  "workflowsListed": 960,
+  "workflowRuns": [
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 886,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 1269,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 390,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 13,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 471,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 47,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 117,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1313,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 85,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2500,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 82,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2500,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 101,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 78,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 93,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 164,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 108,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 13,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1796,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 26,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 27,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 68,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 9,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 114,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 41,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 506,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 23,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 28,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2500,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 53,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 40,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 41,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 41,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 2500,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 24,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 9,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 83,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 167,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 18,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 395,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 22,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 1199,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 573,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 13,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 413,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 315,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 10,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 79,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 19,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 19,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 42,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 18,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 31,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 51,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 246,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 18,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 335,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 199,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 642,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 84,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 34,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 19,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2500,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 23,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 26,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 10,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 122,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1151,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 34,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 476,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 91,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 168,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 92,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 33,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 269,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 33,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 10,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 144,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 42,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 379,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 22,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 379,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 41,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 33,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 80,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 27,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 47,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 11,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 28,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 18,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 52,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 379,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 379,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 17,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 43,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 2500,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 22,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 20,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 84,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 153,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 164,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 18,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 66,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 73,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 43,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 26,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 379,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 45,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1209,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 597,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 91,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 11,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 34,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 71,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 96,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 19,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 17,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 512,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 151,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 2301,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1039,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 15,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 61,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 146,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 27,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1887,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 8,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 663,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 145,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 12,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 17,
+    "processed": 5,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 38,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 14,
+    "processed": 5,
+    "entries": 5
+   },
+   {
+    "runsInWindow": 1000,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 18,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 5,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 9,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 105,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 7,
+    "processed": 5,
+    "entries": 4
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 295,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 3
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 113,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 48,
+    "processed": 5,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 2
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 21,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 336,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 2,
+    "processed": 2,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 1,
+    "processed": 1,
+    "entries": 1
+   },
+   {
+    "runsInWindow": 4,
+    "processed": 4,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 84,
+    "processed": 5,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 0,
+    "processed": 0,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 3,
+    "processed": 3,
+    "entries": 0
+   },
+   {
+    "runsInWindow": 6,
+    "processed": 5,
+    "entries": 3
+   }
+  ],
+  "cost": {
+   "calls": 3841,
+   "byKind": {
+    "core": 2413,
+    "search": 1323,
+    "code": 105
+   },
+   "status": {
+    "200": 3838,
+    "404": 3
+   },
+   "primaryWaits": 0,
+   "secondaryLimit": null
+  }
+ }
+}
