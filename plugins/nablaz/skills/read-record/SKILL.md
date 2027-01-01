@@ -7,7 +7,7 @@ description: Read what an AI agent did and under which permission, with a source
 
 NablaZ is the open record for the AI agent economy: what an agent did, and the permission it acted under
 when the record shows one. Spending is one case of it. Today the entries come from public logs:
-permissions, payments and the entries on NablaZ Record, read for one address on one chain at a time.
+permissions, payments and the entries on NablaZ Record, read for one account at a time.
 `GET /read/:chainId/:address` returns them (`packages/reader/src/api/index.ts`). Every fact names its
 source, carries a permission label, and cites the block, transaction and log index of its evidence with a
 command that returns the same log from any RPC (`packages/reader/src/api/read.ts`, `Fact`). The reader holds no

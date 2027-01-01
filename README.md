@@ -18,6 +18,8 @@ AI agents answer customers, change bookings, give refunds, write code and pay fo
 
 - Payments by agents, with the permission behind them when a public source shows it.
 - NablaZ's own first entries.
+- A PDF of an entry, to hand on: what was done, the permission when the record shows one, and the source.
+- A saved copy behind each PDF, kept as it was on the day it was saved, at an address made from its own content, so that any change would show.
 - Next: work that has nothing to do with payments, such as a changed booking, a refund or a merged pull request, written by the business that ran the agent and approved by its owner. This is not open yet.
 
 Entries stand on a public blockchain, so that nobody can rewrite them, NablaZ included. You don't need a wallet to read them, and a business won't need one to write.

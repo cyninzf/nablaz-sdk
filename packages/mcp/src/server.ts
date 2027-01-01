@@ -17,7 +17,7 @@ export const DEFAULT_READER_URL = "http://localhost:42069";
 /** The name both transports report at `initialize` (serverInfo.name): server.json's, held equal by test/unit/registration.test.ts. */
 export const SERVER_NAME = "io.nablaz/reader";
 /** The version reported beside it (serverInfo.version): server.json's, held equal by the same test. */
-export const SERVER_VERSION = "0.1.3";
+export const SERVER_VERSION = "0.1.4";
 
 export const READ_TOOL = "read_subject";
 
@@ -27,7 +27,7 @@ export const READ_TOOL_TITLE = "Read NablaZ's open record";
 /** Three sentences: the source-and-label model, what a nothing-indexed note means, and the label of NablaZ's own accounts. */
 export const READ_TOOL_DESCRIPTION =
   "Reads NablaZ's open record: what AI agents did, the permission when the record shows one, and a source for every entry. " +
-  "Give it an address or a 32-byte record id and it returns every entry the record holds for it, as GET /read/:chainId/:address JSON: each names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that returns the same log from any RPC; a note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened on chain. " +
+  "Give it an address or a 32-byte record id and it returns every entry the record holds for it, as GET /read/:chainId/:address JSON: each names its source, carries a label of shape (a) to (f), and cites the block, transaction and log index with a command that fetches the same log again without NablaZ; a note reading nothing indexed (blocks X..Y) covers only that block range, and does not mean nothing happened. " +
   "An account NablaZ operates itself is named as NablaZ's own in ownSubject (the address read) or ownCounterparties (another party of a fact), a label NablaZ states that is not itself a fact and changes none.";
 
 /**
@@ -58,7 +58,7 @@ export const SEARCH_TOOL_DESCRIPTION =
   "Finds indexed facts when there is no link or transaction hash, as GET /search JSON: it matches only amounts, dates, tokens and address prefixes, never names (the reader holds addresses, not company names, and does no fuzzy match). " +
   "Always give a UTC time window (from and to, at most 31 days); within it, optionally an amount range (amountMin and amountMax; in US dollars for the verified-standard stablecoin USDC on Arbitrum One and Base, otherwise in the token's smallest unit with token set as an address; amountMax at most 1.25 times amountMin) and a counterparty address prefix of at least 6 hex characters after 0x, matched on either side. An amount or a prefix without a window is refused. " +
   "Each database statement of a search is stopped after three seconds, and the whole search after ten; either is answered as an error asking for narrower dates, never as an empty result; searches are limited per caller (10 a minute). " +
-  "Each fact is exactly the fact read_subject returns for the same entry (source, label, citation, explanations), newest first, at most 20, with more:true when there were others; nothing found is an empty list with the block each chain was checked at.";
+  "Each fact is exactly the fact read_subject returns for the same entry (source, label, citation, explanations), newest first, at most 20, with more:true when there were others; nothing found is an empty list with the block each network was checked at.";
 
 /** The parameters GET /search accepts, in its own names; nothing else is passed (no name parameter exists). */
 /** A non-negative decimal written as a string (S255): digits, at most one point, digits after it. */
@@ -66,7 +66,7 @@ export const DECIMAL = z.string().regex(/^[0-9]+(\.[0-9]+)?$/, "a decimal string
 
 export const SEARCH_INPUT = z
   .object({
-    chainId: z.number().int().positive().optional().describe("EVM chain id, for example 42161 (Arbitrum One), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea); omitted: every served chain"),
+    chainId: z.number().int().positive().optional().describe("The network to search, by its number: 42161 (Arbitrum One), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea); omitted: every network the record is read from"),
     from: z.string().optional().describe("Window start, a UTC date YYYY-MM-DD (its first second) or time YYYY-MM-DDTHH:MM[:SS]Z; give with to"),
     to: z.string().optional().describe("Window end, a UTC date YYYY-MM-DD (its last second) or time; at most 31 days after from"),
     // S255: a decimal string only, never a JSON number: a number above 2^53 (a token's smallest unit) is already rounded
@@ -167,7 +167,7 @@ export function readServer(opts: ReadServerOptions = {}): McpServer {
       title: READ_TOOL_TITLE,
       description: READ_TOOL_DESCRIPTION,
       inputSchema: {
-        chainId: z.number().int().positive().describe("The network an entry is kept on, by its EVM chain id: 42161 (Arbitrum One, where NablaZ's own entries are), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea)"),
+        chainId: z.number().int().positive().describe("The network an entry is kept on, by its number: 42161 (Arbitrum One, where NablaZ's own entries are), 8453 (Base), 137 (Polygon), 10 (OP Mainnet) or 59144 (Linea)"),
         address: z.string().describe("Whose record to read: an address, or a 32-byte record id, 0x-prefixed"),
         limit: z
           .number()
