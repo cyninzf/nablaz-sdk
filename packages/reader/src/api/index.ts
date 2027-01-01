@@ -6,6 +6,7 @@
 
 import { Hono } from "hono";
 import { withOwnParties, withOwnSubject, withOwnSubjects } from "./own-subject";
+import { WIKIPEDIA_READ_PATH, feedWikipedia, wikipediaCounter, wikipediaRead, wikipediaSourceEnabled, type Exec as WikipediaExec } from "./wikipedia-source";
 import { db, publicClients } from "ponder:api";
 import {
   accounts,
@@ -172,6 +173,20 @@ import {
 } from "./read";
 
 const app = new Hono();
+
+// Everyday work read from Wikipedia (src/api/wikipedia-source.ts), OFF unless NABLAZ_WIKIPEDIA_SOURCE=on. Its reads go
+// through Ponder's read-only handle: each $n becomes a bound parameter.
+const wikipediaExec: WikipediaExec = async (text, params = []) => {
+  const parts = text.split(/\$(\d+)/);
+  let q = sql.raw(parts[0]!);
+  for (let i = 1; i < parts.length; i += 2) q = sql`${q}${params[Number(parts[i]) - 1]}${sql.raw(parts[i + 1]!)}`;
+  return (await db.execute(q)).rows as Record<string, unknown>[];
+};
+const wikipediaCount = wikipediaCounter({ exec: wikipediaExec });
+if (wikipediaSourceEnabled()) {
+  void wikipediaCount.refresh();
+  setInterval(() => void wikipediaCount.refresh(), 60_000).unref();
+}
 
 // Exit, not idle, on database loss (src/api/db-watchdog.ts). Postgres only: PGlite (no DATABASE_URL) is in-process.
 if (process.env.DATABASE_URL) {
@@ -533,14 +548,17 @@ app.get("/feed", async (c) => {
   // NablaZ's own subjects (src/api/own-subject.ts): a row about one carries the label, stated by NablaZ; others unchanged.
   const rows = withOwnSubjects((i) => i.chainId, items);
   const asOfBlock = Object.fromEntries(chains.map((ch) => [String(ch.chainId), asOf.get(ch.chainId)!.toString()]));
+  // Everyday work read from Wikipedia, in a block of its own: on the first page only, and only with its switch on.
+  const everyday = q.before === null ? await feedWikipedia({ exec: wikipediaExec }, q.limit) : undefined;
+  const own = everyday ? { everydayAgentWork: everyday } : {};
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated from the same /status read that bounded every row above (asOfBlock), never the clock.
     const when = servedAsOf(chains.map((ch) => status[ch.name]));
     if (when === null) return c.json({ ready: false }, 503);
-    return c.body(json(datedBody({ asOfBlock, items: rows, nextBefore: next }, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
+    return c.body(json(datedBody({ asOfBlock, items: rows, nextBefore: next, ...own }, when)), 200, { "content-type": "application/json", ...datedHeaders(when) });
   }
   const cache = historyCacheControl(q.before, Date.now() / 1000);
-  return c.body(json({ asOfBlock, items: rows, nextBefore: next }), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
+  return c.body(json({ asOfBlock, items: rows, nextBefore: next, ...own }), 200, { "content-type": "application/json", ...(cache ? { "cache-control": cache } : {}) });
 });
 
 /**
@@ -578,7 +596,10 @@ async function withActorIdentity(items: { chainId: number; kind: string; subject
 // R-S245-1: asked dated by the front (src/api/dated.ts), top-level current:false + asOf = the live cutoff; warming: 503.
 app.get("/count", (c) => {
   if (!liveCount) return c.json({ ready: false }, 503);
-  const { body, cacheControl } = countBody(liveCount.snapshot());
+  const { body: counted, cacheControl } = countBody(liveCount.snapshot());
+  // Everyday work read from Wikipedia, as a group of its own (switch on only), never added to live or dated.
+  const everyday = wikipediaCount.snapshot();
+  const body = everyday ? { ...counted, everydayAgentWork: everyday } : counted;
   if (datedRequested(c.req.header(SERVE_HEADER))) {
     // R-S245-1: dated by the live count's own cutoff; a warming count has no checkpoint to date.
     const when = datedCountAsOf(body.live);
@@ -857,6 +878,14 @@ async function rangeNoteV3(chain: EnabledChain, asOfBlock: bigint): Promise<stri
 app.use("/read/:chainId/:address", async (c, next) => {
   await next();
   if (c.res.status === 200) countDoor("served", c.req.header(DOOR_HEADER), c.req.header(CLASS_HEADER));
+});
+
+// ClueBot NG's undoings on Wikipedia (src/api/wikipedia-source.ts). The path has the shape of the read below, which takes
+// it with the switch off: the reader then answers as if this route were not here.
+app.get(WIKIPEDIA_READ_PATH, async (c, next) => {
+  const a = await wikipediaRead({ exec: wikipediaExec }, c.req.query("entry"));
+  if (a === null) return next();
+  return c.body(JSON.stringify(a.body), a.status, { "content-type": "application/json", "cache-control": a.cacheControl });
 });
 
 app.get("/read/:chainId/:address", async (c) => {
