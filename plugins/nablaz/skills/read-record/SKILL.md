@@ -1,11 +1,13 @@
 ---
 name: read-record
-description: Read what an address was allowed to spend, what it spent and under which terms, from the NablaZ reader's GET /read, through the `read_subject` MCP tool or over HTTP. Use when asked what permissions, payments, redemptions or record entries are indexed for an address on Arbitrum One, Base, Polygon, OP Mainnet or Linea, and to cite each one.
+description: Read what an AI agent did and under which permission, with a source for every entry, from NablaZ's open record, through the `read_subject` MCP tool or over HTTP. Use when asked what an agent or an account did, which permission it acted under, what it paid or was allowed to spend, and to cite each entry.
 ---
 
 # Read the record
 
-The reader rebuilds, from public logs, the permission and payment facts about one address on one chain.
+NablaZ is the open record for the AI agent economy: what an agent did, and the permission it acted under
+when the record shows one. Spending is one case of it. Today the entries come from public logs:
+permissions, payments and the entries on NablaZ Record, read for one address on one chain at a time.
 `GET /read/:chainId/:address` returns them (`packages/reader/src/api/index.ts`). Every fact names its
 source, carries a permission label, and cites the block, transaction and log index of its evidence with a
 command that returns the same log from any RPC (`packages/reader/src/api/read.ts`, `Fact`). The reader holds no

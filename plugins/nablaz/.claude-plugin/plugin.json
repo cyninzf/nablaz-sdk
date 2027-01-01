@@ -1,7 +1,7 @@
 {
   "name": "nablaz",
   "version": "0.1.3",
-  "description": "NablaZ's own agent. It acts under the permissions its holder grants, within limits set before any action runs, and every action it takes is written to the open record.",
+  "description": "Read NablaZ's open record: what AI agents did, the permission when the record shows one, and a source for every entry. Evidence, not a verdict.",
   "author": {
     "name": "NablaZ Labs"
   },
